@@ -97,4 +97,23 @@ class MaintenanceFeedbackTest {
         assertFalse("nao pode dizer que nada precisa ser feito: $msg", msg.startsWith("Nada a fazer"))
         assertTrue("deveria pedir nova tentativa: $msg", msg.contains("8 sem resposta do MusicBrainz"))
     }
+
+    @Test
+    fun `reparo pausado diz que o MusicBrainz esta fora e quantas ficaram`() {
+        val msg = MaintenanceFeedback.reparo(
+            total = 700, repaired = 4, skipped = 10, failed = 0, semResposta = 3, pendentes = 683,
+        )
+        assertTrue("deveria dizer que pausou: $msg", msg.startsWith("MusicBrainz fora do ar"))
+        assertTrue("deveria dizer quantas ficaram: $msg", msg.contains("683 ficaram para depois"))
+        assertTrue("deveria manter o que foi feito: $msg", msg.contains("4 de 700 reparadas"))
+    }
+
+    /** Sem isto "3 de 10 reparadas" nao fecha a conta com o resto da biblioteca. */
+    @Test
+    fun `faixas que o MusicBrainz nao conhece aparecem na mensagem`() {
+        val msg = MaintenanceFeedback.reparo(
+            total = 10, repaired = 3, skipped = 2, failed = 0, naoEncontradas = 5,
+        )
+        assertTrue("deveria citar as nao encontradas: $msg", msg.contains("5 não encontradas no MusicBrainz"))
+    }
 }

@@ -2,6 +2,7 @@ package com.example.ytdown.core.business
 
 import com.example.ytdown.core.artwork.ArtworkCacheManager
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
+import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.core.domain.DownloadItemEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -456,5 +457,26 @@ class ArtworkEnricherTest {
         assertEquals(0, resultado.atualizados)
         assertEquals(1, resultado.falhas)
         assertTrue(biblioteca.atualizados.isEmpty())
+    }
+
+    /** Servidor fora: a varredura de capas tambem para depois de 3 seguidas. */
+    @Test
+    fun `MusicBrainz fora do ar pausa a varredura de capas`() = runTest {
+        val itens = (1..6).map { item().copy(id = "$it", title = "Faixa $it") }.toMutableList()
+        var consultas = 0
+        val fora = object : RecordingLookup {
+            override suspend fun buscar(title: String, artist: String): MusicBrainzRecording? = null
+            override suspend fun consultar(title: String, artist: String): BuscaDeGravacao {
+                consultas++
+                return BuscaDeGravacao.SemResposta
+            }
+        }
+
+        val resultado = enricher(BibliotecaFake(itens), fora, FonteDeCapaFake(), EscritorFake())
+            .enrichAll { _, _ -> }
+
+        assertEquals("sem resposta nao tenta a busca so por titulo", 3, consultas)
+        assertEquals(3, resultado.semResposta)
+        assertEquals(3, resultado.pendentes)
     }
 }

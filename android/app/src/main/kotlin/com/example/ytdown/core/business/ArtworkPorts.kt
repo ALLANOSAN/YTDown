@@ -4,6 +4,7 @@ import com.example.ytdown.core.artwork.FanArtTvService
 import com.example.ytdown.core.artwork.PythonMetadataBridge
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
+import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.services.CoverArtArchiveService
 import com.example.ytdown.services.DatabaseService
 import com.example.ytdown.services.LastfmService
@@ -26,6 +27,14 @@ import javax.inject.Inject
 /** Busca no MusicBrainz. */
 interface RecordingLookup {
     suspend fun buscar(title: String, artist: String): MusicBrainzRecording?
+
+    /**
+     * Como [buscar], separando "nao existe" de "servidor nao respondeu" — e
+     * o que as varreduras usam para pausar com o MusicBrainz fora do ar. O
+     * padrao nao sabe distinguir e trata nulo como nao encontrada.
+     */
+    suspend fun consultar(title: String, artist: String): BuscaDeGravacao =
+        buscar(title, artist)?.let { BuscaDeGravacao.Encontrada(it) } ?: BuscaDeGravacao.NaoEncontrada
 }
 
 /** De onde vem imagem: Cover Art Archive, Last.fm/iTunes/Deezer e FanArt.tv. */
@@ -62,6 +71,9 @@ class RecordingLookupMusicBrainz @Inject constructor(
 ) : RecordingLookup {
     override suspend fun buscar(title: String, artist: String) =
         service.searchRecording(title, artist)
+
+    override suspend fun consultar(title: String, artist: String) =
+        service.consultarRecording(title, artist)
 }
 
 class CoverSourcePadrao @Inject constructor(

@@ -2,6 +2,7 @@ package com.example.ytdown.core.business
 
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
+import com.example.ytdown.services.BuscaDeGravacao
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -93,7 +94,7 @@ class MetadataRepairerTest {
 
         val resumo = MetadataRepairer(
             BibliotecaFake(listOf(jaCerto)),
-            LookupFake(null),
+            LookupFora(),
             enriquecedor,
         ).repairAll { _, _ -> }
 
@@ -157,5 +158,51 @@ class MetadataRepairerTest {
         assertEquals(1, resumo.repaired)
         assertEquals(listOf<String?>("Fruto Sagrado"), enriquecedor.artistas)
         assertEquals(listOf<String?>("O Impossivel"), enriquecedor.titulos)
+    }
+
+    /** Servidor fora do ar: toda consulta volta sem resposta. */
+    private class LookupFora : RecordingLookup {
+        var consultas = 0
+        override suspend fun buscar(title: String, artist: String): MusicBrainzRecording? = null
+        override suspend fun consultar(title: String, artist: String): BuscaDeGravacao {
+            consultas++
+            return BuscaDeGravacao.SemResposta
+        }
+    }
+
+    private fun itens(n: Int) = (1..n).map { item().copy(id = "$it", title = "Faixa $it") }
+
+    /**
+     * Medido em 2026-12-01: 503 por minutos. Cada faixa gastava ~15 s de
+     * retentativas, e 700 faixas viravam horas de botao travado para no fim
+     * nao conferir nada. Depois de 3 sem resposta seguidas, para.
+     */
+    @Test
+    fun `MusicBrainz fora do ar pausa o reparo e diz quantas ficaram`() = runTest {
+        val lookup = LookupFora()
+
+        val resumo = MetadataRepairer(
+            BibliotecaFake(itens(10)),
+            lookup,
+            EnriquecedorFake(),
+        ).repairAll { _, _ -> }
+
+        assertEquals(3, lookup.consultas)
+        assertEquals(3, resumo.semResposta)
+        assertEquals(7, resumo.pendentes)
+    }
+
+    /** Faixa que o MusicBrainz nao conhece nao e sinal de servidor fora. */
+    @Test
+    fun `nao encontrada nao pausa o reparo`() = runTest {
+        val resumo = MetadataRepairer(
+            BibliotecaFake(itens(5)),
+            LookupFake(null),
+            EnriquecedorFake(),
+        ).repairAll { _, _ -> }
+
+        assertEquals(0, resumo.pendentes)
+        assertEquals(0, resumo.semResposta)
+        assertEquals(5, resumo.naoEncontradas)
     }
 }

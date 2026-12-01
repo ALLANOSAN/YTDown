@@ -1,6 +1,7 @@
 package com.example.ytdown.core.business
 
 import com.example.ytdown.core.artwork.AcaoDeReparo
+import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.utils.MetadataUtils
 import java.io.File
 import javax.inject.Inject
@@ -35,7 +36,10 @@ class MetadataRepairer @Inject constructor(
         var skipped = 0
         var semArquivo = 0
         var semResposta = 0
+        var naoEncontradas = 0
+        var pendentes = 0
         var processed = 0
+        val disjuntor = DisjuntorDoMusicBrainz()
 
         for (item in items) {
             processed++
@@ -70,26 +74,53 @@ class MetadataRepairer @Inject constructor(
             // por isso que este botao pulava justamente esses itens.
             var titulo = MetadataUtils.cleanFilenameTitle(item.title)
             var artista = MetadataUtils.sanitizeArtist(item.artist)
-            var mbResult = lookup.buscar(titulo, artista)
+            val primeira = lookup.consultar(titulo, artista)
+            disjuntor.registrar(primeira)
+            var mbResult = (primeira as? BuscaDeGravacao.Encontrada)?.gravacao
+            var semFonte = primeira is BuscaDeGravacao.SemResposta
 
             // Artista errado nao se corrige buscando com ele: o canal "David
             // Carvalho" gravado em faixas do Fruto Sagrado voltava vazio e o
             // item ficava errado para sempre. O titulo "Fruto Sagrado - ..."
             // ainda dizia quem era o artista.
             var artistaCorrigido = false
-            if (mbResult == null) {
+            if (primeira is BuscaDeGravacao.NaoEncontrada) {
                 val doTitulo = MetadataUtils.guessArtistFromTitle(titulo)
                 if (doTitulo != null &&
                     MetadataUtils.normalizeForMatch(doTitulo) != MetadataUtils.normalizeForMatch(artista)
                 ) {
                     val semPrefixo = MetadataUtils.stripArtistPrefix(titulo, doTitulo)
-                    lookup.buscar(semPrefixo, doTitulo)?.let {
-                        mbResult = it
-                        titulo = semPrefixo
-                        artista = doTitulo
-                        artistaCorrigido = true
+                    val segunda = lookup.consultar(semPrefixo, doTitulo)
+                    disjuntor.registrar(segunda)
+                    when (segunda) {
+                        is BuscaDeGravacao.Encontrada -> {
+                            mbResult = segunda.gravacao
+                            titulo = semPrefixo
+                            artista = doTitulo
+                            artistaCorrigido = true
+                        }
+                        BuscaDeGravacao.SemResposta -> semFonte = true
+                        BuscaDeGravacao.NaoEncontrada -> Unit
                     }
                 }
+            }
+
+            if (semFonte) {
+                // Silencio nao e "ja estava completo": contar como pulado fazia a
+                // tela dizer "Nada a fazer" quando o MusicBrainz estava fora.
+                LocalLogger.debug("Sem resposta do MusicBrainz: ${item.title}", tag = "MetadataRepairer")
+                semResposta++
+                // Servidor fora: cada faixa seguinte gastaria ~15 s de
+                // retentativa sem conferir nada. Para e diz quantas ficaram.
+                if (disjuntor.aberto) {
+                    pendentes = items.size - processed
+                    LocalLogger.warning(
+                        "MusicBrainz fora do ar — reparo pausado, $pendentes pendentes",
+                        tag = "MetadataRepairer"
+                    )
+                    break
+                }
+                continue
             }
 
             val acao = if (artistaCorrigido) AcaoDeReparo.REESCREVER else ReparoDeTagsPolicy.decidir(
@@ -100,10 +131,9 @@ class MetadataRepairer @Inject constructor(
                 albumDoMusicBrainz = mbResult?.album,
             )
             if (acao == AcaoDeReparo.SEM_FONTE) {
-                // Silencio nao e "ja estava completo": contar como pulado fazia a
-                // tela dizer "Nada a fazer" quando o MusicBrainz estava fora.
-                LocalLogger.debug("Sem resposta do MusicBrainz: ${item.title}", tag = "MetadataRepairer")
-                semResposta++
+                // O MusicBrainz respondeu e nao conhece a faixa: nada a comparar.
+                LocalLogger.debug("Nao encontrada no MusicBrainz: ${item.title}", tag = "MetadataRepairer")
+                naoEncontradas++
                 continue
             }
             if (acao == AcaoDeReparo.NADA) {
@@ -128,7 +158,7 @@ class MetadataRepairer @Inject constructor(
                 failed++
             }
         }
-        return RepairSummary(repaired, failed, skipped, semArquivo, semResposta)
+        return RepairSummary(repaired, failed, skipped, semArquivo, semResposta, naoEncontradas, pendentes)
     }
 }
 
@@ -142,4 +172,6 @@ data class RepairSummary(
     val skipped: Int,
     val semArquivo: Int,
     val semResposta: Int = 0,
+    val naoEncontradas: Int = 0,
+    val pendentes: Int = 0,
 )

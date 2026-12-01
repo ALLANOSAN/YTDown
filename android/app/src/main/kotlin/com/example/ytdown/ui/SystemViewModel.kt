@@ -265,7 +265,8 @@ class SystemViewModel @Inject constructor(
                 _state.update { it.copy(
                     isRepairing = false,
                     lastMessage = MaintenanceFeedback.reparo(
-                        total, r.repaired, r.skipped, r.failed, r.semArquivo, r.semResposta
+                        total, r.repaired, r.skipped, r.failed, r.semArquivo, r.semResposta,
+                        pendentes = r.pendentes, naoEncontradas = r.naoEncontradas,
                     )
                 ) }
             } catch (e: Exception) {
@@ -293,12 +294,15 @@ class SystemViewModel @Inject constructor(
             _state.update { it.copy(isRepairing = true, repairProgress = 0f) }
             try {
                 val total = databaseService.getLibraryAudios().size
-                val (updated, failed, skipped) = artworkEnricher.enrichAll { progress, message ->
+                val r = artworkEnricher.enrichAll { progress, message ->
                     _state.update { it.copy(repairProgress = progress, lastMessage = message) }
                 }
                 _state.update { it.copy(
                     isRepairing = false,
-                    lastMessage = MaintenanceFeedback.reparo(total, updated, skipped, failed)
+                    lastMessage = MaintenanceFeedback.reparo(
+                        total, r.atualizados, r.pulados, r.falhas,
+                        semResposta = r.semResposta, pendentes = r.pendentes,
+                    )
                 ) }
             } catch (e: Exception) {
                 _state.update { it.copy(

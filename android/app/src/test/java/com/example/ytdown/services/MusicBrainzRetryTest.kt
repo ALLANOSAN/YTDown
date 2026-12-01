@@ -139,4 +139,49 @@ class MusicBrainzRetryTest {
 
         assertEquals("Love on the Line", resultado?.album)
     }
+
+    /**
+     * "Nao achei" e "nao me responderam" precisam sair diferentes: o reparo
+     * pausa quando o servidor esta fora, mas segue quando a faixa so nao existe.
+     */
+    @Test
+    fun `servidor fora vira SemResposta e nao nulo`() = runTest {
+        val http = FakeHttpClient(MutableList(5) { HttpResponse(503, corpoOcupado) })
+        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
+
+        val resultado = service.consultarRecording("Love on the Line", "Whitecross")
+
+        assertEquals(BuscaDeGravacao.SemResposta, resultado)
+    }
+
+    @Test
+    fun `busca vazia vira NaoEncontrada`() = runTest {
+        val semResultado = """{"count":0,"offset":0,"recordings":[]}"""
+        val http = FakeHttpClient(mutableListOf(HttpResponse(200, semResultado)))
+        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
+
+        val resultado = service.consultarRecording("Faixa Que Nao Existe", "Whitecross")
+
+        assertEquals(BuscaDeGravacao.NaoEncontrada, resultado)
+    }
+
+    @Test
+    fun `erro de rede vira SemResposta`() = runTest {
+        val http = object : MusicBrainzHttpClient {
+            override suspend fun get(url: String): HttpResponse = throw java.io.IOException("sem rede")
+        }
+        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
+
+        assertEquals(BuscaDeGravacao.SemResposta, service.consultarRecording("Love on the Line", "Whitecross"))
+    }
+
+    @Test
+    fun `achado vira Encontrada com o album`() = runTest {
+        val http = FakeHttpClient(mutableListOf(HttpResponse(200, corpoBusca)))
+        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
+
+        val resultado = service.consultarRecording("Love on the Line", "Whitecross")
+
+        assertEquals("Love on the Line", (resultado as BuscaDeGravacao.Encontrada).gravacao.album)
+    }
 }

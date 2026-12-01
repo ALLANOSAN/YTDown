@@ -1,6 +1,7 @@
 package com.example.ytdown.services
 
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
+import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.utils.MetadataUtils
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -262,10 +263,20 @@ class MusicBrainzService internal constructor(
         }
     }
 
-    suspend fun searchRecording(
+    suspend fun searchRecording(title: String, artist: String): MusicBrainzRecording? =
+        (consultarRecording(title, artist) as? BuscaDeGravacao.Encontrada)?.gravacao
+
+    /**
+     * Como [searchRecording], mas separa "nao existe" de "nao respondeu".
+     *
+     * As duas voltavam nulo, e o reparo da biblioteca nao tinha como saber
+     * que o servidor estava fora: seguia faixa por faixa, ~15 s cada, sem
+     * conferir nada.
+     */
+    suspend fun consultarRecording(
         title: String,
         artist: String
-    ): MusicBrainzRecording? = withContext(io) {
+    ): BuscaDeGravacao = withContext(io) {
         // Sem a marcacao de versao do YouTube na query E no picker: com ela a
         // frase Lucene nao casava e o titulo exato do recording nunca batia.
         val title = MetadataUtils.tituloParaBusca(title)
@@ -287,13 +298,14 @@ class MusicBrainzService internal constructor(
                         recordings = resultado.recordings
                         break
                     }
-                    SearchOutcome.Empty -> return@withContext null
+                    SearchOutcome.Empty -> return@withContext BuscaDeGravacao.NaoEncontrada
                     SearchOutcome.RateLimited -> continue
                 }
             }
-            val encontrados = recordings ?: return@withContext null
+            val encontrados = recordings ?: return@withContext BuscaDeGravacao.SemResposta
 
-            val escolha = pickOriginalRecording(encontrados, artist, title) ?: return@withContext null
+            val escolha = pickOriginalRecording(encontrados, artist, title)
+                ?: return@withContext BuscaDeGravacao.NaoEncontrada
             val item = escolha.recording
             val recordingMbid = item.optString("id")
             val release: JSONObject? = escolha.release
@@ -333,20 +345,24 @@ class MusicBrainzService internal constructor(
                 }
             }
 
-            MusicBrainzRecording(
-                title = item.optString("title"),
-                artist = artistMetadata?.optString("name") ?: artistObject?.optString("name") ?: artist,
-                album = release?.optString("title") ?: "",
-                releaseId = releaseMbid,
-                releaseGroupId = releaseGroupId,
-                artistId = artistMbid,
-                year = year,
-                trackNumber = trackNumber,
-                discNumber = discNumber
+            BuscaDeGravacao.Encontrada(
+                MusicBrainzRecording(
+                    title = item.optString("title"),
+                    artist = artistMetadata?.optString("name") ?: artistObject?.optString("name") ?: artist,
+                    album = release?.optString("title") ?: "",
+                    releaseId = releaseMbid,
+                    releaseGroupId = releaseGroupId,
+                    artistId = artistMbid,
+                    year = year,
+                    trackNumber = trackNumber,
+                    discNumber = discNumber
+                )
             )
         } catch (e: Exception) {
-            e.printStackTrace()
-            null
+            // Rede caiu ou resposta ilegivel: nao da para dizer que a faixa
+            // nao existe.
+            LocalLogger.debug("MusicBrainz sem resposta: ${e.message}", tag = "MusicBrainz")
+            BuscaDeGravacao.SemResposta
         }
     }
 
@@ -461,6 +477,18 @@ class MusicBrainzService internal constructor(
 // =====================================================
 // DATA MODELS - Modelos de dados
 // =====================================================
+
+/**
+ * Desfecho de uma busca de gravacao no MusicBrainz.
+ *
+ * [SemResposta] (503 esgotado, rede fora) nao e [NaoEncontrada]: so a
+ * segunda diz algo sobre a faixa.
+ */
+sealed interface BuscaDeGravacao {
+    data class Encontrada(val gravacao: MusicBrainzRecording) : BuscaDeGravacao
+    data object NaoEncontrada : BuscaDeGravacao
+    data object SemResposta : BuscaDeGravacao
+}
 
 /**
  * Detalhes completos do artista/banda

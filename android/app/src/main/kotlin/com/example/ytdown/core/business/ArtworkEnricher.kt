@@ -3,6 +3,7 @@ package com.example.ytdown.core.business
 import com.example.ytdown.core.artwork.AcaoDeReparo
 import com.example.ytdown.core.artwork.ArtworkCacheManager
 import com.example.ytdown.core.artwork.ReparoDeCapaPolicy
+import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.utils.MetadataUtils
 import java.io.File
@@ -31,7 +32,10 @@ class ArtworkEnricher @Inject constructor(
         var atualizados = 0
         var falhas = 0
         var pulados = 0
+        var semResposta = 0
+        var pendentes = 0
         var processados = 0
+        val disjuntor = DisjuntorDoMusicBrainz()
 
         for (item in items) {
             processados++
@@ -62,21 +66,44 @@ class ArtworkEnricher @Inject constructor(
 
             try {
                 val knownArtist = MetadataUtils.sanitizeArtist(item.artist)
-                var mbResult = lookup.buscar(item.title.trim(), knownArtist)
+                val primeira = lookup.consultar(item.title.trim(), knownArtist)
+                disjuntor.registrar(primeira)
+                var mbResult = (primeira as? BuscaDeGravacao.Encontrada)?.gravacao
+                var semFonte = primeira is BuscaDeGravacao.SemResposta
 
                 // O artista gravado no arquivo costuma divergir do MusicBrainz.
                 // A busca so por titulo recupera o caso, mas o resultado so vale
                 // se o artista bater — homonimo de outra banda traria a capa do
                 // disco errado. Comparacao normalizada: apostrofo tipografico e
                 // caixa rejeitariam o match certo.
-                if (mbResult == null && knownArtist.isNotBlank()) {
-                    val porTitulo = lookup.buscar(item.title.trim(), "")
-                    if (porTitulo != null &&
-                        MetadataUtils.normalizeForMatch(knownArtist) ==
-                        MetadataUtils.normalizeForMatch(porTitulo.artist)
-                    ) {
-                        mbResult = porTitulo
+                if (primeira is BuscaDeGravacao.NaoEncontrada && knownArtist.isNotBlank()) {
+                    val porTitulo = lookup.consultar(item.title.trim(), "")
+                    disjuntor.registrar(porTitulo)
+                    when (porTitulo) {
+                        is BuscaDeGravacao.Encontrada -> if (
+                            MetadataUtils.normalizeForMatch(knownArtist) ==
+                            MetadataUtils.normalizeForMatch(porTitulo.gravacao.artist)
+                        ) {
+                            mbResult = porTitulo.gravacao
+                        }
+                        BuscaDeGravacao.SemResposta -> semFonte = true
+                        BuscaDeGravacao.NaoEncontrada -> Unit
                     }
+                }
+
+                // Servidor fora: seguir faixa por faixa gastaria ~15 s cada sem
+                // conferir nada. Para e diz quantas ficaram para depois.
+                if (semFonte) {
+                    semResposta++
+                    if (disjuntor.aberto) {
+                        pendentes = items.size - processados
+                        LocalLogger.warning(
+                            "MusicBrainz fora do ar — capas pausadas, $pendentes pendentes",
+                            tag = "ArtworkEnricher"
+                        )
+                        break
+                    }
+                    continue
                 }
 
                 // Sem resposta do MusicBrainz nao da para decidir nada sobre a capa.
@@ -177,7 +204,7 @@ class ArtworkEnricher @Inject constructor(
                 falhas++
             }
         }
-        return ArtworkSummary(atualizados, falhas, pulados)
+        return ArtworkSummary(atualizados, falhas, pulados, semResposta, pendentes)
     }
 }
 
@@ -186,4 +213,6 @@ data class ArtworkSummary(
     val atualizados: Int,
     val falhas: Int,
     val pulados: Int,
+    val semResposta: Int = 0,
+    val pendentes: Int = 0,
 )

@@ -229,7 +229,7 @@ class StorageService @javax.inject.Inject constructor() {
                 throw IOException("Arquivo origem não encontrado para exportação SAF")
             }
 
-            context.contentResolver.openOutputStream(targetUri)?.use { output ->
+            context.contentResolver.openOutputStream(targetUri, "wt")?.use { output ->
                 sourceFile.inputStream().use { input ->
                     input.copyTo(output)
                 }
@@ -345,7 +345,7 @@ class StorageService @javax.inject.Inject constructor() {
 
                 try {
                     diagnostics["stage"] = "write"
-                    resolver.openOutputStream(uri)?.use { output ->
+                    resolver.openOutputStream(uri, "wt")?.use { output ->
                         sourceFile.inputStream().use { input ->
                             input.copyTo(output)
                         }
@@ -441,7 +441,7 @@ class StorageService @javax.inject.Inject constructor() {
         sourceFile: File,
         targetUri: Uri,
     ) {
-        context.contentResolver.openOutputStream(targetUri)?.use { output ->
+        context.contentResolver.openOutputStream(targetUri, "wt")?.use { output ->
             sourceFile.inputStream().use { input ->
                 input.copyTo(output)
             }
@@ -501,7 +501,7 @@ class StorageService @javax.inject.Inject constructor() {
             val sourceFile = java.io.File(pending.sourcePath.value)
             if (!sourceFile.exists()) return
 
-            context.contentResolver.openOutputStream(uri)?.use { output ->
+            context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
                 sourceFile.inputStream().use { input -> input.copyTo(output) }
             }
         } catch (e: Exception) {

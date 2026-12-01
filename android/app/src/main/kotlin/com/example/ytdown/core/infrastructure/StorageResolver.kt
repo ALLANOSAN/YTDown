@@ -96,7 +96,7 @@ class StorageResolver @Inject constructor(private val context: Context) {
         val uri = resolver.insert(collection, contentValues) ?: return null
 
         try {
-            resolver.openOutputStream(uri)?.use { output ->
+            resolver.openOutputStream(uri, "wt")?.use { output ->
                 sourceFile.inputStream().use { input ->
                     input.copyTo(output)
                 }

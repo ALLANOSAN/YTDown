@@ -15,7 +15,9 @@ object MetadataUtils {
     
     private val baseUnknownValues = setOf(
         "unknown", "unknown artist", "desconhecido", "artista desconhecido",
-        "videoplayback", "ytdown", "n/a", "sem título"
+        "videoplayback", "ytdown", "n/a", "sem título",
+        // org.json no Android le `artist: null` do Python como o texto "null"
+        "null"
     )
 
     fun normalizeMetadataText(value: String, stripGeneratedSuffix: Boolean = true): String {

@@ -79,8 +79,9 @@ def fetch_video_info(url, app_files_dir=None):
                             "thumbnail": entry.get("thumbnail", ""),
                             "duration": entry.get("duration", 0),
                             "url": entry.get("webpage_url") or entry.get("url") or f"https://www.youtube.com/watch?v={entry.get('id')}",
-                            "artist": entry.get("artist") or entry.get("uploader", ""),
-                            "album": entry.get("album", "YTDown"),
+                            "artist": entry.get("artist") or "",
+                            "uploader": entry.get("uploader") or entry.get("channel") or "",
+                            "album": entry.get("album") or "",
                         }
                     )
             else:
@@ -104,8 +105,9 @@ def fetch_video_info(url, app_files_dir=None):
                         "thumbnail": info.get("thumbnail", ""),
                         "duration": info.get("duration", 0),
                         "url": url,
-                        "artist": info.get("artist") or info.get("uploader", ""),
-                        "album": info.get("album", "YTDown"),
+                        "artist": info.get("artist") or "",
+                        "uploader": info.get("uploader") or info.get("channel") or "",
+                        "album": info.get("album") or "",
                     }
                 )
 
@@ -118,8 +120,9 @@ def fetch_video_info(url, app_files_dir=None):
                         "thumbnail": info.get("thumbnail", ""),
                         "duration": info.get("duration", 0),
                         "url": url,
-                        "artist": info.get("artist") or info.get("uploader", ""),
-                        "album": info.get("album", "YTDown"),
+                        "artist": info.get("artist") or "",
+                        "uploader": info.get("uploader") or info.get("channel") or "",
+                        "album": info.get("album") or "",
                         "is_playlist": is_playlist,
                         "entries": entries,
                         "formats": formats if not is_playlist else []

@@ -291,4 +291,15 @@ class MetadataUtilsTest {
         assertEquals("Blackout (Live)", MetadataUtils.tituloParaBusca("Blackout (Live)"))
         assertEquals("Song (2011)", MetadataUtils.tituloParaBusca("Song (2011)"))
     }
+
+    /**
+     * O yt-dlp devolve `artist: null`, e o `optString` do org.json no Android
+     * le isso como o texto "null". Sem tratar como sentinela, 9 faixas do
+     * Petra ficaram com artista "null" e a busca virou `artist:"null"`.
+     */
+    @Test
+    fun `texto null e sentinela e nao artista`() {
+        assertTrue(MetadataUtils.isUnknownMetadata("null"))
+        assertEquals("", MetadataUtils.sanitizeArtist("null"))
+    }
 }

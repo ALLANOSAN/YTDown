@@ -25,6 +25,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import com.example.ytdown.utils.LocalLogger
+import com.example.ytdown.utils.MetadataUtils
 
 /**
  * Decide o título de cada item da fila de download.
@@ -408,8 +409,11 @@ constructor(
                         ?: data?.optString("channel")?.takeIf { it.isNotBlank() }
 
         // Validamos se os campos explicitos de metadados chegaram.
-        val artistField = data?.optString("artist").takeIf { !it.isNullOrBlank() }
-        val albumField = data?.optString("album").takeIf { !it.isNullOrBlank() }
+        // Sentinela nao e campo: o fetch.py mandava album "YTDown" sempre, e o
+        // org.json le `null` como o texto "null" — o AlbumDaPlaylist abaixo
+        // nunca era consultado e "null" virava artista.
+        val artistField = data?.optString("artist").takeUnless { MetadataUtils.isUnknownMetadata(it) }
+        val albumField = data?.optString("album").takeUnless { MetadataUtils.isUnknownMetadata(it) }
 
         val playlistTitle =
                 data?.optString("playlist_title").takeIf { !it.isNullOrBlank() }
@@ -417,7 +421,10 @@ constructor(
                                 ?: data?.optString("title").takeIf { !it.isNullOrBlank() }
         val titleForGuess = first?.title?.value ?: ""
 
-        val artistForSingle = artistField ?: uploaderName ?: ""
+        // O canal nao e o artista: "David Carvalho" gravado em 38 faixas do Fruto Sagrado.
+        val artistForSingle = com.example.ytdown.core.business.ArtistaDoVideo.decidir(
+                artistField, uploaderName, titleForGuess
+        )
 
         val albumForSingle = albumField ?: ""
 

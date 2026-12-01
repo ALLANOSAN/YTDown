@@ -182,6 +182,25 @@ class MusicBrainzService internal constructor(
             return nomes.any { chaveDeArtista(it) == buscado }
         }
 
+        /**
+         * O `artist` do credito que corresponde ao artista buscado.
+         *
+         * [artistaBate] aceita a gravacao se o buscado e QUALQUER creditado,
+         * mas a tag recebia sempre o primeiro: "Klaus Meine & Scorpions"
+         * mandava a faixa para "Klaus Meine". Sem buscado, fica o primeiro.
+         */
+        internal fun creditoDoArtista(recording: JSONObject, artist: String): JSONObject? {
+            val creditos = recording.optJSONArray("artist-credit") ?: return null
+            val artistas = (0 until creditos.length()).mapNotNull { i ->
+                creditos.optJSONObject(i)?.optJSONObject("artist")
+            }
+            if (artist.isNotBlank()) {
+                val buscado = chaveDeArtista(artist)
+                artistas.firstOrNull { chaveDeArtista(it.optString("name")) == buscado }?.let { return it }
+            }
+            return artistas.firstOrNull()
+        }
+
         private fun chaveDeArtista(nome: String): String =
             MetadataUtils.normalizeForMatch(nome.trim()).removePrefix("the ").trim()
 
@@ -279,9 +298,8 @@ class MusicBrainzService internal constructor(
             val releaseMbid = release?.optString("id")
             val releaseGroupId = release?.optJSONObject("release-group")?.optString("id")
             
-            val artistCredit = item.optJSONArray("artist-credit")
-            val artistObject = artistCredit?.optJSONObject(0)
-            val artistMetadata = artistObject?.optJSONObject("artist")
+            val artistObject = item.optJSONArray("artist-credit")?.optJSONObject(0)
+            val artistMetadata = creditoDoArtista(item, artist)
             val artistMbid = artistMetadata?.optString("id")
 
             // Extrair ano do release (first-release-date do release ou date)

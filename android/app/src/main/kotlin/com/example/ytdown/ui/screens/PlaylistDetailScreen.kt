@@ -25,11 +25,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.business.AgrupamentoDaBiblioteca
 import com.example.ytdown.core.infrastructure.persistence.PlaylistWithCount
+import com.example.ytdown.ui.CorrecaoDeFaixaViewModel
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.PlaybackViewModel
 import com.example.ytdown.ui.SystemViewModel
@@ -52,7 +54,8 @@ fun PlaylistDetailScreen(
     playbackViewModel: PlaybackViewModel,
     onNavigateToPlayer: () -> Unit,
     onBack: () -> Unit,
-    isPlaylistId: Boolean = false
+    isPlaylistId: Boolean = false,
+    correcaoViewModel: CorrecaoDeFaixaViewModel = hiltViewModel(),
 ) {
     val haptic = LocalHapticFeedback.current
     val allItems: List<DownloadItemEntity> by viewModel.allDownloads.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -198,6 +201,8 @@ fun PlaylistDetailScreen(
         }
     }
 
+    CorrecaoDeFaixaDialog(correcaoViewModel)
+
     // --- Menu de long press ---
     showTrackMenu?.let { song ->
         AlertDialog(
@@ -215,6 +220,20 @@ fun PlaylistDetailScreen(
                         },
                         modifier = Modifier.clickable {
                             trackForPlaylist = song
+                            showTrackMenu = null
+                        },
+                        colors = ListItemDefaults.colors(
+                            containerColor = Color.Transparent,
+                            headlineColor = Color.White
+                        )
+                    )
+                    ListItem(
+                        headlineContent = { Text("Escolher Álbum (MusicBrainz)") },
+                        leadingContent = {
+                            Icon(Icons.Default.Album, null, tint = YTDownPurple)
+                        },
+                        modifier = Modifier.clickable {
+                            correcaoViewModel.abrir(song)
                             showTrackMenu = null
                         },
                         colors = ListItemDefaults.colors(

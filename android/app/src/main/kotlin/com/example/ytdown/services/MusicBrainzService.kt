@@ -158,7 +158,7 @@ class MusicBrainzService internal constructor(
         }
 
         /** "Love of My Life (stereo)" / "[Remastered]" / " - Live" ainda sao "Love of My Life". */
-        private fun tituloComSufixoDeVersao(encontrado: String, buscado: String): Boolean {
+        internal fun tituloComSufixoDeVersao(encontrado: String, buscado: String): Boolean {
             val e = MetadataUtils.normalizeForMatch(encontrado.trim())
             val b = MetadataUtils.normalizeForMatch(buscado.trim())
             if (b.isEmpty() || !e.startsWith(b)) return false
@@ -172,7 +172,7 @@ class MusicBrainzService internal constructor(
          * confere depois. "The " inicial e ignorado: o YouTube e o MusicBrainz
          * divergem em "The Scorpions" / "Scorpions".
          */
-        private fun artistaBate(recording: JSONObject, artist: String): Boolean {
+        internal fun artistaBate(recording: JSONObject, artist: String): Boolean {
             if (artist.isBlank()) return true
             val creditos = recording.optJSONArray("artist-credit") ?: return true
             val buscado = chaveDeArtista(artist)
@@ -218,7 +218,7 @@ class MusicBrainzService internal constructor(
          * "compilation": "96% Puddel Rock" so se denuncia pelo credito do
          * lancamento, e vencia "Crazy World" em "Wind of Change".
          */
-        private fun deVariosArtistas(release: JSONObject): Boolean {
+        internal fun deVariosArtistas(release: JSONObject): Boolean {
             val creditos = release.optJSONArray("artist-credit") ?: return false
             return (0 until creditos.length()).any { i ->
                 val artista = creditos.optJSONObject(i)?.optJSONObject("artist")
@@ -227,14 +227,14 @@ class MusicBrainzService internal constructor(
             }
         }
 
-        private fun secondaryTypes(release: JSONObject): List<String> {
+        internal fun secondaryTypes(release: JSONObject): List<String> {
             val tipos = release.optJSONObject("release-group")
                 ?.optJSONArray("secondary-types")
                 ?: return emptyList()
             return (0 until tipos.length()).map { tipos.optString(it).lowercase() }
         }
 
-        private fun primaryType(release: JSONObject): String =
+        internal fun primaryType(release: JSONObject): String =
             release.optJSONObject("release-group")
                 ?.optString("primary-type")
                 ?.lowercase().orEmpty()
@@ -364,6 +364,62 @@ class MusicBrainzService internal constructor(
             LocalLogger.debug("MusicBrainz sem resposta: ${e.message}", tag = "MusicBrainz")
             BuscaDeGravacao.SemResposta
         }
+    }
+
+    /**
+     * Opcoes de album para a correcao de uma faixa (ver [candidatosDeAlbum]).
+     * `null` quando o MusicBrainz nao respondeu — diferente de "nao achou",
+     * que e lista vazia: a tela pede nova tentativa em vez de desistir.
+     */
+    suspend fun buscarCandidatos(title: String, artist: String): List<CandidatoDeAlbum>? = withContext(io) {
+        val titulo = MetadataUtils.tituloParaBusca(title)
+        val query = buildRecordingQuery(titulo, artist)
+        val url = "$BASE/recording/?query=${java.net.URLEncoder.encode(query, "UTF-8")}" +
+            "&fmt=json&limit=100&inc=artists+releases+release-groups"
+        for (tentativa in 0 until MAX_TENTATIVAS) {
+            delay(if (tentativa == 0) REQUEST_DELAY_MS else BACKOFF_MS * tentativa)
+            val resposta = runCatching { http.get(url) }.getOrNull() ?: continue
+            when (val resultado = parseSearchResponse(resposta.body, resposta.code)) {
+                is SearchOutcome.Ok -> return@withContext candidatosDeAlbum(resultado.recordings, artist, titulo)
+                SearchOutcome.Empty -> return@withContext emptyList()
+                SearchOutcome.RateLimited -> continue
+            }
+        }
+        null
+    }
+
+    /** O candidato escolhido como [MusicBrainzRecording], com faixa e disco do lancamento. */
+    suspend fun gravacaoDoCandidato(candidato: CandidatoDeAlbum): MusicBrainzRecording = withContext(io) {
+        delay(REQUEST_DELAY_MS)
+        val media = fetchJson("$BASE/release/${candidato.releaseId}?inc=recordings+media&fmt=json")
+            ?.optJSONArray("media")
+        var faixa: String? = null
+        var disco: String? = null
+        if (media != null) {
+            achou@ for (m in 0 until media.length()) {
+                val medium = media.optJSONObject(m) ?: continue
+                val tracks = medium.optJSONArray("tracks") ?: continue
+                for (t in 0 until tracks.length()) {
+                    val track = tracks.optJSONObject(t) ?: continue
+                    if (track.optJSONObject("recording")?.optString("id") == candidato.recordingId) {
+                        faixa = track.optString("number")
+                        disco = medium.optInt("position", 1).toString().takeIf { it != "1" }
+                        break@achou
+                    }
+                }
+            }
+        }
+        MusicBrainzRecording(
+            title = candidato.titulo,
+            artist = candidato.artista,
+            album = candidato.album,
+            releaseId = candidato.releaseId,
+            releaseGroupId = candidato.releaseGroupId,
+            artistId = candidato.artistaId,
+            year = candidato.ano,
+            trackNumber = faixa,
+            discNumber = disco,
+        )
     }
 
     suspend fun getArtistDetails(mbid: String): MBBandDetails? = withContext(io) {

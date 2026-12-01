@@ -52,6 +52,8 @@ class MediaImportProcessor @Inject constructor(
      * @param knownArtist Artista conhecido (do BottomSheet, etc.) — evita depender do filename parser
      * @param knownAlbum Album conhecido (do BottomSheet, etc.)
      * @param forceEnrichment Se true, ignora tags existentes no arquivo e busca MusicBrainz
+     * @param escolhido Lancamento escolhido pelo usuario na correcao de uma
+     *   faixa: pula a busca no MusicBrainz e grava exatamente esse disco.
      * @param downloadId Se informado, o item da biblioteca com esse id recebe os
      *   metadados enriquecidos ao final (o SongEntity é chaveado por caminho, e
      *   o caminho pode não bater com o outputPath do download — ex: arquivo temp)
@@ -62,7 +64,8 @@ class MediaImportProcessor @Inject constructor(
         knownArtist: String? = null,
         knownAlbum: String? = null,
         forceEnrichment: Boolean = false,
-        downloadId: String? = null
+        downloadId: String? = null,
+        escolhido: MusicBrainzRecording? = null,
     ) {
         withContext(Dispatchers.IO) {
             // SAF (content://) não é regravável por caminho: copia para temp,
@@ -70,7 +73,7 @@ class MediaImportProcessor @Inject constructor(
             // FileSystemScannerService, então o botão "Reparar Tags" desistia de
             // toda biblioteca adicionada pelo seletor de pastas do Android.
             if (audioPath.startsWith("content://")) {
-                processarViaSaf(audioPath, originalTitle, knownArtist, knownAlbum, forceEnrichment, downloadId)
+                processarViaSaf(audioPath, originalTitle, knownArtist, knownAlbum, forceEnrichment, downloadId, escolhido)
                 return@withContext
             }
 
@@ -209,8 +212,8 @@ class MediaImportProcessor @Inject constructor(
                 "Buscando MusicBrainz para: ${resolvedArtist.ifBlank { "?" }} - $resolvedTitle")
 
             // -- PASSO 2: MUSICBRAINZ (fonte de verdade para metadados) --
-            var mbResult: MusicBrainzRecording? = null
-            if (resolvedTitle.isNotBlank()) {
+            var mbResult: MusicBrainzRecording? = escolhido
+            if (mbResult == null && resolvedTitle.isNotBlank()) {
                 // Tenta buscar com artista primeiro (mais preciso)
                 mbResult = musicBrainzService.searchRecording(resolvedTitle, resolvedArtist)
                 android.util.Log.d("ImportProcessor",
@@ -432,7 +435,8 @@ class MediaImportProcessor @Inject constructor(
         knownArtist: String?,
         knownAlbum: String?,
         forceEnrichment: Boolean,
-        downloadId: String?
+        downloadId: String?,
+        escolhido: MusicBrainzRecording?,
     ) = withContext(Dispatchers.IO) {
         val uri = android.net.Uri.parse(safUri)
         val entrada = try {
@@ -473,7 +477,7 @@ class MediaImportProcessor @Inject constructor(
                 crua.copyTo(temp, overwrite = true)
             }
 
-            process(temp.absolutePath, originalTitle, knownArtist, knownAlbum, forceEnrichment, downloadId)
+            process(temp.absolutePath, originalTitle, knownArtist, knownAlbum, forceEnrichment, downloadId, escolhido)
 
             try {
                 context.contentResolver.openOutputStream(uri, "wt")?.use { output ->

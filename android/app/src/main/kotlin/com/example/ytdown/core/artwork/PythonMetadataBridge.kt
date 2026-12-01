@@ -67,6 +67,20 @@ class PythonMetadataBridge @Inject constructor() {
     /**
      * Embed de capa de álbum específica usando o pipeline existente.
      */
+    /**
+     * Preenche o artista do album (aART/TPE2) com o artista da faixa quando
+     * esta vazio, sem reescrever mais nada. 275 faixas do aparelho tinham o
+     * campo vazio, gravado por um escritor antigo, e o Reparar Tags nao as
+     * reescreve porque o album delas ja esta certo.
+     *
+     * @return true se o arquivo foi alterado
+     */
+    suspend fun completarArtistaDoAlbum(audioPath: String): Boolean = withContext(Dispatchers.IO) {
+        val module = Python.getInstance().getModule("metadata")
+        val json = JSONObject(module.callAttr("completar_artista_do_album", audioPath).toString())
+        json.optBoolean("changed", false)
+    }
+
     suspend fun embedAlbumArtwork(audioPath: String, coverPath: String): Boolean = withContext(Dispatchers.IO) {
         val py = Python.getInstance()
         val module = py.getModule("metadata")

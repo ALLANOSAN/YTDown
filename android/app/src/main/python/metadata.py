@@ -98,13 +98,15 @@ def _write_mp3_id3_tags(
     # APIC/USLT ficam de fora: valor None significa "não mexi nisso", não
     # "apague". Apagar aqui destruía a capa embutida em todo rewrite sem
     # artwork (botão Reparar Tags, renomear artista/álbum em lote).
+    artista = _artista_efetivo(artist, str(tags.get("TPE1", "")))
     for frame_id in ("TIT2", "TPE1", "TALB", "TPE2", "COMM"):
         tags.delall(frame_id)
 
     tags.add(TIT2(encoding=3, text=str(title)))
-    tags.add(TPE1(encoding=3, text=str(artist)))
     tags.add(TALB(encoding=3, text=str(album)))
-    tags.add(TPE2(encoding=3, text=str(artist)))
+    if artista:
+        tags.add(TPE1(encoding=3, text=artista))
+        tags.add(TPE2(encoding=3, text=artista))
     tags.add(COMM(encoding=3, lang="por", desc="source", text="YTDown"))
 
     if year:
@@ -135,6 +137,57 @@ def _write_mp3_id3_tags(
 
     tags.save(filepath, v2_version=3)
     return json.dumps({"success": True})
+
+
+def _artista_efetivo(novo, existente):
+    """
+    Artista a gravar: o novo, ou o que o arquivo ja tinha.
+
+    `str(None)` gravava o texto "None" e artista vazio zerava ©ART e aART —
+    rewrite parcial (so titulo conhecido) apagava o artista certo do arquivo.
+    """
+    novo = "" if novo is None else str(novo).strip()
+    return novo or (existente or "").strip()
+
+
+def completar_artista_do_album(filepath):
+    """
+    Preenche o artista do album (MP4 aART / ID3 TPE2) a partir do artista da
+    faixa, quando esta vazio. Nao toca em mais nada.
+
+    275 faixas do aparelho tinham ©ART certo e aART vazio, gravado por um
+    escritor antigo. Como o album delas ja esta certo, o Reparar Tags nunca as
+    reescreve, e player que agrupa por artista do album parte o disco.
+    """
+    try:
+        lower = filepath.lower()
+        if lower.endswith((".m4a", ".mp4")):
+            audio = _import_mutagen_submodule("mutagen.mp4").MP4(filepath)
+            tags = audio.tags or {}
+            artista = (tags.get("\xa9ART") or [""])[0].strip()
+            atual = (tags.get("aART") or [""])[0].strip()
+            if not artista or atual:
+                return json.dumps({"success": True, "changed": False})
+            audio["aART"] = [artista]
+            audio.save()
+            return json.dumps({"success": True, "changed": True})
+        if lower.endswith(".mp3"):
+            mutagen_id3 = _import_mutagen_submodule("mutagen.id3")
+            try:
+                tags = mutagen_id3.ID3(filepath)
+            except mutagen_id3.ID3NoHeaderError:
+                return json.dumps({"success": True, "changed": False})
+            artista = str(tags.get("TPE1", "")).strip()
+            atual = str(tags.get("TPE2", "")).strip()
+            if not artista or atual:
+                return json.dumps({"success": True, "changed": False})
+            tags.delall("TPE2")
+            tags.add(mutagen_id3.TPE2(encoding=3, text=artista))
+            tags.save(filepath, v2_version=3)
+            return json.dumps({"success": True, "changed": True})
+        return json.dumps({"success": False, "error": "Formato não suportado"})
+    except Exception as e:
+        return json.dumps(_failure_payload(str(e), stage="completar_artista_do_album"))
 
 
 _LEADING_DIGITS_RE = re.compile(r"\d+")
@@ -182,6 +235,7 @@ def _write_mp4_m4a_tags(
     # "Missing filename or fileobj argument", escondendo o erro real (arquivo
     # inexistente, container inválido) do payload e do Crashlytics.
     audio = MP4(filepath)
+    artista = _artista_efetivo(artist, ((audio.tags or {}).get("\xa9ART") or [""])[0])
 
     # Limpa só o que é sempre reescrito. Campos opcionais (©day, trkn, disk,
     # ©lyr, covr) e ©gen ficam de fora: valor None significa "não mexi nisso",
@@ -194,9 +248,10 @@ def _write_mp4_m4a_tags(
             pass
 
     audio["©nam"] = [str(title)]
-    audio["©ART"] = [str(artist)]
     audio["©alb"] = [str(album)]
-    audio["aART"] = [str(artist)]
+    if artista:
+        audio["©ART"] = [artista]
+        audio["aART"] = [artista]
 
     if year:
         audio["©day"] = [str(year)]

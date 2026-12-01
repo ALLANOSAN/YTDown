@@ -102,6 +102,9 @@ class MediaImportProcessor @Inject constructor(
                     hasArtwork = true // a capa e checada logo abaixo, via cache
                 )
                 if (jaLimpo) {
+                    // Tag limpa nao e reescrita, entao o artista do album vazio
+                    // (gravado por escritor antigo) so se completa aqui.
+                    pythonMetadataBridge.completarArtistaDoAlbum(audioPath)
                     val artist = existingMeta["artist"]!!
                     val album = existingMeta["album"]!!
                     val cacheKey = artworkCacheManager.chaveDaCapa(artist, album, existingMeta["title"].orEmpty())

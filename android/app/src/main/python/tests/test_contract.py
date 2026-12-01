@@ -38,6 +38,8 @@ EXPORTS_METADATA = {
     "embed_album_art",
     "extract_embedded_artwork",
     "extract_metadata_from_filename",
+    # Preenche aART/TPE2 vazio sem reescrever o resto (PythonMetadataBridge).
+    "completar_artista_do_album",
 }
 
 

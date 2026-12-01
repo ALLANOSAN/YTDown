@@ -283,6 +283,14 @@ fun SettingsScreen(
                 onClick = { if (!state.isRepairing) viewModel.recuperarArquivos() }
             )
 
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = "Renomear arquivos",
+                subtitle = "Nome do arquivo = \"Artista - Título\" das tags",
+                icon = Icons.Default.DriveFileRenameOutline,
+                onClick = { if (!state.isRepairing) viewModel.renomearArquivos() }
+            )
+
             // Mensagens
             state.lastMessage?.let {
                 Surface(

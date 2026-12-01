@@ -6,7 +6,6 @@ import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.infrastructure.BinaryOrchestrator
 import com.example.ytdown.core.infrastructure.PythonEnvironment
 import com.example.ytdown.services.ObservabilityService
-import com.example.ytdown.utils.FileNameSanitizer
 import com.example.ytdown.utils.YouTubeUtils
 import java.io.File
 import org.json.JSONObject
@@ -66,14 +65,12 @@ class YtDlpWrapper(
             val py = Python.getInstance()
             val module = py.getModule("ytdown")
 
-            // Sanitiza qualquer string para uso seguro como nome de arquivo.
-            val safeTitle = FileNameSanitizer.safeFileName(metadata?.title?.value.orEmpty())
-                .ifBlank { "Sem Titulo" }.take(80)
-            val safeArtist = FileNameSanitizer.safeFileName(metadata?.artist?.value.orEmpty())
-                .ifBlank { "Artista Desconhecido" }.take(60)
-            val safeAlbum = FileNameSanitizer.safeFileName(metadata?.album?.value.orEmpty())
-                .ifBlank { "Album" }.take(60)
-            val cleanFileName = "$safeArtist - $safeAlbum - $safeTitle"
+            // "Artista - Titulo", sem album: "artista - album - titulo" sem filtro
+            // de sentinela gravou "null - YTDown - Petra - Creed.m4a" no aparelho,
+            // e o parser de nome lia o lixo de volta na reimportacao.
+            val cleanFileName = NomeDeArquivo.canonico(
+                metadata?.artist?.value, metadata?.title?.value
+            ).ifBlank { "Sem Titulo" }
             // Usa %(ext)s no template: o yt-dlp/ffmpeg vai substituir pela extensão
             // final (.m4a, .mp3, etc) e isso evita duplicar a extensão (ex: .m4a.m4a).
             val outputPath = File(outputDir, "$cleanFileName.%(ext)s").absolutePath

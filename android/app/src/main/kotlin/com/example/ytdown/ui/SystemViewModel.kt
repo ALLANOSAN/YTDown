@@ -49,6 +49,7 @@ class SystemViewModel @Inject constructor(
     private val metadataRepairer: MetadataRepairer,
     private val artworkEnricher: ArtworkEnricher,
     private val recuperador: com.example.ytdown.core.business.RecuperadorDeBiblioteca,
+    private val renomeador: com.example.ytdown.core.business.RenomeadorDeArquivos,
     private val ytDlp: YtDlpWrapper,
     private val orchestrator: BinaryOrchestrator,
     val progressBus: ProgressBus
@@ -334,6 +335,25 @@ class SystemViewModel @Inject constructor(
                     lastMessage = MaintenanceFeedback.erro("Recuperação", e)
                 ) }
                 LocalLogger.error("recuperarArquivos falhou", e, "SystemViewModel")
+            }
+        }
+    }
+
+    /** "Renomear arquivos": so quando o usuario pede — nunca automatico. */
+    fun renomearArquivos() {
+        viewModelScope.launch {
+            _state.update { it.copy(isRepairing = true, repairProgress = 0f) }
+            try {
+                val r = renomeador.renomear { progress, message ->
+                    _state.update { it.copy(repairProgress = progress, lastMessage = message) }
+                }
+                _state.update { it.copy(isRepairing = false, lastMessage = r.mensagem()) }
+            } catch (e: Exception) {
+                _state.update { it.copy(
+                    isRepairing = false,
+                    lastMessage = MaintenanceFeedback.erro("Renomeação", e)
+                ) }
+                LocalLogger.error("renomearArquivos falhou", e, "SystemViewModel")
             }
         }
     }

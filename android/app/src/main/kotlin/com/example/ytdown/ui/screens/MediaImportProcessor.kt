@@ -389,6 +389,43 @@ class MediaImportProcessor @Inject constructor(
      * resultado para a URI. Se a devolução falhar (permissão revogada, provedor
      * somente-leitura), os metadados ainda ficam no banco — melhor que nada.
      */
+    /**
+     * Preenche so o artista do album, sem MusicBrainz nem reescrever o resto.
+     *
+     * A biblioteca do aparelho e SAF: o Mutagen precisa de caminho, entao o
+     * `content://` vai para uma copia e so volta se o arquivo mudou — sem
+     * isso o reparo regravaria a biblioteca inteira a cada rodada.
+     */
+    suspend fun completarArtistaDoAlbum(audioPath: String): Boolean = withContext(Dispatchers.IO) {
+        if (!audioPath.startsWith("content://")) {
+            return@withContext File(audioPath).isFile &&
+                pythonMetadataBridge.completarArtistaDoAlbum(audioPath)
+        }
+        val uri = android.net.Uri.parse(audioPath)
+        val crua = File.createTempFile("albumartist_", ".bin", context.cacheDir)
+        var temp: File? = null
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                crua.outputStream().use { input.copyTo(it) }
+            } ?: return@withContext false
+            val cabecalho = lerCabecalho(crua)
+            // m4a com ID3 colado na frente fica para o reparo completo, que o recorta.
+            if (CabecalhoDeAudio.inicioDoMp4(cabecalho) != null) return@withContext false
+            val ext = CabecalhoDeAudio.extensao(cabecalho) ?: return@withContext false
+            temp = File(context.cacheDir, crua.nameWithoutExtension + ".$ext")
+            crua.copyTo(temp, overwrite = true)
+            if (!pythonMetadataBridge.completarArtistaDoAlbum(temp.absolutePath)) return@withContext false
+            // "wt" trunca: "w" deixava o fim do arquivo antigo colado no novo.
+            context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                temp.inputStream().use { it.copyTo(output) }
+            } ?: return@withContext false
+            true
+        } finally {
+            crua.delete()
+            temp?.delete()
+        }
+    }
+
     private suspend fun processarViaSaf(
         safUri: String,
         originalTitle: String?,

@@ -158,6 +158,9 @@ interface EnriquecedorDeItem {
         album: String?,
         downloadId: String?,
     )
+
+    /** Preenche so o artista do album quando vazio; true se o arquivo mudou. */
+    suspend fun completarArtistaDoAlbum(audioPath: String): Boolean = false
 }
 
 class EnriquecedorViaImportProcessor @Inject constructor(
@@ -177,4 +180,7 @@ class EnriquecedorViaImportProcessor @Inject constructor(
         forceEnrichment = true,
         downloadId = downloadId,
     )
+
+    override suspend fun completarArtistaDoAlbum(audioPath: String): Boolean =
+        processor.completarArtistaDoAlbum(audioPath)
 }

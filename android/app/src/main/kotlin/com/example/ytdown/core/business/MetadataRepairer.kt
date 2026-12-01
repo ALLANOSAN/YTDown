@@ -140,6 +140,13 @@ class MetadataRepairer @Inject constructor(
                 LocalLogger.debug(
                     "Pulando ${item.title} — $acao", tag = "MetadataRepairer"
                 )
+                // Album certo nao quer dizer tag completa: 275 faixas estavam
+                // sem artista do album e o reparo, pulando-as, nunca o gravava.
+                try {
+                    enriquecedor.completarArtistaDoAlbum(targetPath)
+                } catch (e: Exception) {
+                    LocalLogger.error("Falha ao completar artista do album: ${item.title}", e, "MetadataRepairer")
+                }
                 skipped++
                 continue
             }

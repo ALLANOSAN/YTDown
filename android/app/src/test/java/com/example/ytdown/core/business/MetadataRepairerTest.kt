@@ -36,6 +36,12 @@ class MetadataRepairerTest {
         ) {
             enriquecidos.add(title.orEmpty())
         }
+
+        val completados = mutableListOf<String>()
+        override suspend fun completarArtistaDoAlbum(audioPath: String): Boolean {
+            completados.add(audioPath)
+            return true
+        }
     }
 
     private val arquivo: File = File.createTempFile("faixa", ".m4a").apply { deleteOnExit() }
@@ -204,5 +210,39 @@ class MetadataRepairerTest {
         assertEquals(0, resumo.pendentes)
         assertEquals(0, resumo.semResposta)
         assertEquals(5, resumo.naoEncontradas)
+    }
+
+    /**
+     * 275 faixas do aparelho com album_artist vazio: o album delas ja esta
+     * certo, entao o reparo as pula e o campo nunca era preenchido. Player
+     * que agrupa por artista do album separava o disco.
+     */
+    @Test
+    fun `item pulado por estar certo ganha o artista do album`() = runTest {
+        val enriquecedor = EnriquecedorFake()
+        val jaCerto = item().copy(album = "Love on the Line")
+
+        MetadataRepairer(
+            BibliotecaFake(listOf(jaCerto)),
+            LookupFake(albumDeVerdade),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        assertEquals(0, enriquecedor.enriquecidos.size)
+        assertEquals(listOf(arquivo.absolutePath), enriquecedor.completados)
+    }
+
+    @Test
+    fun `item reescrito nao precisa da passada extra do artista do album`() = runTest {
+        val enriquecedor = EnriquecedorFake()
+
+        MetadataRepairer(
+            BibliotecaFake(listOf(item())),
+            LookupFake(albumDeVerdade),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        assertEquals(1, enriquecedor.enriquecidos.size)
+        assertEquals(0, enriquecedor.completados.size)
     }
 }

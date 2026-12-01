@@ -57,7 +57,9 @@ class MusicBrainzService internal constructor(
         private const val USER_AGENT = "YTDown/1.0.0 (allanosan@email.com)"
         private const val BASE = "https://musicbrainz.org/ws/2"
         private const val REQUEST_DELAY_MS = 1100L
-        private const val MAX_TENTATIVAS = 3
+        // 5 tentativas com espera crescente (~15 s no total): o 503 do
+        // MusicBrainz dura minutos, e 3 em ~4,5 s deixavam o reparo sem fonte.
+        private const val MAX_TENTATIVAS = 5
         private const val BACKOFF_MS = 1500L
 
         private fun escapeLucenePhrase(value: String): String =

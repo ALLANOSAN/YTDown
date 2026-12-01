@@ -19,11 +19,12 @@ object MaintenanceFeedback {
         repaired: Int,
         skipped: Int,
         failed: Int,
-        semArquivo: Int = 0
+        semArquivo: Int = 0,
+        semResposta: Int = 0,
     ): String {
         if (total == 0) return "Nenhuma música na biblioteca para reparar"
 
-        if (repaired == 0 && failed == 0 && semArquivo == 0) {
+        if (repaired == 0 && failed == 0 && semArquivo == 0 && semResposta == 0) {
             return "Nada a fazer: as $skipped músicas já têm tags e capa"
         }
         if (repaired == 0 && failed == 0 && semArquivo == total) {
@@ -35,6 +36,9 @@ object MaintenanceFeedback {
         if (skipped > 0) partes += "$skipped já estavam completas"
         if (failed > 0) partes += "$failed falharam"
         if (semArquivo > 0) partes += "$semArquivo sem arquivo"
+        // Sob rate limit o MusicBrainz responde 503 por minutos: esses itens
+        // nao foram conferidos, e rodar de novo mais tarde resolve.
+        if (semResposta > 0) partes += "$semResposta sem resposta do MusicBrainz (rode de novo mais tarde)"
         return partes.joinToString(" · ")
     }
 

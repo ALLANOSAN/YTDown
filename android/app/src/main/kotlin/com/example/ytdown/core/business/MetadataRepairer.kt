@@ -34,6 +34,7 @@ class MetadataRepairer @Inject constructor(
         var failed = 0
         var skipped = 0
         var semArquivo = 0
+        var semResposta = 0
         var processed = 0
 
         for (item in items) {
@@ -67,19 +68,45 @@ class MetadataRepairer @Inject constructor(
             // e coletanea. So comparando com o album que o MusicBrainz devolve
             // da para saber que a faixa esta gravada com o disco errado — era
             // por isso que este botao pulava justamente esses itens.
-            val mbResult = lookup.buscar(
-                MetadataUtils.cleanFilenameTitle(item.title),
-                MetadataUtils.sanitizeArtist(item.artist),
-            )
+            var titulo = MetadataUtils.cleanFilenameTitle(item.title)
+            var artista = MetadataUtils.sanitizeArtist(item.artist)
+            var mbResult = lookup.buscar(titulo, artista)
 
-            val acao = ReparoDeTagsPolicy.decidir(
+            // Artista errado nao se corrige buscando com ele: o canal "David
+            // Carvalho" gravado em faixas do Fruto Sagrado voltava vazio e o
+            // item ficava errado para sempre. O titulo "Fruto Sagrado - ..."
+            // ainda dizia quem era o artista.
+            var artistaCorrigido = false
+            if (mbResult == null) {
+                val doTitulo = MetadataUtils.guessArtistFromTitle(titulo)
+                if (doTitulo != null &&
+                    MetadataUtils.normalizeForMatch(doTitulo) != MetadataUtils.normalizeForMatch(artista)
+                ) {
+                    val semPrefixo = MetadataUtils.stripArtistPrefix(titulo, doTitulo)
+                    lookup.buscar(semPrefixo, doTitulo)?.let {
+                        mbResult = it
+                        titulo = semPrefixo
+                        artista = doTitulo
+                        artistaCorrigido = true
+                    }
+                }
+            }
+
+            val acao = if (artistaCorrigido) AcaoDeReparo.REESCREVER else ReparoDeTagsPolicy.decidir(
                 title = item.title,
                 artist = item.artist,
                 album = item.album,
                 temCapa = item.albumArtPath != null,
                 albumDoMusicBrainz = mbResult?.album,
             )
-            if (acao == AcaoDeReparo.NADA || acao == AcaoDeReparo.SEM_FONTE) {
+            if (acao == AcaoDeReparo.SEM_FONTE) {
+                // Silencio nao e "ja estava completo": contar como pulado fazia a
+                // tela dizer "Nada a fazer" quando o MusicBrainz estava fora.
+                LocalLogger.debug("Sem resposta do MusicBrainz: ${item.title}", tag = "MetadataRepairer")
+                semResposta++
+                continue
+            }
+            if (acao == AcaoDeReparo.NADA) {
                 LocalLogger.debug(
                     "Pulando ${item.title} — $acao", tag = "MetadataRepairer"
                 )
@@ -90,8 +117,8 @@ class MetadataRepairer @Inject constructor(
             try {
                 enriquecedor.enriquecer(
                     audioPath = targetPath,
-                    title = MetadataUtils.cleanFilenameTitle(item.title),
-                    artist = MetadataUtils.sanitizeArtist(item.artist).takeIf { it.isNotBlank() },
+                    title = titulo,
+                    artist = artista.takeIf { it.isNotBlank() },
                     album = item.album?.trim()?.takeUnless { MetadataUtils.isUnknownMetadata(it) },
                     downloadId = item.id,
                 )
@@ -101,7 +128,7 @@ class MetadataRepairer @Inject constructor(
                 failed++
             }
         }
-        return RepairSummary(repaired, failed, skipped, semArquivo)
+        return RepairSummary(repaired, failed, skipped, semArquivo, semResposta)
     }
 }
 
@@ -113,5 +140,6 @@ data class RepairSummary(
     val repaired: Int,
     val failed: Int,
     val skipped: Int,
-    val semArquivo: Int
+    val semArquivo: Int,
+    val semResposta: Int = 0,
 )

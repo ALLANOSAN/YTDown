@@ -98,6 +98,64 @@ class MetadataRepairerTest {
         ).repairAll { _, _ -> }
 
         assertEquals(0, enriquecedor.enriquecidos.size)
-        assertEquals(1, resumo.skipped)
+        // Silencio nao e "ja estava completo": contado como skipped, a tela
+        // dizia "Nada a fazer: as N musicas ja tem tags e capa" justamente
+        // quando o MusicBrainz nao respondeu e nada foi conferido.
+        assertEquals(0, resumo.skipped)
+        assertEquals(1, resumo.semResposta)
+    }
+
+    /** Responde so para o par (artista, titulo) certo, como o MusicBrainz. */
+    private class LookupPorArtista(
+        private val artista: String,
+        private val titulo: String,
+        private val resposta: MusicBrainzRecording,
+    ) : RecordingLookup {
+        override suspend fun buscar(title: String, artist: String) =
+            resposta.takeIf { artist == artista && title == titulo }
+    }
+
+    private class EnriquecedorQueGuarda : EnriquecedorDeItem {
+        val artistas = mutableListOf<String?>()
+        val titulos = mutableListOf<String?>()
+        override suspend fun enriquecer(
+            audioPath: String,
+            title: String?,
+            artist: String?,
+            album: String?,
+            downloadId: String?,
+        ) {
+            artistas.add(artist)
+            titulos.add(title)
+        }
+    }
+
+    /**
+     * Visto no aparelho: o canal "David Carvalho" gravado como artista de
+     * faixas do Fruto Sagrado. A busca com o artista errado volta vazia e o
+     * reparo desistia para sempre; o titulo ainda dizia quem era o artista.
+     */
+    @Test
+    fun `artista errado e corrigido pelo artista que o titulo traz`() = runTest {
+        val enriquecedor = EnriquecedorQueGuarda()
+        val doCanal = item().copy(
+            title = "Fruto Sagrado - O Impossivel",
+            artist = "David Carvalho",
+            album = "",
+        )
+        val certo = MusicBrainzRecording(
+            title = "O Impossível", artist = "Fruto Sagrado", album = "O Segredo",
+            releaseId = null, releaseGroupId = null, artistId = null,
+        )
+
+        val resumo = MetadataRepairer(
+            BibliotecaFake(listOf(doCanal)),
+            LookupPorArtista("Fruto Sagrado", "O Impossivel", certo),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        assertEquals(1, resumo.repaired)
+        assertEquals(listOf<String?>("Fruto Sagrado"), enriquecedor.artistas)
+        assertEquals(listOf<String?>("O Impossivel"), enriquecedor.titulos)
     }
 }

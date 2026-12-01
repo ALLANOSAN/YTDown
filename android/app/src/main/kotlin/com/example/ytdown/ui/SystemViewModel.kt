@@ -265,7 +265,7 @@ class SystemViewModel @Inject constructor(
                 _state.update { it.copy(
                     isRepairing = false,
                     lastMessage = MaintenanceFeedback.reparo(
-                        total, r.repaired, r.skipped, r.failed, r.semArquivo
+                        total, r.repaired, r.skipped, r.failed, r.semArquivo, r.semResposta
                     )
                 ) }
             } catch (e: Exception) {

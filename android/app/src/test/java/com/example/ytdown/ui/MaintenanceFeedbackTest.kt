@@ -84,4 +84,17 @@ class MaintenanceFeedbackTest {
         assertFalse("nao pode mostrar null: $msg", msg.contains("null"))
         assertTrue("deveria citar o tipo: $msg", msg.contains("IllegalStateException"))
     }
+
+    /**
+     * MusicBrainz fora do ar nao e "tudo certo": a mensagem antiga dizia
+     * "Nada a fazer" e o usuario nunca sabia que precisava rodar de novo.
+     */
+    @Test
+    fun `MusicBrainz sem resposta pede para tentar de novo`() {
+        val msg = MaintenanceFeedback.reparo(
+            total = 10, repaired = 0, skipped = 2, failed = 0, semResposta = 8,
+        )
+        assertFalse("nao pode dizer que nada precisa ser feito: $msg", msg.startsWith("Nada a fazer"))
+        assertTrue("deveria pedir nova tentativa: $msg", msg.contains("8 sem resposta do MusicBrainz"))
+    }
 }

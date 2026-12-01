@@ -104,6 +104,9 @@ class MusicBrainzRetryTest {
                 HttpResponse(503, corpoOcupado),
                 HttpResponse(503, corpoOcupado),
                 HttpResponse(503, corpoOcupado),
+                HttpResponse(503, corpoOcupado),
+                HttpResponse(503, corpoOcupado),
+                HttpResponse(503, corpoOcupado),
             )
         )
         val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
@@ -111,6 +114,29 @@ class MusicBrainzRetryTest {
         val resultado = service.searchRecording("Love on the Line", "Whitecross")
 
         assertNull(resultado)
-        assertEquals(3, http.urlsPedidas.count { it.contains("/recording/") })
+        assertEquals(5, http.urlsPedidas.count { it.contains("/recording/") })
+    }
+
+    /**
+     * Medido em 2026-12-01: o MusicBrainz respondeu 503 por varios minutos
+     * seguidos. Tres tentativas em ~4,5 s desistiam, o "Reparar Tags" tratava
+     * a faixa como sem fonte e os albuns de coletanea ficavam onde estavam.
+     */
+    @Test
+    fun `aguenta uma rajada de 503 maior antes de desistir`() = runTest {
+        val http = FakeHttpClient(
+            mutableListOf(
+                HttpResponse(503, corpoOcupado),
+                HttpResponse(503, corpoOcupado),
+                HttpResponse(503, corpoOcupado),
+                HttpResponse(503, corpoOcupado),
+                HttpResponse(200, corpoBusca),
+            )
+        )
+        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
+
+        val resultado = service.searchRecording("Love on the Line", "Whitecross")
+
+        assertEquals("Love on the Line", resultado?.album)
     }
 }

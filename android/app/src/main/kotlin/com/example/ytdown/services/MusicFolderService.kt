@@ -7,7 +7,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import com.example.ytdown.core.infrastructure.persistence.DownloadDao
-import com.example.ytdown.core.infrastructure.persistence.SongDao
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +23,6 @@ import com.example.ytdown.utils.LocalLogger
 class MusicFolderService @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val downloadDao: DownloadDao,
-    private val songDao: SongDao
 ) {
     private val prefs: SharedPreferences = context.getSharedPreferences("music_folders_prefs", Context.MODE_PRIVATE)
     private val KEY_FOLDERS = "selected_music_folders"
@@ -136,9 +134,6 @@ class MusicFolderService @Inject constructor(
                     toRemove.forEach { item ->
                         downloadDao.delete(item)
                     }
-
-                    // Remover também do SongDao
-                    songDao.deleteByPathPrefix(normalizedPath)
 
                     Log.d(TAG, "🧹 Removidos ${toRemove.size} itens da biblioteca (pasta: $path)")
                 } catch (e: Exception) {

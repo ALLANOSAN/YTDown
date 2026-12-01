@@ -1,11 +1,11 @@
 package com.example.ytdown.core.domain
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-
-@Entity(tableName = "songs")
+/**
+ * Resultado do enriquecimento de um arquivo (MusicBrainz + capa), chaveado
+ * por caminho. Ja foi a tabela `songs`, que ninguem lia; hoje so existe para
+ * o [com.example.ytdown.core.business.LibrarySync] copiar para o download.
+ */
 data class SongEntity(
-    @PrimaryKey
     val path: String,
     
     val title: String,

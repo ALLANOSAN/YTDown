@@ -50,8 +50,6 @@ object AppModule {
     @Singleton
     fun provideLibraryDao(db: AppDatabase): LibraryDao = db.libraryDao()
 
-    // SongDao já está no DatabaseModule
-
     @Provides
     @Singleton
     fun provideWorkManager(@ApplicationContext context: Context): WorkManager =

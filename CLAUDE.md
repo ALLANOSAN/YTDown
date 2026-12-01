@@ -185,6 +185,10 @@ One Room database: `AppDatabase` (`ytdown.db`) — downloads and library; explic
 plus `fallbackToDestructiveMigration()`. Schemas are exported to `app/schemas` and bundled into debug
 assets.
 
+The library reads the `downloads` table. There used to be a `songs` table (`SongDao`) that was only
+ever written to; it was dropped in schema v5 (`MIGRATION_4_5`). `SongEntity` survives as a plain
+data class: the enrichment result that `LibrarySync.merge` copies onto the download row.
+
 (There used to be a second, `MetalDatabase`, for a metal-discovery feature. That whole feature —
 screens, ViewModels, repositories, the Paging 3 `RemoteMediator` and `metal_archives.py` — was removed
 on 2026-09-01 after its tab and route were deleted. Don't reintroduce references to it.)
@@ -216,7 +220,7 @@ logcat), not bare `Log.e`.
 
 ### Package vs. directory
 
-Six files declare a package that does not match the directory they live in. Kotlin allows it, but
+Four files declare a package that does not match the directory they live in. Kotlin allows it, but
 `find`/`Read` on the package path fails and greps for the "expected" location come back empty:
 
 | File on disk | Declared package |
@@ -224,8 +228,6 @@ Six files declare a package that does not match the directory they live in. Kotl
 | `ui/screens/MediaImportProcessor.kt` | `core.media` |
 | `ui/screens/MetadataExtractor.kt` | `core.metadata` |
 | `ui/screens/SongEntity.kt` | `core.domain` |
-| `ui/screens/SongDao.kt` | `core.infrastructure.persistence` |
-| `ui/screens/DatabaseModule.kt` | `di` |
 | `core/business/MusicBrainzRecording.kt` | `core.metadata.model` |
 
 Locate these by class name, not by path.

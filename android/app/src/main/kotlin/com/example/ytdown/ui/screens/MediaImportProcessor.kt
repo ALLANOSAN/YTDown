@@ -8,7 +8,6 @@ import javax.inject.Singleton
 import com.example.ytdown.core.business.LibrarySync
 import com.example.ytdown.core.domain.SongEntity
 import com.example.ytdown.core.infrastructure.persistence.DownloadDao
-import com.example.ytdown.core.infrastructure.persistence.SongDao
 import com.example.ytdown.core.metadata.MetadataExtractor
 import com.example.ytdown.core.artwork.AcaoDeCapa
 import com.example.ytdown.core.artwork.ArtworkPolicy
@@ -33,7 +32,6 @@ class MediaImportProcessor @Inject constructor(
     private val fanArtTvService: FanArtTvService,
     private val artworkCacheManager: ArtworkCacheManager,
     private val pythonMetadataBridge: PythonMetadataBridge,
-    private val songDao: SongDao,
     private val downloadDao: DownloadDao,
     private val lastfmService: LastfmService
 ) {
@@ -479,12 +477,12 @@ class MediaImportProcessor @Inject constructor(
     }
 
     /**
-     * Grava o SongEntity e, quando o chamador informou um downloadId, propaga os
-     * metadados para o item da biblioteca — senão o arquivo fica enriquecido mas
-     * a lista continua mostrando "Desconhecido".
+     * Propaga os metadados enriquecidos para o item da biblioteca — senão o
+     * arquivo fica enriquecido mas a lista continua mostrando "Desconhecido".
+     * Sem downloadId nao ha item a atualizar: a tabela `songs`, que guardava
+     * esse resultado, saiu porque ninguem a lia.
      */
     private suspend fun persistSong(entity: SongEntity, downloadId: String?) {
-        songDao.insert(entity)
         if (downloadId == null) return
         val download = downloadDao.getById(downloadId) ?: return
         downloadDao.upsert(LibrarySync.merge(download, entity))

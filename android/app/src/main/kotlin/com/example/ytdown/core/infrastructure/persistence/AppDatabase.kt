@@ -4,7 +4,6 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.example.ytdown.core.domain.SongEntity
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.infrastructure.persistence.entities.*
 
@@ -17,24 +16,22 @@ import com.example.ytdown.core.infrastructure.persistence.entities.*
  * o `AppDatabaseMigrationsTest` quebra o build (antes o banco do usuário era
  * apagado em silêncio).
  */
-const val DB_VERSION = 4
+const val DB_VERSION = 5
 
 @Database(
     entities = [
-        SongEntity::class,
         DownloadItemEntity::class,
         FavoriteEntity::class,
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         SearchHistoryEntity::class
     ],
-    version = DB_VERSION, // 4: +coluna artworkUrl na tabela downloads (Migration 3->4)
+    version = DB_VERSION, // 5: -tabela songs (Migration 4->5)
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun libraryDao(): LibraryDao
-    abstract fun songDao(): SongDao
 
     companion object {
         private val MIGRATION_3_4 = object : Migration(3, 4) {
@@ -44,6 +41,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val ALL_MIGRATIONS = arrayOf<Migration>(MIGRATION_3_4)
+        /**
+         * A tabela `songs` so recebia escrita — a Biblioteca le `downloads`.
+         * No aparelho juntou 834 linhas para `cache/enrich_*.m4a` que ja nao
+         * existem, com artistas que a biblioteca ja tinha corrigido.
+         */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `songs`")
+            }
+        }
+
+        val ALL_MIGRATIONS = arrayOf<Migration>(MIGRATION_3_4, MIGRATION_4_5)
     }
 }

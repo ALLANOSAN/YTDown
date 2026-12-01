@@ -50,7 +50,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 76 tests across 11 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 94 tests across 14 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -62,7 +62,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 133 tests across 26 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 250 tests across 48 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -235,8 +235,8 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 209: 133 Kotlin +
-76 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 344: 250 Kotlin +
+94 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

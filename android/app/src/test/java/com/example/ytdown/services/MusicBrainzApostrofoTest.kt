@@ -49,4 +49,31 @@ class MusicBrainzApostrofoTest {
 
         assert("More Power to Ya" in albuns) { "faltou o album de origem: $albuns" }
     }
+
+    /**
+     * Resposta real: o estudio e "Expresso da meia-noite"; so o ao vivo e
+     * "meia noite". O titulo do YouTube vinha sem hifen e o ao vivo virava
+     * o album (visto no aparelho).
+     */
+    @Test
+    fun `hifen e espaco no titulo sao a mesma coisa`() {
+        val expresso = JSONArray(
+            """
+            [
+              { "title": "Expresso da meia noite",
+                "artist-credit": [{ "name": "Racionais MC\u2019s", "artist": { "id": "r", "name": "Racionais MC\u2019s" } }],
+                "releases": [{ "title": "1000 trutas, 1000 tretas", "date": "2006",
+                  "release-group": { "primary-type": "Album", "secondary-types": ["Live"] } }] },
+              { "title": "Expresso da meia-noite",
+                "artist-credit": [{ "name": "Racionais MC\u2019s", "artist": { "id": "r", "name": "Racionais MC\u2019s" } }],
+                "releases": [{ "title": "Nada como Um Dia Ap\u00f3s o Outro Dia", "date": "2002-05-24",
+                  "release-group": { "primary-type": "Album" } }] }
+            ]
+            """.trimIndent()
+        )
+
+        val escolha = MusicBrainzService.pickOriginalRecording(expresso, "Racionais Mc", "Expresso da meia noite")
+
+        assertEquals("Nada como Um Dia Ap\u00f3s o Outro Dia", escolha?.release?.optString("title"))
+    }
 }

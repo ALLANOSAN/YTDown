@@ -197,6 +197,14 @@ object MetadataUtils {
         apostrofoAscii(value).lowercase()
 
     /**
+     * Forma de comparar titulos de gravacao: alem de [normalizeForMatch],
+     * hifen vale espaco. O estudio do Racionais e "Expresso da meia-noite" e
+     * so o ao vivo e "meia noite" — sem isso o ao vivo virava o album.
+     */
+    fun chaveDeTitulo(value: String): String =
+        normalizeForMatch(value).replace('-', ' ').replace(Regex("\\s+"), " ").trim()
+
+    /**
      * Acento agudo, crase e aspas tipograficas usados como apostrofo viram
      * ASCII: "He\u00B4s My Life" nao casava "He's My Life" no MusicBrainz.
      */

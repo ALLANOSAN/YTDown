@@ -112,11 +112,11 @@ class MusicBrainzService internal constructor(
             val pares = mutableListOf<ReleaseChoice>()
             for (i in 0 until recordings.length()) {
                 val recording = recordings.optJSONObject(i) ?: continue
-                // normalizeForMatch e nao equals cru: a busca vai com apostrofo
+                // chaveDeTitulo e nao equals cru: a busca vai com apostrofo
                 // ASCII e o album de origem do "Judas' Kiss" usa U+2019 — so a
                 // coletanea casava e virava o album.
-                if (MetadataUtils.normalizeForMatch(recording.optString("title").trim()) !=
-                    MetadataUtils.normalizeForMatch(title.trim())
+                if (MetadataUtils.chaveDeTitulo(recording.optString("title")) !=
+                    MetadataUtils.chaveDeTitulo(title)
                 ) continue
                 val releases = recording.optJSONArray("releases") ?: continue
                 for (j in 0 until releases.length()) {

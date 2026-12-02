@@ -49,8 +49,7 @@ internal fun MusicBrainzService.Companion.candidatosDeAlbum(
         .filter { artistaBate(it, artist) }
     val comTitulo = doArtista.filter {
         // Mesma regra do picker: apostrofo curvo e reto sao o mesmo titulo.
-        MetadataUtils.normalizeForMatch(it.optString("title").trim()) ==
-            MetadataUtils.normalizeForMatch(title.trim())
+        MetadataUtils.chaveDeTitulo(it.optString("title")) == MetadataUtils.chaveDeTitulo(title)
     }.ifEmpty { doArtista.filter { tituloComSufixoDeVersao(it.optString("title"), title) } }
 
     val pares = comTitulo.flatMap { recording ->

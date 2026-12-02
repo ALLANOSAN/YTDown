@@ -328,4 +328,22 @@ class MetadataUtilsTest {
         assertEquals("Love - Pt. 2", MetadataUtils.tituloSemPrefixos("Love - Pt. 2", "Petra", "Beyond Belief"))
         assertEquals("Holiday", MetadataUtils.tituloSemPrefixos("Holiday", "Scorpions", null))
     }
+
+    /**
+     * "He´s My Life" do Leviticus usa acento agudo (U+00B4) no lugar do
+     * apostrofo; o MusicBrainz grava "He's My Life" e a frase Lucene nao casa.
+     */
+    @Test
+    fun `tituloParaBusca troca acento usado como apostrofo`() {
+        assertEquals("He's My Life", MetadataUtils.tituloParaBusca("He\u00B4s My Life"))
+        assertEquals("Rock 'n' Roll", MetadataUtils.tituloParaBusca("Rock `n\u2019 Roll"))
+    }
+
+    @Test
+    fun `normalizeForMatch iguala acento agudo ao apostrofo`() {
+        assertEquals(
+            MetadataUtils.normalizeForMatch("He's My Life"),
+            MetadataUtils.normalizeForMatch("He\u00B4s My Life"),
+        )
+    }
 }

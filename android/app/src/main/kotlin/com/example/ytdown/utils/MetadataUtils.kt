@@ -91,7 +91,7 @@ object MetadataUtils {
      * o criterio reprocessaria a biblioteca inteira.
      */
     fun tituloParaBusca(value: String): String {
-        var titulo = bracketGroupPattern.replace(value) { m ->
+        var titulo = bracketGroupPattern.replace(apostrofoAscii(value)) { m ->
             if (versionNoisePattern.containsMatchIn(m.groupValues[1])) "" else m.value
         }.replace(Regex("\\s+"), " ").trim()
         while (true) {
@@ -194,7 +194,15 @@ object MetadataUtils {
      * traz sempre ASCII, entao comparar as strings cruas rejeitava match correto.
      */
     fun normalizeForMatch(value: String): String =
-        value.replace('\u2019', '\'').lowercase()
+        apostrofoAscii(value).lowercase()
+
+    /**
+     * Acento agudo, crase e aspas tipograficas usados como apostrofo viram
+     * ASCII: "He\u00B4s My Life" nao casava "He's My Life" no MusicBrainz.
+     */
+    fun apostrofoAscii(value: String): String = value.replace(apostrofos, "'")
+
+    private val apostrofos = Regex("[\u00B4\u0060\u2018\u2019]")
 
     /**
      * Remove o prefixo "Artista - " do titulo, ignorando caixa.

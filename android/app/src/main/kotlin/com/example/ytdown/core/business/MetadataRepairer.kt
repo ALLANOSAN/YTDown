@@ -107,6 +107,26 @@ class MetadataRepairer @Inject constructor(
                 }
             }
 
+            // "Petra Thorns": a banda grudada no titulo sem hifen. So como nova
+            // tentativa e so se achar — "Queen of Hearts" do Queen existe com o
+            // nome inteiro e a primeira busca ja o acha.
+            if (mbResult == null && !semFonte && artista.isNotBlank() &&
+                titulo.length > artista.length + 1 &&
+                titulo.startsWith("$artista ", ignoreCase = true)
+            ) {
+                val semBanda = titulo.substring(artista.length + 1).trim()
+                val terceira = lookup.consultar(semBanda, artista)
+                disjuntor.registrar(terceira)
+                when (terceira) {
+                    is BuscaDeGravacao.Encontrada -> {
+                        mbResult = terceira.gravacao
+                        titulo = semBanda
+                    }
+                    BuscaDeGravacao.SemResposta -> semFonte = true
+                    BuscaDeGravacao.NaoEncontrada -> Unit
+                }
+            }
+
             if (semFonte) {
                 // Silencio nao e "ja estava completo": contar como pulado fazia a
                 // tela dizer "Nada a fazer" quando o MusicBrainz estava fora.

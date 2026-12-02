@@ -270,4 +270,43 @@ class MetadataRepairerTest {
         assertEquals(1, resumo.repaired)
         assertEquals(listOf<String?>("I'm A Believer"), enriquecedor.titulos)
     }
+
+    /** "Petra Thorns": a banda grudada no titulo, sem hifen (visto no aparelho). */
+    @Test
+    fun `banda grudada sem hifen sai do titulo quando a busca normal falha`() = runTest {
+        val enriquecedor = EnriquecedorQueGuarda()
+        val grudado = item().copy(title = "Petra Thorns", artist = "Petra", album = "Hope")
+        val certo = MusicBrainzRecording(
+            title = "Thorns", artist = "Petra", album = "Hope",
+            releaseId = null, releaseGroupId = null, artistId = null,
+        )
+
+        val resumo = MetadataRepairer(
+            BibliotecaFake(listOf(grudado)),
+            LookupPorArtista("Petra", "Thorns", certo),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        assertEquals(1, resumo.repaired)
+        assertEquals(listOf<String?>("Thorns"), enriquecedor.titulos)
+    }
+
+    /** "Queen of Hearts" do Queen existe com o nome inteiro: nao pode virar "of Hearts". */
+    @Test
+    fun `titulo que comeca com o nome da banda e achado inteiro fica inteiro`() = runTest {
+        val enriquecedor = EnriquecedorQueGuarda()
+        val inteiro = item().copy(title = "Queen of Hearts", artist = "Queen", album = "")
+        val certo = MusicBrainzRecording(
+            title = "Queen of Hearts", artist = "Queen", album = "Queen II",
+            releaseId = null, releaseGroupId = null, artistId = null,
+        )
+
+        MetadataRepairer(
+            BibliotecaFake(listOf(inteiro)),
+            LookupPorArtista("Queen", "Queen of Hearts", certo),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        assertEquals(listOf<String?>("Queen of Hearts"), enriquecedor.titulos)
+    }
 }

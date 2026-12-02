@@ -91,7 +91,7 @@ object MetadataUtils {
      * o criterio reprocessaria a biblioteca inteira.
      */
     fun tituloParaBusca(value: String): String {
-        var titulo = bracketGroupPattern.replace(apostrofoAscii(value)) { m ->
+        var titulo = bracketGroupPattern.replace(restaurarContracoes(composto(apostrofoAscii(value)))) { m ->
             if (versionNoisePattern.containsMatchIn(m.groupValues[1])) "" else m.value
         }.replace(Regex("\\s+"), " ").trim()
         while (true) {
@@ -194,7 +194,26 @@ object MetadataUtils {
      * traz sempre ASCII, entao comparar as strings cruas rejeitava match correto.
      */
     fun normalizeForMatch(value: String): String =
-        apostrofoAscii(value).lowercase()
+        composto(apostrofoAscii(value)).lowercase()
+
+    /**
+     * Acento decomposto ("a" + U+0301) vira o caractere unico. "Diario de um
+     * Detento" estava gravado assim: igual na tela, diferente para a busca.
+     */
+    fun composto(value: String): String = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
+
+    /**
+     * Nome de arquivo trocou o apostrofo por espaco ("Let s Rock", "Don t
+     * Believe Her"). So as contracoes conhecidas: "Plan B" e "Vitamin D" ficam.
+     */
+    fun restaurarContracoes(value: String): String = contracaoComEspaco.replace(value) { m ->
+        "${m.groupValues[1]}'${m.groupValues[2]}"
+    }
+
+    private val contracaoComEspaco = Regex(
+        """\b(don|can|won|didn|doesn|isn|aren|wasn|weren|couldn|shouldn|wouldn|ain|let|it|that|he|she|what|there|here|who|i|you|we|they) (t|s|m|re|ll|ve)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * Forma de comparar titulos de gravacao: alem de [normalizeForMatch],

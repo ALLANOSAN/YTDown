@@ -355,4 +355,26 @@ class MetadataUtilsTest {
             MetadataUtils.tituloSemPrefixos("Crime vai e vem - Racionais Mcs", "Racionais Mc", "As melhores"),
         )
     }
+
+    /**
+     * "Diario de um Detento" estava gravado com o acento decomposto (a +
+     * U+0301). Parece igual na tela, mas a busca no MusicBrainz nao casa.
+     */
+    @Test
+    fun `acento decomposto vira composto na busca e na comparacao`() {
+        val decomposto = "Dia\u0301rio de um Detento"
+        assertEquals("Di\u00e1rio de um Detento", MetadataUtils.tituloParaBusca(decomposto))
+        assertEquals(MetadataUtils.normalizeForMatch("Di\u00e1rio"), MetadataUtils.normalizeForMatch("Dia\u0301rio"))
+    }
+
+    /** Nome de arquivo trocou o apostrofo por espaco: "Let s Rock", "Don t Believe Her". */
+    @Test
+    fun `contracao com espaco no lugar do apostrofo volta a ter apostrofo`() {
+        assertEquals("Let's Rock", MetadataUtils.tituloParaBusca("Let s Rock"))
+        assertEquals("Don't Believe Her", MetadataUtils.tituloParaBusca("Don t Believe Her"))
+        assertEquals("I'm a Believer", MetadataUtils.tituloParaBusca("I m a Believer"))
+        // Letra solta que nao e contracao fica como esta.
+        assertEquals("Plan B", MetadataUtils.tituloParaBusca("Plan B"))
+        assertEquals("Vitamin D", MetadataUtils.tituloParaBusca("Vitamin D"))
+    }
 }

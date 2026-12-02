@@ -346,4 +346,13 @@ class MetadataUtilsTest {
             MetadataUtils.normalizeForMatch("He\u00B4s My Life"),
         )
     }
+
+    /** Playlist do Racionais: "Crime vai e vem - Racionais Mcs", musica antes da banda. */
+    @Test
+    fun `titulo sem a banda tambem no fim`() {
+        assertEquals(
+            "Crime vai e vem",
+            MetadataUtils.tituloSemPrefixos("Crime vai e vem - Racionais Mcs", "Racionais Mc", "As melhores"),
+        )
+    }
 }

@@ -227,11 +227,27 @@ object MetadataUtils {
         while (partes.size > 1 && chaveDePrefixo(partes.first()) in conhecidos) {
             partes.removeAt(0)
         }
+        // "Crime vai e vem - Racionais Mcs": a banda tambem vem no fim.
+        while (partes.size > 1 && chaveDePrefixo(partes.last()) in conhecidos) {
+            partes.removeAt(partes.lastIndex)
+        }
         return partes.joinToString(" - ").trim()
     }
 
-    private fun chaveDePrefixo(valor: String): String =
-        normalizeForMatch(valor.trim()).removePrefix("the ").trim()
+    private fun chaveDePrefixo(valor: String): String = chaveDeArtista(valor)
+
+    /**
+     * Forma de comparar nomes de artista entre YouTube, tag antiga e
+     * MusicBrainz: sem "The", sem apostrofo/ponto e sem o "s" final de cada
+     * palavra. "Racionais Mc", "Racionais Mcs" e "Racionais MC\u2019s" sao a
+     * mesma banda; exigir o nome exato rejeitava 19 faixas.
+     */
+    fun chaveDeArtista(nome: String): String =
+        normalizeForMatch(nome.trim()).removePrefix("the ")
+            .replace(Regex("['.]"), "")
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .joinToString(" ") { it.removeSuffix("s") }
 
     fun stripArtistPrefix(title: String, artist: String): String {
         if (artist.isBlank()) return title

@@ -42,4 +42,33 @@ class MusicBrainzArtistaCreditadoTest {
     fun `sem artista buscado fica o primeiro credito`() {
         assertEquals("Klaus Meine", MusicBrainzService.creditoDoArtista(gravacao, "")?.optString("name"))
     }
+
+    /**
+     * Gravado como "Racionais Mc"; o MusicBrainz credita "Racionais MC\u2019s".
+     * O picker exigia o nome exato e rejeitava o resultado certo: as 19
+     * faixas da playlist ficavam como nao encontradas (visto no aparelho).
+     */
+    @Test
+    fun `variacao Mc Mcs MC's ainda e o mesmo artista`() {
+        val racionais = org.json.JSONArray(
+            """[{ "title": "Crime vai e vem", "artist-credit": [
+              { "name": "Racionais MC\u2019s", "artist": { "id": "r1", "name": "Racionais MC\u2019s" } } ],
+              "releases": [{ "title": "Nada como Um Dia Ap\u00f3s o Outro Dia", "date": "2002",
+                "release-group": { "primary-type": "Album" } }] }]"""
+        )
+        for (gravado in listOf("Racionais Mc", "Racionais Mcs", "Racionais MC's")) {
+            val escolha = MusicBrainzService.pickOriginalRecording(racionais, gravado, "Crime vai e vem")
+            assertEquals(gravado, "Nada como Um Dia Ap\u00f3s o Outro Dia", escolha?.release?.optString("title"))
+        }
+    }
+
+    @Test
+    fun `banda de nome parecido continua sendo outra`() {
+        val queens = org.json.JSONArray(
+            """[{ "title": "No One Knows", "artist-credit": [
+              { "name": "Queens of the Stone Age", "artist": { "id": "q1", "name": "Queens of the Stone Age" } } ],
+              "releases": [{ "title": "Songs for the Deaf", "date": "2002", "release-group": { "primary-type": "Album" } }] }]"""
+        )
+        assertEquals(null, MusicBrainzService.pickOriginalRecording(queens, "Queen", "No One Knows"))
+    }
 }

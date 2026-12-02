@@ -204,8 +204,7 @@ class MusicBrainzService internal constructor(
             return artistas.firstOrNull()
         }
 
-        private fun chaveDeArtista(nome: String): String =
-            MetadataUtils.normalizeForMatch(nome.trim()).removePrefix("the ").trim()
+        private fun chaveDeArtista(nome: String): String = MetadataUtils.chaveDeArtista(nome)
 
         /** Secondary-types que nunca sao o album de origem da faixa. */
         private val TIPOS_REJEITADOS = setOf("compilation", "live")

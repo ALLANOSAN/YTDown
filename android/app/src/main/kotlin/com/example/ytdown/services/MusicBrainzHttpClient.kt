@@ -28,6 +28,8 @@ class OkHttpMusicBrainzClient(
         .readTimeout(10, TimeUnit.SECONDS)
         .build(),
     private val userAgent: String,
+    /** Cabecalhos extras: o Discogs reaproveita este cliente com Authorization. */
+    private val cabecalhos: Map<String, String> = emptyMap(),
 ) : MusicBrainzHttpClient {
 
     override suspend fun get(url: String): HttpResponse = withContext(Dispatchers.IO) {
@@ -35,6 +37,7 @@ class OkHttpMusicBrainzClient(
             .url(url)
             .header("User-Agent", userAgent)
             .header("Accept", "application/json")
+            .apply { cabecalhos.forEach { (k, v) -> header(k, v) } }
             .build()
         try {
             client.newCall(request).execute().use { response ->

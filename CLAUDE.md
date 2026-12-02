@@ -29,6 +29,9 @@ Two files are required for the build to succeed and both are git-ignored:
   exposed as `BuildConfig.LASTFM_API_KEY`. `build.sh` aborts if it's missing.
 - `android/app/google-services.json` — required by the Firebase/Crashlytics Gradle plugins.
 
+`.secrets.json` may also carry `DISCOGS_CONSUMER_KEY` / `DISCOGS_CONSUMER_SECRET` (read the same way,
+exposed in `BuildConfig`). Without them the Discogs fallback below is silently disabled.
+
 Plugin versions are declared once in `android/build.gradle.kts` (the root build is Kotlin DSL; the
 app module `android/app/build.gradle` is Groovy): AGP 9.3.1, Kotlin Compose plugin 2.3.21, KSP 2.3.11,
 Hilt 2.60.1, Chaquopy 17.0.0. `kotlin.jvm.target=21` in `gradle.properties`.
@@ -62,7 +65,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 250 tests across 48 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 273 tests across 52 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -159,6 +162,12 @@ at once. Two rules hold the design:
   because MusicBrainz silence under rate limit is not evidence — acting on it rewrote covers from
   stale album names.
 
+Recording lookup goes through `BuscadorDeGravacao`: MusicBrainz first, **Discogs only when MusicBrainz
+answers `NaoEncontrada`** (`DiscogsService` + the pure `SeletorDoDiscogs`). `SemResposta` is never masked
+by Discogs — the repair's `DisjuntorDoMusicBrainz` must still see the outage. Discogs gives album and year
+but no track number or cover IDs, and does not flag live albums (filtered by title). It was chosen after a
+live probe: 9/10 right on the library's problem tracks, including ones MusicBrainz lacks.
+
 `MusicBrainzService.pickOriginalRecording` picks the oldest non-compilation release, not
 `recordings[0].releases[0]`; the latter wrote greatest-hits albums and their covers into the library.
 `parseSearchResponse` distinguishes a throttled response (`{"error": ...}`, sometimes with HTTP 200)
@@ -235,7 +244,7 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 344: 250 Kotlin +
+that **contradict the current code** — TESTING.md claims no tests exist (there are 367: 273 Kotlin +
 94 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.

@@ -33,7 +33,8 @@ class MediaImportProcessor @Inject constructor(
     private val artworkCacheManager: ArtworkCacheManager,
     private val pythonMetadataBridge: PythonMetadataBridge,
     private val downloadDao: DownloadDao,
-    private val lastfmService: LastfmService
+    private val lastfmService: LastfmService,
+    private val buscadorDeGravacao: BuscadorDeGravacao
 ) {
     /**
      * Processa qualquer arquivo de audio adicionado ao app (Download ou Local).
@@ -215,7 +216,9 @@ class MediaImportProcessor @Inject constructor(
             var mbResult: MusicBrainzRecording? = escolhido
             if (mbResult == null && resolvedTitle.isNotBlank()) {
                 // Tenta buscar com artista primeiro (mais preciso)
-                mbResult = musicBrainzService.searchRecording(resolvedTitle, resolvedArtist)
+                // MusicBrainz e, se ele nao tiver a faixa, o Discogs.
+                mbResult = (buscadorDeGravacao.consultar(resolvedTitle, resolvedArtist) as? BuscaDeGravacao.Encontrada)
+                    ?.gravacao
                 android.util.Log.d("ImportProcessor",
                     "MusicBrainz busca com artista: ${mbResult != null} -> título=\"${mbResult?.title}\" artista=\"${mbResult?.artist}\"")
 

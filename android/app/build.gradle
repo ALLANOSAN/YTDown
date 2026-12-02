@@ -33,6 +33,9 @@ android {
         return matcher.find() ? matcher.group(1) : ""
     }
     def lastFmKey = readSecret("LASTFM_API_KEY")
+    // Plano B do MusicBrainz; vazio desliga o Discogs sem quebrar o build.
+    def discogsKey = readSecret("DISCOGS_CONSUMER_KEY")
+    def discogsSecret = readSecret("DISCOGS_CONSUMER_SECRET")
     def fanArtTvKey = readSecret("FANARTTV_API_KEY")
 
     compileOptions {
@@ -62,6 +65,8 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField "String", "LASTFM_API_KEY", "\"${lastFmKey}\""
+        buildConfigField "String", "DISCOGS_CONSUMER_KEY", "\"${discogsKey}\""
+        buildConfigField "String", "DISCOGS_CONSUMER_SECRET", "\"${discogsSecret}\""
         buildConfigField "String", "FANARTTV_API_KEY", "\"${fanArtTvKey}\""
 
         ndk {

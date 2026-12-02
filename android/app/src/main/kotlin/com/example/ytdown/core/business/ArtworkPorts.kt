@@ -67,13 +67,14 @@ interface BibliotecaDeAudio {
 // --- Implementacoes de producao ---
 
 class RecordingLookupMusicBrainz @Inject constructor(
-    private val service: MusicBrainzService,
+    private val buscador: com.example.ytdown.services.BuscadorDeGravacao,
 ) : RecordingLookup {
     override suspend fun buscar(title: String, artist: String) =
-        service.searchRecording(title, artist)
+        (consultar(title, artist) as? BuscaDeGravacao.Encontrada)?.gravacao
 
+    // MusicBrainz com o Discogs de plano B.
     override suspend fun consultar(title: String, artist: String) =
-        service.consultarRecording(title, artist)
+        buscador.consultar(title, artist)
 }
 
 class CoverSourcePadrao @Inject constructor(

@@ -1,0 +1,48 @@
+package com.example.ytdown.services
+
+import com.example.ytdown.utils.MetadataUtils
+import org.json.JSONArray
+
+/** Album de origem de uma faixa segundo o Discogs. */
+data class AlbumDoDiscogs(val album: String, val artista: String, val ano: String?)
+
+/**
+ * Escolhe, entre os masters do Discogs que contem a faixa, o album de origem.
+ *
+ * Mesma ideia do pickOriginalRecording: o mais antigo que seja album. O
+ * Discogs marca coletanea, single, EP e video no formato, mas NAO marca ao
+ * vivo ("Ao Vivo" do Racionais vem como CD, Album) — esse sai pelo titulo.
+ */
+object SeletorDoDiscogs {
+
+    private val formatosRejeitados = setOf(
+        "compilation", "single", "ep", "vhs", "laserdisc", "dvd", "dvd-video", "blu-ray", "unofficial release",
+    )
+    private val aoVivoNoTitulo = Regex("""\b(live|ao vivo|en vivo|unplugged)\b""", RegexOption.IGNORE_CASE)
+
+    /** "Leviticus (3)": numero que o Discogs usa para separar homonimos. */
+    private val desambiguacao = Regex("""\s*\(\d+\)$""")
+
+    fun escolher(masters: JSONArray, artista: String): AlbumDoDiscogs? {
+        val buscado = MetadataUtils.chaveDeArtista(artista)
+        return (0 until masters.length())
+            .mapNotNull { masters.optJSONObject(it) }
+            .mapNotNull { master ->
+                // O titulo do master e "Artista - Album".
+                val partes = master.optString("title").split(" - ", limit = 2)
+                if (partes.size < 2) return@mapNotNull null
+                val nome = partes[0].replace(desambiguacao, "").trim()
+                val album = partes[1].trim()
+                val formatos = master.optJSONArray("format")
+                    ?.let { f -> (0 until f.length()).map { f.optString(it).lowercase() } }
+                    .orEmpty()
+                val ehAlbum = "album" in formatos && formatos.none { it in formatosRejeitados }
+                if (!ehAlbum || aoVivoNoTitulo.containsMatchIn(album)) return@mapNotNull null
+                if (MetadataUtils.chaveDeArtista(nome) != buscado) return@mapNotNull null
+                // org.json le `"year": null` como o texto "null".
+                val ano = master.optString("year").takeIf { it.isNotBlank() && it != "null" }
+                AlbumDoDiscogs(album = album, artista = nome, ano = ano)
+            }
+            .minByOrNull { it.ano?.toIntOrNull() ?: 9999 }
+    }
+}

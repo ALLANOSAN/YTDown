@@ -245,4 +245,29 @@ class MetadataRepairerTest {
         assertEquals(1, enriquecedor.enriquecidos.size)
         assertEquals(0, enriquecedor.completados.size)
     }
+
+    /** Busca so acha a faixa pelo titulo limpo, como o MusicBrainz real. */
+    @Test
+    fun `titulo com nome de arquivo e buscado limpo e reescrito`() = runTest {
+        val enriquecedor = EnriquecedorQueGuarda()
+        val sujo = item().copy(
+            title = "Leviticus - I'm A Believer",
+            artist = "Leviticus",
+            album = "Setting Fire To The Earth",
+        )
+        val certo = MusicBrainzRecording(
+            title = "I'm a Believer", artist = "Leviticus", album = "Setting Fire To The Earth",
+            releaseId = null, releaseGroupId = null, artistId = null,
+        )
+
+        val resumo = MetadataRepairer(
+            BibliotecaFake(listOf(sujo)),
+            LookupPorArtista("Leviticus", "I'm A Believer", certo),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        // Album igual nao basta para pular: o titulo gravado ainda e lixo.
+        assertEquals(1, resumo.repaired)
+        assertEquals(listOf<String?>("I'm A Believer"), enriquecedor.titulos)
+    }
 }

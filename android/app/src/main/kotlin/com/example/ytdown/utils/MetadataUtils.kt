@@ -204,6 +204,27 @@ object MetadataUtils {
      * o titulo do YouTube em caixa alta ("WHITECROSS - ...") seguia inteiro
      * para a query do MusicBrainz e zerava o resultado.
      */
+    /**
+     * Tira do comeco do titulo os pedacos "X - " em que X e o proprio artista
+     * ou album da faixa. Nome de arquivo antigo virou titulo em 48 faixas
+     * ("Leviticus - I'm A Believer", "Album - Leviticus - Faixa") e, buscado
+     * assim, o MusicBrainz nao acha nada. Pedaco que nao bate fica: "Love -
+     * Pt. 2" e nome de musica.
+     */
+    fun tituloSemPrefixos(title: String, artist: String?, album: String?): String {
+        val conhecidos = listOfNotNull(artist, album)
+            .map { chaveDePrefixo(it) }
+            .filter { it.isNotEmpty() }
+        val partes = title.split(" - ").toMutableList()
+        while (partes.size > 1 && chaveDePrefixo(partes.first()) in conhecidos) {
+            partes.removeAt(0)
+        }
+        return partes.joinToString(" - ").trim()
+    }
+
+    private fun chaveDePrefixo(valor: String): String =
+        normalizeForMatch(valor.trim()).removePrefix("the ").trim()
+
     fun stripArtistPrefix(title: String, artist: String): String {
         if (artist.isBlank()) return title
         val prefix = "${artist.trim()} - "

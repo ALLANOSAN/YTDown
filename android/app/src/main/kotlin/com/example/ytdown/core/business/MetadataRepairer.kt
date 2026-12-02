@@ -72,7 +72,9 @@ class MetadataRepairer @Inject constructor(
             // e coletanea. So comparando com o album que o MusicBrainz devolve
             // da para saber que a faixa esta gravada com o disco errado — era
             // por isso que este botao pulava justamente esses itens.
-            var titulo = MetadataUtils.cleanFilenameTitle(item.title)
+            var titulo = MetadataUtils.tituloSemPrefixos(
+                MetadataUtils.cleanFilenameTitle(item.title), item.artist, item.album
+            )
             var artista = MetadataUtils.sanitizeArtist(item.artist)
             val primeira = lookup.consultar(titulo, artista)
             disjuntor.registrar(primeira)
@@ -123,7 +125,10 @@ class MetadataRepairer @Inject constructor(
                 continue
             }
 
-            val acao = if (artistaCorrigido) AcaoDeReparo.REESCREVER else ReparoDeTagsPolicy.decidir(
+            // Titulo que ainda carrega nome de arquivo e reescrito mesmo com o
+            // album certo — senao "Leviticus - I'm A Believer" ficava para sempre.
+            val tituloLimpou = mbResult != null && titulo != item.title.trim()
+            val acao = if (artistaCorrigido || tituloLimpou) AcaoDeReparo.REESCREVER else ReparoDeTagsPolicy.decidir(
                 title = item.title,
                 artist = item.artist,
                 album = item.album,

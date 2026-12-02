@@ -302,4 +302,30 @@ class MetadataUtilsTest {
         assertTrue(MetadataUtils.isUnknownMetadata("null"))
         assertEquals("", MetadataUtils.sanitizeArtist("null"))
     }
+
+    /**
+     * Visto no aparelho: 48 faixas com o nome de arquivo antigo no titulo
+     * ("Leviticus - I'm A Believer", "Setting Fire To The Earth - Leviticus -
+     * Flames Of Fire"). Buscado assim, o MusicBrainz nao acha nada.
+     */
+    @Test
+    fun `titulo sem prefixo de artista e de album`() {
+        assertEquals(
+            "I'm A Believer",
+            MetadataUtils.tituloSemPrefixos("Leviticus - I'm A Believer", "Leviticus", "Setting Fire To The Earth"),
+        )
+        assertEquals(
+            "Flames Of Fire",
+            MetadataUtils.tituloSemPrefixos(
+                "Setting Fire To The Earth - Leviticus - Flames Of Fire", "Leviticus", "Setting Fire To The Earth",
+            ),
+        )
+    }
+
+    @Test
+    fun `titulo sem prefixo preserva hifen que e do nome`() {
+        // Album diferente na frente nao e prefixo: so tira o que bate.
+        assertEquals("Love - Pt. 2", MetadataUtils.tituloSemPrefixos("Love - Pt. 2", "Petra", "Beyond Belief"))
+        assertEquals("Holiday", MetadataUtils.tituloSemPrefixos("Holiday", "Scorpions", null))
+    }
 }

@@ -32,6 +32,7 @@ class ArtworkEnricher @Inject constructor(
         var atualizados = 0
         var falhas = 0
         var pulados = 0
+        var semCapa = 0
         var semResposta = 0
         var pendentes = 0
         var processados = 0
@@ -145,7 +146,7 @@ class ArtworkEnricher @Inject constructor(
                 // atualizar. Contar isso como sucesso inflava o numero da tela de
                 // ajustes e escondia que a varredura nao achou nada.
                 if (albumArtPath == null) {
-                    pulados++
+                    semCapa++
                     continue
                 }
 
@@ -204,7 +205,7 @@ class ArtworkEnricher @Inject constructor(
                 falhas++
             }
         }
-        return ArtworkSummary(atualizados, falhas, pulados, semResposta, pendentes)
+        return ArtworkSummary(atualizados, falhas, pulados, semResposta, pendentes, semCapa)
     }
 }
 
@@ -215,4 +216,5 @@ data class ArtworkSummary(
     val pulados: Int,
     val semResposta: Int = 0,
     val pendentes: Int = 0,
+    val semCapa: Int = 0,
 )

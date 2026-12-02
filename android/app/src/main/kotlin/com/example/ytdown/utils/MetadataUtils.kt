@@ -206,9 +206,13 @@ object MetadataUtils {
      * Nome de arquivo trocou o apostrofo por espaco ("Let s Rock", "Don t
      * Believe Her"). So as contracoes conhecidas: "Plan B" e "Vitamin D" ficam.
      */
-    fun restaurarContracoes(value: String): String = contracaoComEspaco.replace(value) { m ->
-        "${m.groupValues[1]}'${m.groupValues[2]}"
+    fun restaurarContracoes(value: String): String {
+        // "Life s Like a River", "Duca s Jam": " s " solto e sempre possessivo.
+        val comPossessivo = possessivoComEspaco.replace(value) { m -> "${m.groupValues[1]}'s" }
+        return contracaoComEspaco.replace(comPossessivo) { m -> "${m.groupValues[1]}'${m.groupValues[2]}" }
     }
+
+    private val possessivoComEspaco = Regex("""\b(\w+) s\b""")
 
     private val contracaoComEspaco = Regex(
         """\b(don|can|won|didn|doesn|isn|aren|wasn|weren|couldn|shouldn|wouldn|ain|let|it|that|he|she|what|there|here|who|i|you|we|they) (t|s|m|re|ll|ve)\b""",
@@ -221,7 +225,8 @@ object MetadataUtils {
      * so o ao vivo e "meia noite" — sem isso o ao vivo virava o album.
      */
     fun chaveDeTitulo(value: String): String =
-        normalizeForMatch(value).replace('-', ' ').replace(Regex("\\s+"), " ").trim()
+        // "Benny & Sue" no MusicBrainz, "Benny And Sue" no YouTube.
+        normalizeForMatch(value).replace("&", " and ").replace('-', ' ').replace(Regex("\\s+"), " ").trim()
 
     /**
      * Acento agudo, crase e aspas tipograficas usados como apostrofo viram
@@ -247,19 +252,36 @@ object MetadataUtils {
      * Pt. 2" e nome de musica.
      */
     fun tituloSemPrefixos(title: String, artist: String?, album: String?): String {
+        // "\"Coming Home\" - Album \"High Gear\" - Artist \"Whitecross\"": video rotulado.
+        tituloRotulado.matchEntire(title.trim())?.let { return it.groupValues[1].trim() }
+
+        val doArtista = artist?.let { chaveDePrefixo(it) }.orEmpty()
         val conhecidos = listOfNotNull(artist, album)
             .map { chaveDePrefixo(it) }
             .filter { it.isNotEmpty() }
-        val partes = title.split(" - ").toMutableList()
-        while (partes.size > 1 && chaveDePrefixo(partes.first()) in conhecidos) {
+        // "Racionais - ..." com o artista "Racionais Mc": o nome curto tambem e a
+        // banda. So nessa direcao — "Queen of Hearts" nao e o Queen.
+        fun ehConhecido(parte: String): Boolean {
+            val chave = chaveDePrefixo(parte)
+            return chave in conhecidos || (chave.length >= 3 && doArtista.startsWith("$chave "))
+        }
+        // "Whitecross- Frank": o hifen colado tambem separa; "Spider-Man" nao.
+        val partes = title.split(separadorDeTitulo).toMutableList()
+        while (partes.size > 1 && ehConhecido(partes.first())) {
             partes.removeAt(0)
         }
         // "Crime vai e vem - Racionais Mcs": a banda tambem vem no fim.
-        while (partes.size > 1 && chaveDePrefixo(partes.last()) in conhecidos) {
+        while (partes.size > 1 && ehConhecido(partes.last())) {
             partes.removeAt(partes.lastIndex)
         }
         return partes.joinToString(" - ").trim()
     }
+
+    private val separadorDeTitulo = Regex("""\s*-\s+""")
+    private val tituloRotulado = Regex(
+        """^"?(.+?)"?\s+-\s+Album\s+"?.+?"?\s+-\s+Artist\s+"?.+?"?$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private fun chaveDePrefixo(valor: String): String = chaveDeArtista(valor)
 

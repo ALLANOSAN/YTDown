@@ -209,6 +209,15 @@ class MusicBrainzService internal constructor(
             return artistas.firstOrNull()
         }
 
+        /**
+         * Nome do disco, nao da edicao: "Humanity: Hour I" tem edicoes chamadas
+         * "Humanity Hour I" e "Humanity - Hour I", e usar o da edicao partia o
+         * album em dois na biblioteca (visto no aparelho).
+         */
+        internal fun tituloDoAlbum(release: JSONObject): String =
+            release.optJSONObject("release-group")?.optString("title")?.ifBlank { null }
+                ?: release.optString("title")
+
         private fun chaveDeArtista(nome: String): String = MetadataUtils.chaveDeArtista(nome)
 
         /** Secondary-types que nunca sao o album de origem da faixa. */
@@ -353,7 +362,7 @@ class MusicBrainzService internal constructor(
                 MusicBrainzRecording(
                     title = item.optString("title"),
                     artist = artistMetadata?.optString("name") ?: artistObject?.optString("name") ?: artist,
-                    album = release?.optString("title") ?: "",
+                    album = release?.let { tituloDoAlbum(it) } ?: "",
                     releaseId = releaseMbid,
                     releaseGroupId = releaseGroupId,
                     artistId = artistMbid,

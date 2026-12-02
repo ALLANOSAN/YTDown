@@ -207,7 +207,9 @@ class ArtworkEnricherTest {
         // preciso provar que o item foi consultado e classificado como pulado,
         // nao simplesmente ignorado.
         assertEquals(1, lookup.consultas.size)
-        assertEquals(1, resultado.pulados)
+        // Nao e "ja estava completa": a tela dizia isso de faixa que ficou sem capa.
+        assertEquals(0, resultado.pulados)
+        assertEquals(1, resultado.semCapa)
         assertNull(biblioteca.atualizados.firstOrNull()?.albumArtPath)
     }
 

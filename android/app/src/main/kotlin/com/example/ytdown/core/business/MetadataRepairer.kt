@@ -107,23 +107,23 @@ class MetadataRepairer @Inject constructor(
                 }
             }
 
-            // "Petra Thorns": a banda grudada no titulo sem hifen. So como nova
-            // tentativa e so se achar — "Queen of Hearts" do Queen existe com o
-            // nome inteiro e a primeira busca ja o acha.
-            if (mbResult == null && !semFonte && artista.isNotBlank() &&
-                titulo.length > artista.length + 1 &&
-                titulo.startsWith("$artista ", ignoreCase = true)
-            ) {
-                val semBanda = titulo.substring(artista.length + 1).trim()
-                val terceira = lookup.consultar(semBanda, artista)
-                disjuntor.registrar(terceira)
-                when (terceira) {
-                    is BuscaDeGravacao.Encontrada -> {
-                        mbResult = terceira.gravacao
-                        titulo = semBanda
+            // Lixo de nome de arquivo que so da para tirar tentando: "Petra
+            // Thorns" (banda grudada sem hifen) e "All for One 1" (numero
+            // sobrando). So como nova tentativa e so se achar — "Queen of
+            // Hearts" e "Song 2" existem assim e a primeira busca ja os acha.
+            if (mbResult == null && !semFonte) {
+                for (tentativa in tentativasDeTitulo(titulo, artista)) {
+                    val outra = lookup.consultar(tentativa, artista)
+                    disjuntor.registrar(outra)
+                    when (outra) {
+                        is BuscaDeGravacao.Encontrada -> {
+                            mbResult = outra.gravacao
+                            titulo = tentativa
+                        }
+                        BuscaDeGravacao.SemResposta -> semFonte = true
+                        BuscaDeGravacao.NaoEncontrada -> Unit
                     }
-                    BuscaDeGravacao.SemResposta -> semFonte = true
-                    BuscaDeGravacao.NaoEncontrada -> Unit
+                    if (mbResult != null || semFonte) break
                 }
             }
 
@@ -192,6 +192,16 @@ class MetadataRepairer @Inject constructor(
         }
         return RepairSummary(repaired, failed, skipped, semArquivo, semResposta, naoEncontradas, pendentes)
     }
+}
+
+/** Variacoes do titulo para tentar depois que a busca normal falhou. */
+private fun tentativasDeTitulo(titulo: String, artista: String): List<String> {
+    val semBanda = titulo.takeIf {
+        artista.isNotBlank() && it.length > artista.length + 1 && it.startsWith("$artista ", ignoreCase = true)
+    }?.substring(artista.length + 1)?.trim()
+    val base = semBanda ?: titulo
+    val semNumero = Regex("""^(.+?)\s+\d$""").matchEntire(base)?.groupValues?.get(1)
+    return listOfNotNull(semBanda, semNumero).distinct()
 }
 
 /**

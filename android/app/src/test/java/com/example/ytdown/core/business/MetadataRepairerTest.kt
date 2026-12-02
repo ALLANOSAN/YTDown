@@ -309,4 +309,40 @@ class MetadataRepairerTest {
 
         assertEquals(listOf<String?>("Queen of Hearts"), enriquecedor.titulos)
     }
+
+    /** "All for One 1": numero sobrando do nome de arquivo. */
+    @Test
+    fun `numero sobrando no fim sai do titulo quando a busca normal falha`() = runTest {
+        val enriquecedor = EnriquecedorQueGuarda()
+        val comNumero = item().copy(title = "All for One 1", artist = "Stryper", album = "Against the Law")
+        val certo = MusicBrainzRecording(
+            title = "All for One", artist = "Stryper", album = "Against the Law",
+            releaseId = null, releaseGroupId = null, artistId = null,
+        )
+
+        val resumo = MetadataRepairer(
+            BibliotecaFake(listOf(comNumero)),
+            LookupPorArtista("Stryper", "All for One", certo),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        assertEquals(1, resumo.repaired)
+        assertEquals(listOf<String?>("All for One"), enriquecedor.titulos)
+    }
+
+    /** "Song 2" do Blur existe com o numero: a primeira busca ja o acha. */
+    @Test
+    fun `titulo com numero que existe fica com o numero`() = runTest {
+        val enriquecedor = EnriquecedorQueGuarda()
+        val song2 = item().copy(title = "Song 2", artist = "Blur", album = "")
+        val certo = MusicBrainzRecording(
+            title = "Song 2", artist = "Blur", album = "Blur",
+            releaseId = null, releaseGroupId = null, artistId = null,
+        )
+
+        MetadataRepairer(BibliotecaFake(listOf(song2)), LookupPorArtista("Blur", "Song 2", certo), enriquecedor)
+            .repairAll { _, _ -> }
+
+        assertEquals(listOf<String?>("Song 2"), enriquecedor.titulos)
+    }
 }

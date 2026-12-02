@@ -76,4 +76,18 @@ class MusicBrainzApostrofoTest {
 
         assertEquals("Nada como Um Dia Ap\u00f3s o Outro Dia", escolha?.release?.optString("title"))
     }
+
+    /**
+     * Visto no aparelho: o mesmo disco aparecia como "Humanity: Hour I" e
+     * "Humanity Hour I" — edicoes com grafias diferentes partiam o album em
+     * dois na biblioteca. O nome do release-group e o do disco.
+     */
+    @Test
+    fun `album usa o nome do disco e nao o da edicao`() {
+        val edicao = org.json.JSONObject(
+            """{ "title": "Humanity Hour I", "release-group": { "title": "Humanity: Hour I", "primary-type": "Album" } }"""
+        )
+        assertEquals("Humanity: Hour I", MusicBrainzService.tituloDoAlbum(edicao))
+        assertEquals("Blackout", MusicBrainzService.tituloDoAlbum(org.json.JSONObject("""{ "title": "Blackout" }""")))
+    }
 }

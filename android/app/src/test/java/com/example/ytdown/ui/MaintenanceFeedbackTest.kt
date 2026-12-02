@@ -116,4 +116,11 @@ class MaintenanceFeedbackTest {
         )
         assertTrue("deveria citar as nao encontradas: $msg", msg.contains("5 não encontradas no MusicBrainz"))
     }
+
+    @Test
+    fun `faixa sem capa em nenhuma fonte aparece separada`() {
+        val msg = MaintenanceFeedback.reparo(total = 10, repaired = 2, skipped = 5, failed = 0, semCapa = 3)
+        assertTrue("deveria citar as sem capa: $msg", msg.contains("3 sem capa em nenhuma fonte"))
+        assertFalse("nao pode dizer Nada a fazer: $msg", msg.startsWith("Nada a fazer"))
+    }
 }

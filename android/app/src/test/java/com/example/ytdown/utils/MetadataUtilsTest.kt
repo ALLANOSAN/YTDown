@@ -377,4 +377,46 @@ class MetadataUtilsTest {
         assertEquals("Plan B", MetadataUtils.tituloParaBusca("Plan B"))
         assertEquals("Vitamin D", MetadataUtils.tituloParaBusca("Vitamin D"))
     }
+
+    /** 12 faixas do Whitecross com titulo de video rotulado (visto no aparelho). */
+    @Test
+    fun `titulo rotulado com Album e Artist vira so a musica`() {
+        assertEquals(
+            "Coming Home",
+            MetadataUtils.tituloSemPrefixos("\"Coming Home\" - Album \"High Gear\" - Artist \"Whitecross\"", "Whitecross", "High Gear"),
+        )
+        assertEquals("My Love", MetadataUtils.tituloSemPrefixos("My Love - Album High Gear - Artist Whitecross", "Whitecross", "High Gear"))
+        assertEquals("Resist Him", MetadataUtils.tituloSemPrefixos("Resist Him - Album Hammer Nail - Artist Whitecross", "Whitecross", "Hammer & Nail"))
+    }
+
+    @Test
+    fun `banda com hifen colado tambem sai do titulo`() {
+        assertEquals("Frank", MetadataUtils.tituloSemPrefixos("Whitecross- Frank", "Whitecross", "Unveiled"))
+        // Hifen dentro da palavra nao e separador.
+        assertEquals("Spider-Man", MetadataUtils.tituloSemPrefixos("Spider-Man", "Ramones", null))
+    }
+
+    /** "Racionais - Mil Faces..." com o artista gravado "Racionais Mc". */
+    @Test
+    fun `nome curto da banda tambem sai do titulo`() {
+        assertEquals(
+            "Mil Faces de um Homem Leal (Marighella)",
+            MetadataUtils.tituloSemPrefixos("Racionais - Mil Faces de um Homem Leal (Marighella)", "Racionais Mc", "As melhores"),
+        )
+        // O contrario nao vale: "Queen of Hearts" nao e o Queen com sobrenome.
+        assertEquals("Queen of Hearts - Live", MetadataUtils.tituloSemPrefixos("Queen of Hearts - Live", "Queen", null))
+    }
+
+    @Test
+    fun `possessivo e contracao com espaco em qualquer palavra`() {
+        assertEquals("Life's Like a River", MetadataUtils.tituloParaBusca("Life s Like a River"))
+        assertEquals("Duca's Jam", MetadataUtils.tituloParaBusca("Duca s Jam"))
+        assertEquals("You're Lovin Me to Death", MetadataUtils.tituloParaBusca("You re Lovin Me to Death"))
+    }
+
+    /** O MusicBrainz grava "Benny & Sue"; o YouTube trazia "Benny And Sue". */
+    @Test
+    fun `e comercial e and sao o mesmo titulo`() {
+        assertEquals(MetadataUtils.chaveDeTitulo("Benny & Sue"), MetadataUtils.chaveDeTitulo("Benny And Sue"))
+    }
 }

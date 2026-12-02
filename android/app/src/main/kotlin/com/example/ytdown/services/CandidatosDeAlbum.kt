@@ -78,7 +78,7 @@ internal fun MusicBrainzService.Companion.candidatosDeAlbum(
                 titulo = recording.optString("title"),
                 artista = credito?.optString("name")?.ifBlank { null } ?: artist,
                 artistaId = credito?.optString("id")?.ifBlank { null },
-                album = release.optString("title"),
+                album = MusicBrainzService.tituloDoAlbum(release),
                 ano = release.optString("date").takeIf { it.length >= 4 }?.substring(0, 4),
                 tipo = tipoDoLancamento(release),
                 sugerido = chaveDoGrupo(release) == grupoSugerido,

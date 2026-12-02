@@ -302,7 +302,7 @@ class SystemViewModel @Inject constructor(
                     isRepairing = false,
                     lastMessage = MaintenanceFeedback.reparo(
                         total, r.atualizados, r.pulados, r.falhas,
-                        semResposta = r.semResposta, pendentes = r.pendentes,
+                        semResposta = r.semResposta, pendentes = r.pendentes, semCapa = r.semCapa,
                     )
                 ) }
             } catch (e: Exception) {

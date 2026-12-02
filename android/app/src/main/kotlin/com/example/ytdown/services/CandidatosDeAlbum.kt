@@ -1,5 +1,6 @@
 package com.example.ytdown.services
 
+import com.example.ytdown.utils.MetadataUtils
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,7 +48,9 @@ internal fun MusicBrainzService.Companion.candidatosDeAlbum(
         .mapNotNull { recordings.optJSONObject(it) }
         .filter { artistaBate(it, artist) }
     val comTitulo = doArtista.filter {
-        it.optString("title").trim().equals(title.trim(), ignoreCase = true)
+        // Mesma regra do picker: apostrofo curvo e reto sao o mesmo titulo.
+        MetadataUtils.normalizeForMatch(it.optString("title").trim()) ==
+            MetadataUtils.normalizeForMatch(title.trim())
     }.ifEmpty { doArtista.filter { tituloComSufixoDeVersao(it.optString("title"), title) } }
 
     val pares = comTitulo.flatMap { recording ->

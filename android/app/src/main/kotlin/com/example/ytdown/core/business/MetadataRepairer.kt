@@ -177,13 +177,30 @@ class MetadataRepairer @Inject constructor(
             }
 
             try {
-                enriquecedor.enriquecer(
-                    audioPath = targetPath,
-                    title = titulo,
-                    artist = artista.takeIf { it.isNotBlank() },
-                    album = item.album?.trim()?.takeUnless { MetadataUtils.isUnknownMetadata(it) },
-                    downloadId = item.id,
-                )
+                val albumConhecido = item.album?.trim()?.takeUnless { MetadataUtils.isUnknownMetadata(it) }
+                val decidida = mbResult
+                if (decidida != null) {
+                    // Grava o que se decidiu. Pesquisar de novo no processador
+                    // trazia outro album para faixa com centenas de gravacoes:
+                    // "Still Loving You" decidida com Love at First Sting e
+                    // gravada com Comeblack. E evita a segunda consulta.
+                    enriquecedor.enriquecerCom(
+                        audioPath = targetPath,
+                        gravacao = decidida,
+                        title = titulo,
+                        artist = artista.takeIf { it.isNotBlank() },
+                        album = albumConhecido,
+                        downloadId = item.id,
+                    )
+                } else {
+                    enriquecedor.enriquecer(
+                        audioPath = targetPath,
+                        title = titulo,
+                        artist = artista.takeIf { it.isNotBlank() },
+                        album = albumConhecido,
+                        downloadId = item.id,
+                    )
+                }
                 repaired++
             } catch (e: Exception) {
                 LocalLogger.error("Falha ao reparar ${item.title}", e, "MetadataRepairer")

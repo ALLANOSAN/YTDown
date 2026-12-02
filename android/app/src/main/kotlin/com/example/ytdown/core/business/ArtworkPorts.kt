@@ -160,6 +160,15 @@ interface EnriquecedorDeItem {
         downloadId: String?,
     )
 
+    suspend fun enriquecerCom(
+        audioPath: String,
+        gravacao: MusicBrainzRecording,
+        title: String?,
+        artist: String?,
+        album: String?,
+        downloadId: String?,
+    ) = enriquecer(audioPath, title, artist, album, downloadId)
+
     /** Preenche so o artista do album quando vazio; true se o arquivo mudou. */
     suspend fun completarArtistaDoAlbum(audioPath: String): Boolean = false
 }
@@ -180,6 +189,23 @@ class EnriquecedorViaImportProcessor @Inject constructor(
         knownAlbum = album,
         forceEnrichment = true,
         downloadId = downloadId,
+    )
+
+    override suspend fun enriquecerCom(
+        audioPath: String,
+        gravacao: MusicBrainzRecording,
+        title: String?,
+        artist: String?,
+        album: String?,
+        downloadId: String?,
+    ) = processor.process(
+        audioPath = audioPath,
+        originalTitle = title,
+        knownArtist = artist,
+        knownAlbum = album,
+        forceEnrichment = true,
+        downloadId = downloadId,
+        escolhido = gravacao,
     )
 
     override suspend fun completarArtistaDoAlbum(audioPath: String): Boolean =

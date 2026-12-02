@@ -345,4 +345,46 @@ class MetadataRepairerTest {
 
         assertEquals(listOf<String?>("Song 2"), enriquecedor.titulos)
     }
+
+    private class EnriquecedorQueGuardaGravacao : EnriquecedorDeItem {
+        val gravacoes = mutableListOf<MusicBrainzRecording>()
+        override suspend fun enriquecer(
+            audioPath: String,
+            title: String?,
+            artist: String?,
+            album: String?,
+            downloadId: String?,
+        ) = error("o reparo ja tem a gravacao: pesquisar de novo pode trazer outro album")
+
+        override suspend fun enriquecerCom(
+            audioPath: String,
+            gravacao: MusicBrainzRecording,
+            title: String?,
+            artist: String?,
+            album: String?,
+            downloadId: String?,
+        ) {
+            gravacoes.add(gravacao)
+        }
+    }
+
+    /**
+     * Visto no aparelho: "Still Loving You" decidida com Love at First Sting e
+     * gravada com Comeblack. O reparo pesquisava para decidir e o processador
+     * pesquisava de novo para gravar — para faixa com 172 gravacoes no
+     * MusicBrainz as duas respostas divergiam. Grava-se o que se decidiu.
+     */
+    @Test
+    fun `grava a mesma gravacao que usou para decidir`() = runTest {
+        val enriquecedor = EnriquecedorQueGuardaGravacao()
+
+        val resumo = MetadataRepairer(
+            BibliotecaFake(listOf(item())),
+            LookupFake(albumDeVerdade),
+            enriquecedor,
+        ).repairAll { _, _ -> }
+
+        assertEquals(1, resumo.repaired)
+        assertEquals(listOf(albumDeVerdade), enriquecedor.gravacoes)
+    }
 }

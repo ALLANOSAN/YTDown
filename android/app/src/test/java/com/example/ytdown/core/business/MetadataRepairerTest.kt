@@ -387,4 +387,49 @@ class MetadataRepairerTest {
         assertEquals(1, resumo.repaired)
         assertEquals(listOf(albumDeVerdade), enriquecedor.gravacoes)
     }
+
+    /** Responde as primeiras [ate] consultas e depois fica fora do ar. */
+    private class LookupQueCai(private val ate: Int, private val resposta: MusicBrainzRecording) : RecordingLookup {
+        var consultas = 0
+        var fora = true
+        override suspend fun buscar(title: String, artist: String): MusicBrainzRecording? = null
+        override suspend fun consultar(title: String, artist: String): BuscaDeGravacao {
+            consultas++
+            return if (consultas <= ate || !fora) BuscaDeGravacao.Encontrada(resposta) else BuscaDeGravacao.SemResposta
+        }
+    }
+
+    /**
+     * Visto no aparelho: o MusicBrainz caiu duas vezes perto da faixa 458 de
+     * 722, e cada novo toque no botao recomecava do zero — meia hora so para
+     * voltar ao mesmo ponto. Apertar de novo continua de onde parou.
+     */
+    @Test
+    fun `depois da pausa o reparo continua de onde parou`() = runTest {
+        val certos = (1..6).map { item().copy(id = "$it", title = "Love on the Line", album = "Love on the Line") }
+        val lookup = LookupQueCai(ate = 2, resposta = albumDeVerdade)
+        val reparo = MetadataRepairer(BibliotecaFake(certos), lookup, EnriquecedorFake())
+
+        val primeira = reparo.repairAll { _, _ -> }
+        assertEquals(true, primeira.pendentes > 0)
+
+        lookup.fora = false
+        val antes = lookup.consultas
+        reparo.repairAll { _, _ -> }
+
+        // As 2 ja conferidas nao sao consultadas de novo: so as 4 restantes.
+        assertEquals(4, lookup.consultas - antes)
+    }
+
+    @Test
+    fun `rodada completa sem pausa volta a conferir tudo na proxima`() = runTest {
+        val certos = (1..3).map { item().copy(id = "$it", title = "Love on the Line", album = "Love on the Line") }
+        val lookup = LookupQueCai(ate = 100, resposta = albumDeVerdade)
+        val reparo = MetadataRepairer(BibliotecaFake(certos), lookup, EnriquecedorFake())
+
+        reparo.repairAll { _, _ -> }
+        reparo.repairAll { _, _ -> }
+
+        assertEquals(6, lookup.consultas)
+    }
 }

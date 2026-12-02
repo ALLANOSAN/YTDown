@@ -25,6 +25,14 @@ class MetadataRepairer @Inject constructor(
     private val lookup: RecordingLookup,
     private val enriquecedor: EnriquecedorDeItem,
 ) {
+    /**
+     * Faixas ja conferidas numa rodada que pausou. O MusicBrainz caiu duas
+     * vezes perto da faixa 458 de 722 e cada novo toque recomecava do zero —
+     * meia hora so para voltar ao mesmo ponto. Vive enquanto o app vive
+     * (singleton) e e esquecido quando uma rodada chega ao fim sem pausa.
+     */
+    private val conferidos = mutableSetOf<String>()
+
     suspend fun repairAll(
         onProgress: (Float, String) -> Unit
     ): RepairSummary {
@@ -44,6 +52,10 @@ class MetadataRepairer @Inject constructor(
         for (item in items) {
             processed++
             onProgress(processed / items.size.toFloat(), "Processando: ${item.title}")
+            if (item.id in conferidos) {
+                skipped++
+                continue
+            }
 
             // SAF agora e suportado: o MediaImportProcessor copia para temp,
             // enriquece e devolve. Sem isso, biblioteca adicionada pelo seletor
@@ -159,6 +171,7 @@ class MetadataRepairer @Inject constructor(
                 // O MusicBrainz respondeu e nao conhece a faixa: nada a comparar.
                 LocalLogger.debug("Nao encontrada no MusicBrainz: ${item.title}", tag = "MetadataRepairer")
                 naoEncontradas++
+                conferidos.add(item.id)
                 continue
             }
             if (acao == AcaoDeReparo.NADA) {
@@ -173,6 +186,7 @@ class MetadataRepairer @Inject constructor(
                     LocalLogger.error("Falha ao completar artista do album: ${item.title}", e, "MetadataRepairer")
                 }
                 skipped++
+                conferidos.add(item.id)
                 continue
             }
 
@@ -202,11 +216,13 @@ class MetadataRepairer @Inject constructor(
                     )
                 }
                 repaired++
+                conferidos.add(item.id)
             } catch (e: Exception) {
                 LocalLogger.error("Falha ao reparar ${item.title}", e, "MetadataRepairer")
                 failed++
             }
         }
+        if (pendentes == 0) conferidos.clear()
         return RepairSummary(repaired, failed, skipped, semArquivo, semResposta, naoEncontradas, pendentes)
     }
 }

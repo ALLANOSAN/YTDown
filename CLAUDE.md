@@ -53,7 +53,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 101 tests across 15 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 104 tests across 15 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -65,7 +65,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 289 tests across 52 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 294 tests across 53 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -93,6 +93,13 @@ deletes it at the end; it fails unless the descriptor path is byte-identical to 
 2026-12-07 on the device (MT6899, 40 files): read 40 → 7 ms, write 60 → 10 ms per file. Two traps it
 found: reopening `/proc/self/fd/N` by path is `Permission denied` under scoped storage (pass the fd), and
 a media file opened `"r"` goes through MediaProvider's location redaction (2-5× slower than `"rw"`).
+
+In production, `TagsPeloDescritor` (`core/media/`) takes the descriptor path for SAF files and returns null
+to fall back to the copy; `AcessoAoAudio.decidir(header)` allows it only for a clean m4a (mp3 → copy,
+because Mutagen writing ID3 to an open file does not shrink the tag; m4a with a glued ID3 → copy, which
+trims it). `TagsPeloDescritorTest` (androidTest, same manual `am instrument` run) proves on the device
+that the result is byte-identical and nothing is left in the cache. Wired so far: `completarArtistaDoAlbum`,
+which runs on every track the repair skips (~650 per pass); the full rewrite still copies.
 
 **On-device smoke tests** — `python3 scripts/test_automation/run_tests.py` drives a connected device
 over ADB (logcat assertions, not instrumentation). It does *not* download anything; it only checks app
@@ -264,8 +271,8 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 390: 289 Kotlin +
-101 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 398: 294 Kotlin +
+104 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

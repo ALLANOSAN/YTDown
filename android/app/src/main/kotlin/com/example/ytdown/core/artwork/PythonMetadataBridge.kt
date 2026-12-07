@@ -81,6 +81,18 @@ class PythonMetadataBridge @Inject constructor() {
         json.optBoolean("changed", false)
     }
 
+    /**
+     * [completarArtistaDoAlbum] sobre o descritor de um arquivo SAF, sem copia.
+     * O descritor continua de quem abriu. Devolve null se o Python recusou
+     * (ex.: mp3) ou falhou — quem chama volta para o caminho com copia.
+     */
+    suspend fun completarArtistaDoAlbumFd(fd: Int): Boolean? = withContext(Dispatchers.IO) {
+        val module = Python.getInstance().getModule("metadata")
+        // O nome so diz o formato ao Python; quem chama ja confirmou que e m4a.
+        val json = JSONObject(module.callAttr("completar_artista_do_album_fd", fd, "faixa.m4a").toString())
+        if (json.optBoolean("success", false)) json.optBoolean("changed", false) else null
+    }
+
     suspend fun embedAlbumArtwork(audioPath: String, coverPath: String): Boolean = withContext(Dispatchers.IO) {
         val py = Python.getInstance()
         val module = py.getModule("metadata")

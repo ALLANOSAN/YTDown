@@ -34,7 +34,8 @@ class MediaImportProcessor @Inject constructor(
     private val pythonMetadataBridge: PythonMetadataBridge,
     private val downloadDao: DownloadDao,
     private val lastfmService: LastfmService,
-    private val buscadorDeGravacao: BuscadorDeGravacao
+    private val buscadorDeGravacao: BuscadorDeGravacao,
+    private val tagsPeloDescritor: com.example.ytdown.core.media.TagsPeloDescritor
 ) {
     /**
      * Processa qualquer arquivo de audio adicionado ao app (Download ou Local).
@@ -408,6 +409,9 @@ class MediaImportProcessor @Inject constructor(
                 pythonMetadataBridge.completarArtistaDoAlbum(audioPath)
         }
         val uri = android.net.Uri.parse(audioPath)
+        // m4a sadio vai pelo descritor: sem as duas copias de ~4 MB por faixa,
+        // que aqui rodavam em toda faixa pulada pelo Reparar Tags.
+        tagsPeloDescritor.completarArtistaDoAlbum(uri)?.let { return@withContext it }
         val crua = File.createTempFile("albumartist_", ".bin", context.cacheDir)
         var temp: File? = null
         try {

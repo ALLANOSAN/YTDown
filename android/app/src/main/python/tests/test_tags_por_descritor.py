@@ -149,6 +149,55 @@ class TestTagsPorDescritor(unittest.TestCase):
         self.assertEqual(resultado["stage"], "rewrite_file_metadata_fd")
         self.assertEqual(antes, self._bytes(mp3))
 
+    # ---- completar artista do album ----
+
+    def _completar_pelo_descritor(self, caminho):
+        fd = os.open(caminho, os.O_RDWR)
+        try:
+            return json.loads(metadata.completar_artista_do_album_fd(fd, caminho))
+        finally:
+            os.close(fd)
+
+    def _m4a_sem_artista_do_album(self, nome):
+        from mutagen.mp4 import MP4
+        m4a = self._audio(nome, "aac")
+        audio = MP4(m4a)
+        audio["\xa9ART"] = ["Scorpions"]
+        audio.pop("aART", None)
+        audio.save()
+        return m4a
+
+    def test_completar_artista_do_album_pelo_descritor_gera_os_mesmos_bytes(self):
+        # Roda em toda faixa que o Reparar Tags pula (~650 por rodada); era
+        # aqui o grosso das copias de ida e volta.
+        original = self._m4a_sem_artista_do_album("aa.m4a")
+        pelo_caminho = self._copia(original, "caminho_aa.m4a")
+        pelo_descritor = self._copia(original, "descritor_aa.m4a")
+
+        self.assertTrue(json.loads(metadata.completar_artista_do_album(pelo_caminho))["changed"])
+        self.assertTrue(self._completar_pelo_descritor(pelo_descritor)["changed"])
+
+        self.assertEqual(self._bytes(pelo_caminho), self._bytes(pelo_descritor))
+
+    def test_completar_pelo_descritor_nao_toca_em_quem_ja_tem(self):
+        m4a = self._m4a_sem_artista_do_album("ja.m4a")
+        metadata.completar_artista_do_album(m4a)
+        antes = self._bytes(m4a)
+
+        resultado = self._completar_pelo_descritor(m4a)
+
+        self.assertFalse(resultado["changed"])
+        self.assertEqual(antes, self._bytes(m4a))
+
+    def test_completar_pelo_descritor_recusa_mp3_sem_tocar_no_arquivo(self):
+        mp3 = self._audio("r2.mp3", "libmp3lame")
+        antes = self._bytes(mp3)
+
+        resultado = self._completar_pelo_descritor(mp3)
+
+        self.assertFalse(resultado["success"])
+        self.assertEqual(antes, self._bytes(mp3))
+
     def test_formato_sem_suporte_falha_sem_excecao(self):
         txt = os.path.join(self.dir, "x.txt")
         with open(txt, "wb") as f:

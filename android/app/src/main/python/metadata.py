@@ -173,7 +173,7 @@ def _artista_efetivo(novo, existente):
     return novo or (existente or "").strip()
 
 
-def completar_artista_do_album(filepath):
+def completar_artista_do_album(filepath, fileobj=None):
     """
     Preenche o artista do album (MP4 aART / ID3 TPE2) a partir do artista da
     faixa, quando esta vazio. Nao toca em mais nada.
@@ -185,14 +185,17 @@ def completar_artista_do_album(filepath):
     try:
         lower = filepath.lower()
         if lower.endswith((".m4a", ".mp4")):
-            audio = _import_mutagen_submodule("mutagen.mp4").MP4(filepath)
+            audio = _import_mutagen_submodule("mutagen.mp4").MP4(fileobj if fileobj is not None else filepath)
             tags = audio.tags or {}
             artista = (tags.get("\xa9ART") or [""])[0].strip()
             atual = (tags.get("aART") or [""])[0].strip()
             if not artista or atual:
                 return json.dumps({"success": True, "changed": False})
             audio["aART"] = [artista]
-            audio.save()
+            if fileobj is not None:
+                audio.save(fileobj)
+            else:
+                audio.save()
             return json.dumps({"success": True, "changed": True})
         if lower.endswith(".mp3"):
             mutagen_id3 = _import_mutagen_submodule("mutagen.id3")
@@ -608,6 +611,25 @@ def read_file_metadata_fd(fd, filename):
         return _com_descritor(fd, "rb", lambda f: read_file_metadata(filename, fileobj=f))
     except Exception as e:
         return json.dumps(_failure_payload(str(e), stage="read_file_metadata_fd"))
+
+
+def completar_artista_do_album_fd(fd, filename):
+    """
+    completar_artista_do_album sobre um descritor aberto em leitura e escrita.
+
+    Roda em toda faixa que o Reparar Tags pula (~650 por rodada) e, pelo
+    caminho, copiava o arquivo inteiro duas vezes para quase nunca mudar
+    nada. mp3 e recusado pelo mesmo motivo do rewrite_file_metadata_fd.
+    """
+    if filename.lower().endswith(".mp3"):
+        return json.dumps(_failure_payload(
+            "mp3 nao e gravado pelo descritor; use o caminho com copia",
+            stage="completar_artista_do_album_fd",
+        ))
+    try:
+        return _com_descritor(fd, "r+b", lambda f: completar_artista_do_album(filename, fileobj=f))
+    except Exception as e:
+        return json.dumps(_failure_payload(str(e), stage="completar_artista_do_album_fd"))
 
 
 def rewrite_file_metadata_fd(

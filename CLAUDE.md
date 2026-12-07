@@ -53,7 +53,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 94 tests across 14 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 101 tests across 15 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -73,6 +73,26 @@ cd android
 ./gradlew testDebugUnitTest
 ./gradlew testDebugUnitTest --tests '*MusicPlayerManagerTest*'
 ```
+
+**On-device benchmarks** — `BenchmarkDeTagsTest` and `BenchmarkDeTagsSafTest` (androidTest) time
+tag read/write on real library files: the current path (`processarViaSaf`: copy to cache, Mutagen, copy
+back) against `read_file_metadata_fd` / `rewrite_file_metadata_fd` on the descriptor the
+`ContentResolver` opened. They need a sample in `/data/local/tmp/ytbench/*.m4a` and must be run by hand:
+
+```bash
+./gradlew assembleDebug assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e class com.example.ytdown.BenchmarkDeTagsSafTest \
+  com.example.ytdown.native.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+**Never `connectedAndroidTest`**: it uninstalls the app afterwards, wiping the user's database and SAF
+grants. The SAF benchmark works in a hidden `.ytbench` folder with `.nomedia` inside the granted tree and
+deletes it at the end; it fails unless the descriptor path is byte-identical to the current one. Measured
+2026-12-07 on the device (MT6899, 40 files): read 40 → 7 ms, write 60 → 10 ms per file. Two traps it
+found: reopening `/proc/self/fd/N` by path is `Permission denied` under scoped storage (pass the fd), and
+a media file opened `"r"` goes through MediaProvider's location redaction (2-5× slower than `"rw"`).
 
 **On-device smoke tests** — `python3 scripts/test_automation/run_tests.py` drives a connected device
 over ADB (logcat assertions, not instrumentation). It does *not* download anything; it only checks app
@@ -244,8 +264,8 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 383: 289 Kotlin +
-94 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 390: 289 Kotlin +
+101 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

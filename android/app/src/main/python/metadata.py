@@ -40,16 +40,22 @@ def _force_metadata_with_mutagen(
 
 def rewrite_file_metadata(
     filepath, title=None, artist=None, album=None, artwork_url=None, lyrics=None,
-    year=None, track_number=None, disc_number=None
+    year=None, track_number=None, disc_number=None, fileobj=None
 ):
+    """
+    Grava as tags. Com `fileobj` (aberto em r+b) o Mutagen grava nele e
+    `filepath` so diz o formato pela extensao — ver rewrite_file_metadata_fd.
+    """
     try:
         if filepath.lower().endswith(".mp3"):
             return _write_mp3_id3_tags(
-                filepath, title, artist, album, artwork_url, lyrics, year, track_number, disc_number
+                filepath, title, artist, album, artwork_url, lyrics, year, track_number, disc_number,
+                fileobj=fileobj,
             )
         elif filepath.lower().endswith((".m4a", ".mp4")):
             return _write_mp4_m4a_tags(
-                filepath, title, artist, album, artwork_url, lyrics, year, track_number, disc_number
+                filepath, title, artist, album, artwork_url, lyrics, year, track_number, disc_number,
+                fileobj=fileobj,
             )
         return json.dumps({"success": False, "error": "Formato não suportado"})
     except Exception as e:
@@ -58,8 +64,9 @@ def rewrite_file_metadata(
 
 def _write_mp3_id3_tags(
     filepath, title, artist, album, thumbnail_url=None, lyrics=None,
-    year=None, track_number=None, disc_number=None
+    year=None, track_number=None, disc_number=None, fileobj=None
 ):
+    alvo = fileobj if fileobj is not None else filepath
     mutagen_id3 = _import_mutagen_submodule("mutagen.id3")
     APIC = mutagen_id3.APIC
     COMM = mutagen_id3.COMM
@@ -76,21 +83,13 @@ def _write_mp3_id3_tags(
 
     has_existing_tags = False
     try:
-        tags = ID3(filepath)
+        tags = ID3(alvo)
         has_existing_tags = True
     except mutagen_id3.ID3UnsupportedVersionError:
         # ponytail: header ID3v2.0 (nunca suportado) num arquivo baixado
         # corrompido — remove o header (10 bytes + tamanho syncsafe)
         # preservando o áudio; o save() abaixo releria o header e falharia
-        with open(filepath, "rb") as f:
-            header = f.read(10)
-            size = 0
-            for b in header[6:10]:
-                size = (size << 7) | b
-            f.seek(10 + size)
-            audio = f.read()
-        with open(filepath, "wb") as f:
-            f.write(audio)
+        _remover_cabecalho_id3(filepath, fileobj)
         tags = ID3()
     except ID3NoHeaderError:
         tags = ID3()
@@ -135,8 +134,32 @@ def _write_mp3_id3_tags(
             )
         )
 
-    tags.save(filepath, v2_version=3)
+    tags.save(alvo, v2_version=3)
     return json.dumps({"success": True})
+
+
+def _remover_cabecalho_id3(filepath, fileobj=None):
+    """Tira o header ID3 (10 bytes + tamanho syncsafe) e deixa so o audio."""
+    def cortar(f):
+        header = f.read(10)
+        size = 0
+        for b in header[6:10]:
+            size = (size << 7) | b
+        f.seek(10 + size)
+        return f.read()
+
+    if fileobj is not None:
+        fileobj.seek(0)
+        audio = cortar(fileobj)
+        fileobj.seek(0)
+        fileobj.write(audio)
+        fileobj.truncate()
+        fileobj.seek(0)
+        return
+    with open(filepath, "rb") as f:
+        audio = cortar(f)
+    with open(filepath, "wb") as f:
+        f.write(audio)
 
 
 def _artista_efetivo(novo, existente):
@@ -220,7 +243,7 @@ def _parse_mp4_number(value):
 
 def _write_mp4_m4a_tags(
     filepath, title, artist, album, thumbnail_url=None, lyrics=None,
-    year=None, track_number=None, disc_number=None
+    year=None, track_number=None, disc_number=None, fileobj=None
 ):
     """
     Escreve metadados em arquivos M4A/MP4 usando mutagen.mp4.
@@ -234,7 +257,7 @@ def _write_mp4_m4a_tags(
     # Sem fallback para MP4(): sem filename o save() sempre estourava com
     # "Missing filename or fileobj argument", escondendo o erro real (arquivo
     # inexistente, container inválido) do payload e do Crashlytics.
-    audio = MP4(filepath)
+    audio = MP4(fileobj if fileobj is not None else filepath)
     artista = _artista_efetivo(artist, ((audio.tags or {}).get("\xa9ART") or [""])[0])
 
     # Limpa só o que é sempre reescrito. Campos opcionais (©day, trkn, disk,
@@ -281,7 +304,10 @@ def _write_mp4_m4a_tags(
             fmt = MP4Cover.FORMAT_JPEG if mime == "image/jpeg" else MP4Cover.FORMAT_PNG
             audio["covr"] = [MP4Cover(image_data, imageformat=fmt)]
 
-    audio.save()
+    if fileobj is not None:
+        audio.save(fileobj)
+    else:
+        audio.save()
     return json.dumps({"success": True})
 
 
@@ -452,19 +478,21 @@ def extract_embedded_artwork(audio_path, output_path):
         return json.dumps({"success": False, "error": str(e)})
 
 
-def read_file_metadata(filepath):
+def read_file_metadata(filepath, fileobj=None):
     """
     Lê metadados existentes de um arquivo de áudio.
     Retorna JSON com: title, artist, album, track_number, disc_number, year, has_artwork
     Se o arquivo não existir ou não tiver tags, retorna campos de texto como strings vazias.
+    Com `fileobj` o Mutagen le dele e `filepath` so diz o formato pela extensao.
     """
+    alvo = fileobj if fileobj is not None else filepath
     try:
         if filepath.lower().endswith(".mp3"):
             mutagen_id3 = _import_mutagen_submodule("mutagen.id3")
             ID3 = mutagen_id3.ID3
             ID3NoHeaderError = mutagen_id3.ID3NoHeaderError
             try:
-                tags = ID3(filepath)
+                tags = ID3(alvo)
             except (ID3NoHeaderError, mutagen_id3.ID3UnsupportedVersionError):
                 return json.dumps({
                     "success": True, "title": None, "artist": None, "album": None,
@@ -489,7 +517,7 @@ def read_file_metadata(filepath):
             mutagen_mp4 = _import_mutagen_submodule("mutagen.mp4")
             MP4 = mutagen_mp4.MP4
             try:
-                audio = MP4(filepath)
+                audio = MP4(alvo)
             except Exception:
                 return json.dumps({
                     "success": True, "title": "", "artist": "", "album": "",
@@ -520,7 +548,7 @@ def read_file_metadata(filepath):
             mutagen_flac = _import_mutagen_submodule("mutagen.flac")
             FLAC = mutagen_flac.FLAC
             try:
-                audio = FLAC(filepath)
+                audio = FLAC(alvo)
             except Exception:
                 return json.dumps({
                     "success": True, "title": "", "artist": "", "album": "",
@@ -549,3 +577,63 @@ def read_file_metadata(filepath):
         })
     except Exception as e:
         return json.dumps(_failure_payload(str(e), stage="read_file_metadata"))
+
+
+def _com_descritor(fd, modo, bloco):
+    """
+    Roda `bloco` com um arquivo Python sobre o descritor `fd`, sem fecha-lo.
+
+    O descritor e de quem o abriu (o ContentResolver, no Kotlin): aqui se usa
+    uma copia (dup) e a posicao original e devolvida no fim — o dup divide a
+    posicao com o original.
+    """
+    posicao = os.lseek(fd, 0, os.SEEK_CUR)
+    try:
+        with os.fdopen(os.dup(fd), modo) as f:
+            return bloco(f)
+    finally:
+        os.lseek(fd, posicao, os.SEEK_SET)
+
+
+def read_file_metadata_fd(fd, filename):
+    """
+    read_file_metadata sobre um descritor ja aberto, sem copiar o arquivo.
+
+    Arquivo da biblioteca chega como content:// (SAF). Reabrir pelo caminho
+    /proc/self/fd/N da "Permission denied" (scoped storage); o descritor que o
+    ContentResolver abriu funciona. Medido no aparelho: a copia de ida e volta
+    era 90-95% do tempo de ler/gravar uma faixa. `filename` so diz o formato.
+    """
+    try:
+        return _com_descritor(fd, "rb", lambda f: read_file_metadata(filename, fileobj=f))
+    except Exception as e:
+        return json.dumps(_failure_payload(str(e), stage="read_file_metadata_fd"))
+
+
+def rewrite_file_metadata_fd(
+    fd, filename, title=None, artist=None, album=None, artwork_url=None, lyrics=None,
+    year=None, track_number=None, disc_number=None
+):
+    """
+    rewrite_file_metadata sobre um descritor aberto em leitura e escrita.
+
+    So m4a/mp4. O Mutagen grava ID3 num arquivo aberto com outra politica de
+    padding: a tag nao encolhe e o mp3 sai diferente do gravado pelo caminho
+    (213 KB contra 12 KB num teste). mp3 e recusado sem tocar no arquivo e
+    quem chama usa o caminho com copia.
+    """
+    if filename.lower().endswith(".mp3"):
+        return json.dumps(_failure_payload(
+            "mp3 nao e gravado pelo descritor; use o caminho com copia",
+            stage="rewrite_file_metadata_fd",
+        ))
+    try:
+        return _com_descritor(
+            fd, "r+b",
+            lambda f: rewrite_file_metadata(
+                filename, title, artist, album, artwork_url, lyrics,
+                year, track_number, disc_number, fileobj=f,
+            ),
+        )
+    except Exception as e:
+        return json.dumps(_failure_payload(str(e), stage="rewrite_file_metadata_fd"))

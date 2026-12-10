@@ -65,7 +65,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 294 tests across 53 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 302 tests across 54 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -236,6 +236,15 @@ ViewModels in `ui/` own `StateFlow` state; `providers/` holds smaller injected s
 between screens (`DownloadProvider`, `LibraryProvider`, `PlayerProvider`, …). `services/` is a flat bag
 of app services (storage, scanning, MusicBrainz, Last.fm, artwork, observability).
 
+The **Navegador** tab's `WebView` lives in `NavegadorRetido` (`ui/screens/`), remembered in
+`MainNavigation` for the Activity's lifetime. `BrowserScreen` borrows it (`emprestar`) and gives it back
+(`guardar`, which also pauses page media so a YouTube video can't play over the BASS player). Creating the
+`WebView` inside the screen destroyed the page and its back history on every tab switch.
+`NavegadorRetidoTest` (androidTest, manual `am instrument`) covers it. Two layout facts from the device: the
+page needs the full width — at 343 CSS px YouTube's 360 px side drawer peeks out as a gray strip — and the
+address field must hand focus to the `WebView` after Go, because with a hardware key the window leaves
+touch mode and a plain `clearFocus()` sends focus straight back to the field.
+
 Errors go through `ObservabilityService.trackError(tag, message, throwable, extras)` (Crashlytics +
 logcat), not bare `Log.e`.
 
@@ -271,7 +280,7 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 398: 294 Kotlin +
+that **contradict the current code** — TESTING.md claims no tests exist (there are 406: 302 Kotlin +
 104 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.

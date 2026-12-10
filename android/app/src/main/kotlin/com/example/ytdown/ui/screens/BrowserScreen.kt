@@ -1,9 +1,5 @@
 package com.example.ytdown.ui.screens
 
-import android.os.Environment
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -16,17 +12,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -38,72 +32,72 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ytdown.core.domain.DownloadType
 import com.example.ytdown.core.domain.VideoUrl
+import com.example.ytdown.providers.EnderecoDoNavegador
 import com.example.ytdown.providers.browserProvider
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
 import com.example.ytdown.ui.theme.YTDownPurple
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(
+        navegador: NavegadorRetido,
         viewModel: DownloadViewModel = hiltViewModel(),
         onUrlRequest: (VideoUrl) -> Unit
 ) {
     val browserState by browserProvider.state.collectAsStateWithLifecycle()
     val inputState by viewModel.inputState.collectAsStateWithLifecycle()
-    var urlText by rememberSaveable { mutableStateOf(browserState.currentUrl) }
-    var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(browserState.currentUrl))
-    }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val focusManager = LocalFocusManager.current
+    val teclado = LocalSoftwareKeyboardController.current
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
-    var isFocused by remember { mutableStateOf(false) }
+    var editando by remember { mutableStateOf(false) }
+    // O toque que da foco tambem posiciona o cursor depois do onFocusChanged;
+    // a selecao de tudo vai no primeiro onValueChange apos ganhar o foco.
+    var selecionarTudo by remember { mutableStateOf(false) }
+    var campo by remember { mutableStateOf(TextFieldValue(browserState.currentUrl)) }
 
-    // Seleciona todo o texto sempre que o campo ganha foco
-    LaunchedEffect(isFocused) {
-        if (isFocused) {
-            textFieldValue = textFieldValue.copy(
-                selection = TextRange(0, textFieldValue.text.length)
-            )
+    // A pagina so reescreve o campo quando o usuario nao esta digitando: o
+    // YouTube troca de endereco sozinho e apagava o que estava sendo digitado.
+    LaunchedEffect(browserState.currentUrl, editando) {
+        val texto = EnderecoDoNavegador.textoDoCampo(
+                urlDaPagina = browserState.currentUrl,
+                digitando = campo.text.takeIf { editando },
+        )
+        if (texto != campo.text) campo = TextFieldValue(texto)
+    }
+
+    DisposableEffect(navegador) {
+        navegador.aoMudarHistorico = {
+            canGoBack = navegador.webView.canGoBack()
+            canGoForward = navegador.webView.canGoForward()
         }
+        navegador.aoMudarHistorico()
+        onDispose { navegador.guardar() }
     }
 
-    LaunchedEffect(browserState.currentUrl) {
-        urlText = browserState.currentUrl
-        textFieldValue = TextFieldValue(browserState.currentUrl)
+    fun carregar() {
+        val url = EnderecoDoNavegador.paraCarregar(campo.text) ?: return
+        browserProvider.setUrl(url)
+        navegador.webView.loadUrl(url)
+        // O foco vai para a pagina, como num navegador. So soltar o foco nao
+        // basta: com teclado fisico a janela sai do modo de toque e o Android
+        // devolve o foco ao primeiro campo — o de endereco (medido: 4 ms depois),
+        // com o teclado aberto por cima das abas e os botoes sumidos.
+        focusManager.clearFocus(force = true)
+        navegador.webView.requestFocus()
+        teclado?.hide()
     }
 
-    fun updateNavigationState() {
-        webViewRef?.let {
-            canGoBack = it.canGoBack()
-            canGoForward = it.canGoForward()
-        }
-    }
-
-    BackHandler(enabled = canGoBack) {
-        webViewRef?.goBack()
-    }
+    BackHandler(enabled = editando) { focusManager.clearFocus() }
+    BackHandler(enabled = !editando && canGoBack) { navegador.webView.goBack() }
 
     Scaffold(
             // Scaffold aninhado: o de RootApp.kt ja consome os insets das barras
-            // do sistema. Sem zerar, o padding entra duas vezes. A altura da
-            // topBar continua vindo no `padding` normalmente.
+            // do sistema. Sem zerar, o padding entra duas vezes.
             contentWindowInsets = WindowInsets(0),
-            topBar = {
-                CenterAlignedTopAppBar(
-                        title = { Text("Navegador", color = Color.White) },
-                        colors =
-                                TopAppBarDefaults.topAppBarColors(
-                                        containerColor = SurfaceDark,
-                                        titleContentColor = Color.White,
-                                        actionIconContentColor = Color.White
-                                )
-                )
-            },
             floatingActionButton = {
-                if (browserState.isYoutube) {
+                if (browserState.isYoutube && !editando) {
                     var targetButtonScale = 1f
                     if (browserState.isLoading) {
                         targetButtonScale = 0.92f
@@ -139,7 +133,6 @@ fun BrowserScreen(
             },
             containerColor = SurfaceDark
     ) { padding ->
-        val context = LocalContext.current
         if (inputState.showDialog) {
             TagEditorDialog(
                     viewModel = viewModel,
@@ -149,74 +142,73 @@ fun BrowserScreen(
             )
         }
 
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            // Sem o titulo "Navegador" (a aba de baixo ja diz onde se esta) e com
+            // margem so na barra: a pagina ocupa a largura toda.
             Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF121212))
             ) {
                 Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Botão Voltar
-                    IconButton(
-                            onClick = { webViewRef?.goBack() },
-                            enabled = canGoBack,
-                            modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Voltar",
-                                tint = if (canGoBack) Color.White else Color.Gray
-                        )
-                    }
-
-                    // Botão Avançar
-                    IconButton(
-                            onClick = { webViewRef?.goForward() },
-                            enabled = canGoForward,
-                            modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                                Icons.AutoMirrored.Filled.Redo,
-                                contentDescription = "Avançar",
-                                tint = if (canGoForward) Color.White else Color.Gray
-                        )
-                    }
-
-                    // Botão Recarregar
-                    IconButton(
-                            onClick = { webViewRef?.reload() },
-                            modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = "Recarregar",
-                                tint = Color.White
-                        )
+                    // Digitando, os botoes saem e o campo usa a barra toda: com
+                    // eles, cabiam ~12 letras e o cursor nao chegava ao fim do link.
+                    if (!editando) {
+                        IconButton(
+                                onClick = { navegador.webView.goBack() },
+                                enabled = canGoBack,
+                                modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Voltar",
+                                    tint = if (canGoBack) Color.White else Color.Gray
+                            )
+                        }
+                        IconButton(
+                                onClick = { navegador.webView.goForward() },
+                                enabled = canGoForward,
+                                modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                    Icons.AutoMirrored.Filled.Redo,
+                                    contentDescription = "Avançar",
+                                    tint = if (canGoForward) Color.White else Color.Gray
+                            )
+                        }
+                        IconButton(
+                                onClick = { navegador.webView.reload() },
+                                modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "Recarregar",
+                                    tint = Color.White
+                            )
+                        }
                     }
 
                     OutlinedTextField(
-                            value = textFieldValue,
+                            value = campo,
                             onValueChange = { tv ->
-                                textFieldValue = tv
-                                urlText = tv.text
+                                campo = if (selecionarTudo) {
+                                    selecionarTudo = false
+                                    tv.copy(selection = TextRange(0, tv.text.length))
+                                } else {
+                                    tv
+                                }
                             },
                             modifier = Modifier
                                     .weight(1f)
                                     .onFocusChanged { state ->
-                                        isFocused = state.isFocused
+                                        if (state.isFocused && !editando) selecionarTudo = true
+                                        editando = state.isFocused
                                     },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(
-                                    onGo = {
-                                        var url = textFieldValue.text.trim()
-                                        if (!url.startsWith("http")) url = "https://$url"
-                                        browserProvider.setUrl(url)
-                                        webViewRef?.loadUrl(url)
-                                    }
-                            ),
+                            keyboardActions = KeyboardActions(onGo = { carregar() }),
                             placeholder = {
                                 Text("Pesquisar ou digitar URL", color = TextSecondary)
                             },
@@ -236,12 +228,7 @@ fun BrowserScreen(
                     Spacer(modifier = Modifier.width(4.dp))
 
                     IconButton(
-                            onClick = {
-                                var url = textFieldValue.text.trim()
-                                if (!url.startsWith("http")) url = "https://$url"
-                                browserProvider.setUrl(url)
-                                webViewRef?.loadUrl(url)
-                            },
+                            onClick = { carregar() },
                             modifier =
                                     Modifier.size(40.dp)
                                             .background(
@@ -258,85 +245,21 @@ fun BrowserScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
             if (browserState.progress < 1.0) {
                 LinearProgressIndicator(
                         progress = { browserState.progress.toFloat() },
-                        modifier =
-                                Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(8.dp)),
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
                         color = YTDownPurple,
                         trackColor = Color(0xFF1A1A1A)
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            Box(modifier = Modifier.weight(1f)) {
+            // Largura toda: com 16 dp de cada lado a pagina tinha 343 px CSS, menos
+            // que os 360 px da gaveta lateral do YouTube, que sobrava como uma
+            // faixa cinza na esquerda.
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(
-                        factory = { context ->
-                            WebView(context).apply {
-                                webViewRef = this
-                                webViewClient =
-                                        object : WebViewClient() {
-                                            override fun onPageStarted(
-                                                    view: WebView?,
-                                                    url: String?,
-                                                    favicon: android.graphics.Bitmap?
-                                            ) {
-                                                browserProvider.setLoading(true)
-                                                browserProvider.setInitialLoad(false)
-                                                // Atualiza URL já no início — cobre navegação
-                                                // normal
-                                                url?.let { browserProvider.setUrl(it) }
-                                            }
-
-                                            override fun onPageFinished(
-                                                    view: WebView?,
-                                                    url: String?
-                                            ) {
-                                                browserProvider.setLoading(false)
-                                                updateNavigationState()
-                                                browserProvider.setUrl(
-                                                        url ?: browserState.currentUrl
-                                                )
-                                            }
-
-                                            // ← CHAVE DO FIX: dispara em navegação JavaScript
-                                            // (SPA/pushState)
-                                            // O YouTube mobile troca de URL sem recarregar a página
-                                            // inteira.
-                                            // onPageFinished NÃO dispara nesses casos — só este
-                                            // callback dispara.
-                                            override fun doUpdateVisitedHistory(
-                                                    view: WebView?,
-                                                    url: String?,
-                                                    isReload: Boolean
-                                            ) {
-                                                super.doUpdateVisitedHistory(view, url, isReload)
-                                                if (!isReload && url != null) {
-                                                    browserProvider.setUrl(url)
-                                                    updateNavigationState()
-                                                }
-                                            }
-                                        }
-                                webChromeClient =
-                                        object : WebChromeClient() {
-                                            override fun onProgressChanged(
-                                                    view: WebView?,
-                                                    newProgress: Int
-                                            ) {
-                                                browserProvider.setProgress(newProgress / 100.0)
-                                            }
-                                        }
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.userAgentString =
-                                        "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                                loadUrl(browserState.currentUrl)
-                            }
-                        },
-                        update = {},
+                        factory = { navegador.emprestar() },
                         modifier = Modifier.fillMaxSize()
                 )
             }

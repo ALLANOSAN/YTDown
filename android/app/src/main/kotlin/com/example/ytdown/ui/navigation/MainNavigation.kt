@@ -25,6 +25,9 @@ fun MainNavigation(
     playbackViewModel: PlaybackViewModel,
     systemViewModel: SystemViewModel
 ) {
+    // Vive enquanto a Activity vive: trocar de aba nao pode apagar a pagina
+    // nem o historico do navegador.
+    val navegador = com.example.ytdown.ui.screens.rememberNavegadorRetido()
     NavHost(
         navController = navController,
         startDestination = Screen.Home.route,
@@ -59,7 +62,7 @@ fun MainNavigation(
         }
         composable(Screen.Browser.route) {
             val context = LocalContext.current
-            BrowserScreen(onUrlRequest = { videoUrl ->
+            BrowserScreen(navegador = navegador, onUrlRequest = { videoUrl ->
                 viewModel.onUrlInputChanged(videoUrl.value)
                 viewModel.fetchVideoDetails(context, videoUrl)
                 navController.navigate(Screen.Home.route)

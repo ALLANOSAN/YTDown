@@ -111,11 +111,14 @@ def _write_mp3_id3_tags(
     if year:
         tags.add(TDRC(encoding=3, text=str(year)))
 
-    if track_number:
-        tags.add(TRCK(encoding=3, text=str(track_number)))
-
-    if disc_number:
-        tags.add(TPOS(encoding=3, text=str(disc_number)))
+    # Mesmo contrato do MP4: None = nao mexi; "" = apagar o numero antigo
+    # (album trocado sem numero conhecido nao pode herdar a faixa de outro).
+    for frame_id, frame, valor in (("TRCK", TRCK, track_number), ("TPOS", TPOS, disc_number)):
+        if valor is None:
+            continue
+        tags.delall(frame_id)
+        if str(valor).strip():
+            tags.add(frame(encoding=3, text=str(valor)))
 
     if lyrics:
         tags.delall("USLT")
@@ -173,25 +176,48 @@ def _artista_efetivo(novo, existente):
     return novo or (existente or "").strip()
 
 
-def completar_artista_do_album(filepath, fileobj=None):
+def _texto_da_tag(valor):
+    return "" if valor is None else str(valor).strip()
+
+
+def completar_artista_do_album(filepath, fileobj=None, year=None, track_number=None, disc_number=None):
     """
-    Preenche o artista do album (MP4 aART / ID3 TPE2) a partir do artista da
-    faixa, quando esta vazio. Nao toca em mais nada.
+    Preenche so o que esta VAZIO: artista do album (MP4 aART / ID3 TPE2, a
+    partir do artista da faixa) e, quando informados, ano, numero da faixa e
+    do disco. Nunca sobrescreve um valor que o arquivo ja tem.
 
     275 faixas do aparelho tinham ©ART certo e aART vazio, gravado por um
     escritor antigo. Como o album delas ja esta certo, o Reparar Tags nunca as
     reescreve, e player que agrupa por artista do album parte o disco.
+
+    O mesmo valia para ano e faixa: "Let Me Fight" (Leviticus) tinha o album
+    certo, entao era pulada e ficava sem ano e sem numero, enquanto "He's My
+    Life", do mesmo disco, era reescrita (titulo sujo) e ganhava os dois.
     """
     try:
         lower = filepath.lower()
         if lower.endswith((".m4a", ".mp4")):
             audio = _import_mutagen_submodule("mutagen.mp4").MP4(fileobj if fileobj is not None else filepath)
-            tags = audio.tags or {}
+            if audio.tags is None:
+                audio.add_tags()
+            tags = audio.tags
+            mudou = False
             artista = (tags.get("\xa9ART") or [""])[0].strip()
-            atual = (tags.get("aART") or [""])[0].strip()
-            if not artista or atual:
+            if artista and not (tags.get("aART") or [""])[0].strip():
+                audio["aART"] = [artista]
+                mudou = True
+            ano = _texto_da_tag(year)
+            if ano and not _texto_da_tag((tags.get("\xa9day") or [""])[0]):
+                audio["\xa9day"] = [ano]
+                mudou = True
+            for chave, bruto in (("trkn", track_number), ("disk", disc_number)):
+                numero = _parse_mp4_number(bruto)
+                atual = (tags.get(chave) or [(0, 0)])[0]
+                if numero and not (atual and atual[0]):
+                    audio[chave] = [(numero, 0)]
+                    mudou = True
+            if not mudou:
                 return json.dumps({"success": True, "changed": False})
-            audio["aART"] = [artista]
             if fileobj is not None:
                 audio.save(fileobj)
             else:
@@ -203,12 +229,23 @@ def completar_artista_do_album(filepath, fileobj=None):
                 tags = mutagen_id3.ID3(filepath)
             except mutagen_id3.ID3NoHeaderError:
                 return json.dumps({"success": True, "changed": False})
+            mudou = False
             artista = str(tags.get("TPE1", "")).strip()
-            atual = str(tags.get("TPE2", "")).strip()
-            if not artista or atual:
+            if artista and not str(tags.get("TPE2", "")).strip():
+                tags.delall("TPE2")
+                tags.add(mutagen_id3.TPE2(encoding=3, text=artista))
+                mudou = True
+            for frame, classe, bruto in (
+                ("TDRC", mutagen_id3.TDRC, year),
+                ("TRCK", mutagen_id3.TRCK, track_number),
+                ("TPOS", mutagen_id3.TPOS, disc_number),
+            ):
+                valor = _texto_da_tag(bruto)
+                if valor and not str(tags.get(frame, "")).strip():
+                    tags.add(classe(encoding=3, text=valor))
+                    mudou = True
+            if not mudou:
                 return json.dumps({"success": True, "changed": False})
-            tags.delall("TPE2")
-            tags.add(mutagen_id3.TPE2(encoding=3, text=artista))
             tags.save(filepath, v2_version=3)
             return json.dumps({"success": True, "changed": True})
         return json.dumps({"success": False, "error": "Formato não suportado"})
@@ -613,7 +650,7 @@ def read_file_metadata_fd(fd, filename):
         return json.dumps(_failure_payload(str(e), stage="read_file_metadata_fd"))
 
 
-def completar_artista_do_album_fd(fd, filename):
+def completar_artista_do_album_fd(fd, filename, year=None, track_number=None, disc_number=None):
     """
     completar_artista_do_album sobre um descritor aberto em leitura e escrita.
 
@@ -627,7 +664,9 @@ def completar_artista_do_album_fd(fd, filename):
             stage="completar_artista_do_album_fd",
         ))
     try:
-        return _com_descritor(fd, "r+b", lambda f: completar_artista_do_album(filename, fileobj=f))
+        return _com_descritor(fd, "r+b", lambda f: completar_artista_do_album(
+            filename, fileobj=f, year=year, track_number=track_number, disc_number=disc_number,
+        ))
     except Exception as e:
         return json.dumps(_failure_payload(str(e), stage="completar_artista_do_album_fd"))
 

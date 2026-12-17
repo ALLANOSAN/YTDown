@@ -31,12 +31,10 @@ def fetch_video_info(url, app_files_dir=None):
         "http_headers": {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         },
-        # Simular navegador Chrome para evitar bloqueios do YouTube
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android", "web"],
-            }
-        },
+        # Sem player_client forcado: o yt-dlp escolhe os perfis de cliente que o
+        # YouTube ainda atende e ajusta isso a cada versao. Forcar
+        # ["android", "web"] fazia toda busca falhar com "Requested format is
+        # not available" (sem PO token o YouTube nao entrega audio a eles).
     }
 
     # Conta logada via cookies.txt (se importado) desbloqueia videos que o

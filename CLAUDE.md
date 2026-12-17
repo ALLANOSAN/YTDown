@@ -53,7 +53,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 104 tests across 15 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 110 tests across 16 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -150,6 +150,16 @@ number, year, or cover-art IDs.
 `runtime.py` can download a newer yt-dlp wheel at runtime into `filesDir/runtime_packages/yt_dlp/`
 (SHA256-verified, zip-slip guarded) and reload it over the pip-bundled copy — so the yt-dlp version at
 runtime is not necessarily the one Chaquopy installed at build time.
+
+After installing a new wheel, `runtime._descarregar_yt_dlp()` drops `yt_dlp` **and every `yt_dlp.*`
+submodule** from `sys.modules`. Dropping only `yt_dlp` kept the old `yt_dlp.version` and extractors
+loaded: the app kept reading and running the old version and said "already up to date" in a loop.
+
+Never force `extractor_args.youtube.player_client` (`fetch.py`, `availability.py`). Forcing
+`["android", "web"]` broke every search with "Requested format is not available" — YouTube stopped serving
+audio to those clients without a PO token. yt-dlp's default client choice works even without a JS runtime
+(the device has none) and is retuned every release. `tests/test_clientes_do_youtube.py` guards it; its network
+case runs with `YTDOWN_NETWORK_TESTS=1`.
 
 FFmpeg ships as `jniLibs/arm64-v8a/libffmpeg_exe.so`; `download.py::_resolve_ffmpeg_binary()` resolves
 it from the native lib dir because Android 10+ refuses to exec anything outside it. Keep the `lib*.so`
@@ -280,8 +290,8 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 406: 302 Kotlin +
-104 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 412: 302 Kotlin +
+110 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

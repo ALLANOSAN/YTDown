@@ -64,6 +64,28 @@ class TestArtistaDoAlbumM4A(unittest.TestCase):
         self.assertFalse(payload["changed"])
         self.assertNotIn("aART", MP4(self.audio))
 
+    def test_completa_ano_e_faixa_vazios(self):
+        # "Let Me Fight": album certo, reparo pulava, ficava sem ano e numero.
+        self._gravar(**{"\xa9ART": ["Leviticus"], "aART": ["Leviticus"], "\xa9alb": ["I Shall Conquer"]})
+
+        payload = json.loads(completar_artista_do_album(self.audio, year="1984", track_number="3"))
+
+        self.assertTrue(payload["changed"], payload)
+        audio = MP4(self.audio)
+        self.assertEqual(audio["\xa9day"], ["1984"])
+        self.assertEqual(audio["trkn"][0][0], 3)
+        self.assertEqual(audio["\xa9alb"], ["I Shall Conquer"])
+
+    def test_ano_e_faixa_existentes_nao_sao_sobrescritos(self):
+        self._gravar(**{"\xa9ART": ["Leviticus"], "aART": ["Leviticus"], "\xa9day": ["2000"], "trkn": [(5, 0)]})
+
+        payload = json.loads(completar_artista_do_album(self.audio, year="1984", track_number="3"))
+
+        self.assertFalse(payload["changed"])
+        audio = MP4(self.audio)
+        self.assertEqual(audio["\xa9day"], ["2000"])
+        self.assertEqual(audio["trkn"][0][0], 5)
+
     def test_rewrite_com_artista_vazio_preserva_o_artista_que_existia(self):
         self._gravar(**{"\xa9ART": ["Petra"], "aART": ["Petra"]})
 

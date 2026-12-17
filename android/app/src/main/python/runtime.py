@@ -95,6 +95,23 @@ def _import_yt_dlp_from_runtime(runtime_pkg):
     return module
 
 
+def _descarregar_yt_dlp():
+    """
+    Tira o yt_dlp e TODOS os submodulos da memoria, para a proxima importacao
+    ler o pacote recem-instalado do disco.
+
+    Tirar so sys.modules["yt_dlp"] deixava yt_dlp.version e os extratores
+    velhos carregados: visto no aparelho, o wheel 2026.12.12 estava extraido,
+    o app seguia lendo e USANDO 2026.12.06 e dizia "yt-dlp ja esta
+    atualizado" — a cada toque, de novo, ate fechar o app.
+    """
+    global _YT_DLP_MODULE
+    for nome in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
+        del sys.modules[nome]
+    _YT_DLP_MODULE = None
+    importlib.invalidate_caches()
+
+
 def _get_yt_dlp_module(app_files_dir=None):
     global _YT_DLP_MODULE
 
@@ -378,10 +395,7 @@ def update_yt_dlp_if_needed(app_files_dir, force=False):
 
         _install_yt_dlp_package(app_files_dir, package_url, package_sha256)
 
-        global _YT_DLP_MODULE
-        if "yt_dlp" in sys.modules:
-            del sys.modules["yt_dlp"]
-        _YT_DLP_MODULE = None
+        _descarregar_yt_dlp()
 
         installed_version = _get_current_yt_dlp_version(app_files_dir)
 

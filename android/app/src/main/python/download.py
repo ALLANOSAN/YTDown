@@ -275,8 +275,11 @@ def download_video(
 
     def progress_hook(d):
         if d["status"] == "downloading":
-            total = d.get("total_bytes") or d.get("total_bytes_estimate", 0)
-            downloaded = d.get("downloaded_bytes", 0)
+            # A chave existe com None quando o servidor nao manda tamanho; o
+            # `.get(..., 0)` nao cobria isso e `None > 0` levantava TypeError
+            # dentro do hook — o yt-dlp aborta o download inteiro por isso.
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            downloaded = d.get("downloaded_bytes") or 0
             
             # Se não temos o total, tentamos pegar a porcentagem pronta do yt-dlp
             if total > 0:
@@ -414,6 +417,11 @@ def download_video(
             ChaquopyLogger.info(f"📁 Arquivo final localizado: {final_filename}", category="STORAGE")
 
             # Metadados e Tags - ESTÁGIO FINAL
+            # Valores de reserva: se _resolve_metadata levantar, o retorno abaixo
+            # ainda precisa deles (antes era NameError e o download, ja feito,
+            # virava falha).
+            resolved_title = (title or "").strip() or downloaded_info.get("title")
+            resolved_artist, resolved_album = artist, album
             try:
                 ChaquopyLogger.info("🎨 Iniciando injeção de metadados e capa...", category="FLOW")
                 # Se o usuário editou o título no app, prioriza ele sobre o do YouTube.
@@ -474,8 +482,14 @@ def _find_downloaded_file(orig_filename, format_type):
             return candidate
 
     if os.path.exists(dir_name):
+        # Sobras do yt-dlp (.part, .ytdl, .temp, fragmentos) comecam com o
+        # mesmo nome e eram devolvidas como "o arquivo baixado".
+        sobras = (".part", ".ytdl", ".temp", ".tmp")
         for f in os.listdir(dir_name):
-            if f.startswith(os.path.basename(base_name)):
-                return os.path.join(dir_name, f)
+            if not f.startswith(os.path.basename(base_name)):
+                continue
+            if f.endswith(sobras) or ".part-Frag" in f or ".f" in os.path.splitext(f)[0][len(os.path.basename(base_name)):]:
+                continue
+            return os.path.join(dir_name, f)
 
     return orig_filename

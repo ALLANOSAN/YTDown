@@ -69,11 +69,10 @@ def _fabrica_padrao(app_files_dir):
         "http_headers": {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         },
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android", "web"],
-            }
-        },
+        # Sem player_client forcado: o yt-dlp escolhe os perfis de cliente que o
+        # YouTube ainda atende e ajusta isso a cada versao. Forcar
+        # ["android", "web"] fazia toda busca falhar com "Requested format is
+        # not available" (sem PO token o YouTube nao entrega audio a eles).
     }
     _apply_cookies_file(ydl_opts, app_files_dir)
     return _get_yt_dlp_module(app_files_dir).YoutubeDL(ydl_opts)

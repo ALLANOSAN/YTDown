@@ -38,8 +38,10 @@ class MetadataRepairerTest {
         }
 
         val completados = mutableListOf<String>()
-        override suspend fun completarArtistaDoAlbum(audioPath: String): Boolean {
+        val gravacoesCompletadas = mutableListOf<MusicBrainzRecording?>()
+        override suspend fun completarArtistaDoAlbum(audioPath: String, gravacao: MusicBrainzRecording?): Boolean {
             completados.add(audioPath)
+            gravacoesCompletadas.add(gravacao)
             return true
         }
     }

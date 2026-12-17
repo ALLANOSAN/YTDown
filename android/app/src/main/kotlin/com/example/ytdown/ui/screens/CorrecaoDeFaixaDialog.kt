@@ -47,10 +47,10 @@ fun CorrecaoDeFaixaDialog(viewModel: CorrecaoDeFaixaViewModel) {
         title = { Text("Escolher álbum", color = Color.White, fontSize = 16.sp) },
         text = {
             when (val e = estado) {
-                is CorrecaoDeFaixaEstado.Buscando -> Carregando("Buscando no MusicBrainz…")
+                is CorrecaoDeFaixaEstado.Buscando -> Carregando("Buscando no MusicBrainz e no Discogs…")
                 is CorrecaoDeFaixaEstado.Gravando -> Carregando("Gravando ${e.candidato.album}…")
                 is CorrecaoDeFaixaEstado.SemOpcoes -> Text(
-                    "O MusicBrainz não tem essa faixa desse artista. Use \"Editar Álbum\" para digitar.",
+                    "Nem o MusicBrainz nem o Discogs têm essa faixa desse artista. Use \"Editar Álbum\" para digitar.",
                     color = TextSecondary,
                 )
                 is CorrecaoDeFaixaEstado.Concluido -> Text(e.mensagem, color = Color.White)
@@ -99,6 +99,7 @@ private fun LinhaDeCandidato(candidato: CandidatoDeAlbum, onClick: () -> Unit) {
             val partes = listOfNotNull(
                 candidato.ano,
                 rotulo(candidato.tipo),
+                "Discogs".takeIf { candidato.daDiscogs },
                 "sugerido".takeIf { candidato.sugerido },
             )
             Text(

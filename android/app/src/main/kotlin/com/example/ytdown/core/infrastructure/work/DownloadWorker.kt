@@ -172,26 +172,16 @@ constructor(
                 val mediaType = if (downloadOptions.type == DownloadType.AUDIO) StorageMediaType("audio") else StorageMediaType("video")
 
                 try {
-                    val exportedUri = storageService.exportToPublicCollection(
-                            context = applicationContext,
-                            sourcePath = StoragePath(tempFilePath),
-                            displayName = File(tempFilePath).name,
-                            mediaType = mediaType,
-                            mimeType = StorageMimeType(if (mediaType.isAudio()) "audio/*" else "video/*"),
-                            allowUserInteractionFallback = true
-                    )
-
-                    android.util.Log.d("DOWNLOAD_FLOW", "✨ Exportação para MediaStore concluída: $exportedUri")
-
-                    // Inicia processamento de metadados e capas (MusicBrainz/FanArt/Mutagen)
+                    // Enriquecer ANTES de exportar: o processor grava as tags
+                    // (album, ano, faixa, capa) no arquivo que recebe. Rodando
+                    // depois da exportacao, ia tudo para a copia temporaria,
+                    // apagada logo em seguida, e o arquivo publico ficava so
+                    // com as tags cruas do yt-dlp.
                     try {
                         val importProcessor = dagger.hilt.android.EntryPointAccessors.fromApplication(
                             applicationContext,
                             com.example.ytdown.core.infrastructure.di.ImportProcessorEntryPoint::class.java
                         ).mediaImportProcessor()
-                        // downloadId: o SongEntity é chaveado pelo caminho temporário,
-                        // que não bate com o outputPath do item — o process()
-                        // sincroniza a biblioteca pelo id.
                         importProcessor.process(
                             tempFilePath,
                             originalTitle = title,
@@ -204,10 +194,30 @@ constructor(
                         LocalLogger.error("⚠️ Erro no processamento de metadados: ${e.message}", tag = "STORAGE_DEBUG")
                     }
 
+                    // Sem Activity aqui (contexto da aplicacao), o seletor do SAF
+                    // nunca abre: o "fallback interativo" so escondia a falha.
+                    val exportedUri = storageService.exportToPublicCollection(
+                            context = applicationContext,
+                            sourcePath = StoragePath(tempFilePath),
+                            displayName = File(tempFilePath).name,
+                            mediaType = mediaType,
+                            mimeType = StorageMimeType(if (mediaType.isAudio()) "audio/*" else "video/*"),
+                            allowUserInteractionFallback = false
+                    )
+                    if (exportedUri == null) {
+                        // Antes: apagava o arquivo e marcava "concluido" mesmo assim.
+                        LocalLogger.error("❌ Exportação falhou para $title — marcado como falha", tag = "STORAGE_DEBUG")
+                        File(tempFilePath).delete()
+                        updateFinalStatus(id, success = false)
+                        return
+                    }
+
+                    android.util.Log.d("DOWNLOAD_FLOW", "✨ Exportação para MediaStore concluída: $exportedUri")
+
                     // Limpar arquivo temporário
                     File(tempFilePath).delete()
 
-                    updateFinalStatus(id, success = true, outputPath = finalDestPath, exportedPath = exportedUri?.toString())
+                    updateFinalStatus(id, success = true, outputPath = finalDestPath, exportedPath = exportedUri.toString())
                 } catch (e: Exception) {
                     LocalLogger.error("❌ Falha ao exportar para MediaStore: ${e.message}", tag = "STORAGE_DEBUG")
                     updateFinalStatus(id, success = false)
@@ -244,8 +254,9 @@ constructor(
     private suspend fun updateProgress(id: String, title: String, progress: Int) {
         val currentTime = System.currentTimeMillis()
         if (currentTime - lastDbUpdateTime > 1000 || progress >= 100) {
-            val item = repository.find(id) ?: return
-            repository.persist(item.copy(progress = progress.toDouble() / 100.0))
+            // Atomico e so com status "downloading": ler-e-regravar o item aqui
+            // corria contra o status final e devolvia o item a "downloading".
+            repository.updateProgress(id, progress.toDouble() / 100.0)
             lastDbUpdateTime = currentTime
         }
         setForeground(createForegroundInfo(title, progress))

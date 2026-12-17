@@ -56,7 +56,10 @@ class BassPlaybackEngine @Inject constructor(
     private val endSync = BASS.SYNCPROC { handle, channel, data, user ->
         Log.d(TAG, "Fim da reprodução detectado no canal $channel")
         engineScope.launch {
-            stop()
+            // Mantem o foco de audio: soltar e repedir entre uma faixa e outra
+            // deixava outro app retomar no meio. O onTrackEnded chama stop()
+            // (que devolve o foco) quando a lista acaba.
+            stopInternal(abandonFocus = false)
             controller.onTrackEnded()
         }
     }

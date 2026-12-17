@@ -31,6 +31,7 @@ class LibraryRenameTest {
         override fun getAllDownloads(): Flow<List<DownloadItemEntity>> = TODO()
         override fun getDownloadsPaged(): PagingSource<Int, DownloadItemEntity> = TODO()
         override suspend fun upsert(item: DownloadItemEntity) = TODO()
+        override suspend fun updateProgressIfDownloading(id: String, progress: Double) = TODO()
         override suspend fun delete(item: DownloadItemEntity) = TODO()
         override suspend fun getById(id: String): DownloadItemEntity? = TODO()
         override suspend fun getNextPending(): DownloadItemEntity? = TODO()

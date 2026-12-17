@@ -186,15 +186,54 @@ object MetadataUtils {
     }
 
     /**
+     * Marca de versao ao vivo no titulo: "(MTV Unplugged)", "[Live]",
+     * "- Ao Vivo". So dentro de parenteses/colchetes ou depois de " - ":
+     * "Live and Let Die" e titulo, nao marca.
+     */
+    private val palavraAoVivo = Regex("""\b(mtv unplugged|unplugged|live|ao vivo|en vivo|acústico|acustico)\b""", RegexOption.IGNORE_CASE)
+    private val grupoAoVivo = Regex("""\s*[(\[]([^)\]]*)[)\]]""")
+    private val segmentoAoVivo = Regex("""\s+-\s+([^-]+)$""")
+
+    /** O texto da marca ao vivo ("MTV Unplugged"), ou null se o titulo nao tem. */
+    fun marcaDeAoVivo(title: String?): String? {
+        if (title.isNullOrBlank()) return null
+        grupoAoVivo.findAll(title).forEach { m ->
+            if (palavraAoVivo.containsMatchIn(m.groupValues[1])) return m.groupValues[1].trim()
+        }
+        segmentoAoVivo.find(title)?.let { m ->
+            if (palavraAoVivo.containsMatchIn(m.groupValues[1])) return m.groupValues[1].trim()
+        }
+        return null
+    }
+
+    /** O titulo sem a marca ao vivo: "Blackout (MTV Unplugged)" -> "Blackout". */
+    fun semMarcaDeAoVivo(title: String): String {
+        var t = grupoAoVivo.replace(title) { m ->
+            if (palavraAoVivo.containsMatchIn(m.groupValues[1])) "" else m.value
+        }.trim()
+        segmentoAoVivo.find(t)?.let { m ->
+            if (palavraAoVivo.containsMatchIn(m.groupValues[1])) t = t.substring(0, m.range.first).trim()
+        }
+        return t.ifBlank { title.trim() }
+    }
+
+    /**
      * Forma canonica para comparar titulo/artista entre fontes diferentes.
      *
-     * O MusicBrainz mistura o apostrofo tipografico U+2019 ("Angel\u2019s Disguise")
+     * O MusicBrainz mistura o apostrofo tipografico U+2019 ("Angel’s Disguise")
      * com o ASCII ("It's Already Done") no catalogo da mesma banda, e alterna a
      * caixa ("Enough Is Enough" / "Enough is Enough"). O titulo vindo do YouTube
      * traz sempre ASCII, entao comparar as strings cruas rejeitava match correto.
      */
     fun normalizeForMatch(value: String): String =
-        composto(apostrofoAscii(value)).lowercase()
+        composto(apostrofoAscii(value)).replace(hifens, "-").lowercase()
+
+    /**
+     * Hifen tipografico (U+2010..U+2015, U+2212) vira "-". O MusicBrainz grava
+     * "Hell‐Cat" (Scorpions) com U+2010 e o YouTube "Hell-Cat": a chave do
+     * titulo nao casava e a faixa caia como nao encontrada.
+     */
+    private val hifens = Regex("[‐-―−]")
 
     /**
      * Acento decomposto ("a" + U+0301) vira o caractere unico. "Diario de um

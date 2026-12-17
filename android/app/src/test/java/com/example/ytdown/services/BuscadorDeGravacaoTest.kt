@@ -44,17 +44,28 @@ class BuscadorDeGravacaoTest {
         assertEquals(BuscaDeGravacao.Encontrada(doDiscogs), busca)
     }
 
-    /**
-     * Silencio do MusicBrainz e assunto do disjuntor do reparo: mascarar com o
-     * Discogs esconderia a queda e trocaria a fonte de metade da biblioteca.
-     */
+    /** MusicBrainz recusou (503): tenta o Discogs e marca que veio por recusa. */
     @Test
-    fun `MusicBrainz sem resposta continua sem resposta`() = runTest {
+    fun `MusicBrainz recusou cai no Discogs marcado`() = runTest {
         val planoB = Fonte(BuscaDeGravacao.Encontrada(doDiscogs))
 
         val busca = BuscadorDeGravacao(Fonte(BuscaDeGravacao.SemResposta), planoB).consultar("X", "Y")
 
+        assertEquals(BuscaDeGravacao.Encontrada(doDiscogs, recusadoPeloMusicBrainz = true), busca)
+        assertEquals(1, planoB.chamadas)
+    }
+
+    /**
+     * Recusa + Discogs sem a faixa continua sem resposta: o MusicBrainz nao
+     * disse que a faixa nao existe, e o disjuntor do reparo precisa saber.
+     */
+    @Test
+    fun `MusicBrainz recusou e Discogs nao achou continua sem resposta`() = runTest {
+        val planoB = Fonte(BuscaDeGravacao.NaoEncontrada)
+
+        val busca = BuscadorDeGravacao(Fonte(BuscaDeGravacao.SemResposta), planoB).consultar("X", "Y")
+
         assertEquals(BuscaDeGravacao.SemResposta, busca)
-        assertEquals(0, planoB.chamadas)
+        assertEquals(1, planoB.chamadas)
     }
 }

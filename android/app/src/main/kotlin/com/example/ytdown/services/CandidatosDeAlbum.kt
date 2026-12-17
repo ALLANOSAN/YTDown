@@ -23,6 +23,8 @@ data class CandidatoDeAlbum(
     val ano: String?,
     val tipo: TipoDeLancamento,
     val sugerido: Boolean,
+    /** Veio do Discogs: sem IDs do MusicBrainz, nao tem lookup de faixa. */
+    val daDiscogs: Boolean = false,
 )
 
 /**

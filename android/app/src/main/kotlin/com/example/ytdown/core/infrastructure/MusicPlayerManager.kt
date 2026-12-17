@@ -182,14 +182,22 @@ constructor(
         scope.launch {
             val ids = idsStr.split(",")
             val items = ids.mapNotNull { downloadDao.getById(it) }
-            if (items.isEmpty() || savedIndex >= items.size) return@launch
+            if (items.isEmpty()) return@launch
+            // Faixa apagada da biblioteca encurta a lista: o indice salvo
+            // passava a apontar para outra musica. Volta pelo id salvo.
+            val idDaPosicao = prefs.getString(KEY_TRACK_ID, null)
+            val indice = listOfNotNull(idDaPosicao, ids.getOrNull(savedIndex))
+                .map { id -> items.indexOfFirst { it.id == id } }
+                .firstOrNull { it >= 0 }
+                ?: return@launch
 
             playlist = items.toMutableList()
-            currentIndex = savedIndex
-            val savedPosition = prefs.getLong(KEY_POSITION_MS, 0L)
-            
+            currentIndex = indice
+            // A posicao salva so vale para a faixa a que ela pertence.
+            val savedPosition = if (items[indice].id == idDaPosicao) prefs.getLong(KEY_POSITION_MS, 0L) else 0L
+
             // Usar o novo método para restaurar SEM dar play
-            controller.restorePlaylist(items, savedIndex, savedPosition)
+            controller.restorePlaylist(items, indice, savedPosition)
         }
     }
 
@@ -231,7 +239,12 @@ constructor(
             }
 
             playlist = validItems.toMutableList()
-            currentIndex = startIndex.coerceIn(0, playlist.size - 1)
+            // A faixa pedida pelo id, nao pela posicao: com uma faixa invalida
+            // antes dela, o indice original apontava para a musica seguinte.
+            val pedida = items.getOrNull(startIndex)?.id
+            currentIndex = validItems.indexOfFirst { it.id == pedida }
+                .takeIf { it >= 0 }
+                ?: startIndex.coerceIn(0, playlist.size - 1)
 
             // Usar PlaybackController (single source of truth) que:
             // 1. Alimenta o BassMediaSessionAdapter com a playlist
@@ -258,8 +271,11 @@ constructor(
 
                 val expectedBaseName = file.nameWithoutExtension
                 val foundFile =
+                        // Mesmo nome, outra extensao (o yt-dlp converteu o
+                        // formato). startsWith achava "Love Is War" para
+                        // "Love" e gravava o caminho errado no banco.
                         directory.listFiles()?.find {
-                            it.nameWithoutExtension.startsWith(expectedBaseName)
+                            it.isFile && it.nameWithoutExtension == expectedBaseName
                         }
 
                 if (foundFile != null) {

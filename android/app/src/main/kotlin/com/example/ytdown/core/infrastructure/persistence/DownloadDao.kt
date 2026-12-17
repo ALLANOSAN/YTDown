@@ -17,8 +17,19 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
     fun getDownloadsPaged(): PagingSource<Int, DownloadItemEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // @Upsert (UPDATE, senao INSERT) e nao REPLACE: REPLACE apaga a linha e
+    // insere de novo, e o ON DELETE CASCADE de playlist_tracks tirava a musica
+    // de todas as playlists a cada reparo, capa ou progresso de download.
+    @Upsert
     suspend fun upsert(item: DownloadItemEntity)
+
+    /**
+     * Progresso sem ler-e-regravar o item inteiro, e so enquanto o status for
+     * "downloading": a atualizacao atrasada de progresso regravava o item lido
+     * antes do status final e o download voltava para "downloading".
+     */
+    @Query("UPDATE downloads SET progress = :progress WHERE id = :id AND status = 'downloading'")
+    suspend fun updateProgressIfDownloading(id: String, progress: Double)
 
     @Update
     suspend fun update(item: DownloadItemEntity)

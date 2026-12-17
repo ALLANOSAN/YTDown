@@ -56,6 +56,28 @@ class DiscogsServiceTest {
         assertEquals(BuscaDeGravacao.NaoEncontrada, busca)
     }
 
+    /** "O Segredo" (Fruto Sagrado) nao tem master no Discogs, so releases. */
+    @Test
+    fun `sem master busca nos releases`() = runTest {
+        val http = object : MusicBrainzHttpClient {
+            val urls = mutableListOf<String>()
+            override suspend fun get(url: String): HttpResponse {
+                urls.add(url)
+                return if ("type=master" in url) {
+                    HttpResponse(200, """{"results": []}""")
+                } else {
+                    HttpResponse(200, """{"results": [{"title": "Fruto Sagrado - O Segredo", "year": "2001", "format": ["CD", "Album"]}]}""")
+                }
+            }
+        }
+
+        val busca = DiscogsService(http, chaveConfigurada = true).consultar("Livre Arbítrio", "Fruto Sagrado")
+
+        assertEquals("O Segredo", (busca as BuscaDeGravacao.Encontrada).gravacao.album)
+        assertEquals(2, http.urls.size)
+        assertTrue(http.urls[1].contains("type=release"))
+    }
+
     @Test
     fun `sem chave no build nao chama a rede`() = runTest {
         val http = FakeHttp(HttpResponse(200, corpoLeviticus))

@@ -32,7 +32,8 @@ interface LibraryDao {
     fun getRecentSearches(): Flow<List<String>>
 
     // --- PLAYLISTS ---
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // @Upsert: REPLACE apagava a playlist e o CASCADE levava as faixas junto.
+    @Upsert
     suspend fun insertPlaylist(playlist: PlaylistEntity)
 
     @Query("DELETE FROM playlists WHERE id = :id")

@@ -217,8 +217,10 @@ class MediaImportProcessor @Inject constructor(
             var mbResult: MusicBrainzRecording? = escolhido
             if (mbResult == null && resolvedTitle.isNotBlank()) {
                 // Tenta buscar com artista primeiro (mais preciso)
-                // MusicBrainz e, se ele nao tiver a faixa, o Discogs.
-                mbResult = (buscadorDeGravacao.consultar(resolvedTitle, resolvedArtist) as? BuscaDeGravacao.Encontrada)
+                // MusicBrainz e, se ele nao tiver a faixa, o Discogs. Com a
+                // duracao do arquivo: separa original, regravacao e ao vivo.
+                val duracaoDoArquivo = duracaoMs(audioPath)
+                mbResult = (buscadorDeGravacao.consultar(resolvedTitle, resolvedArtist, duracaoDoArquivo) as? BuscaDeGravacao.Encontrada)
                     ?.gravacao
                 android.util.Log.d("ImportProcessor",
                     "MusicBrainz busca com artista: ${mbResult != null} -> título=\"${mbResult?.title}\" artista=\"${mbResult?.artist}\"")
@@ -363,8 +365,11 @@ class MediaImportProcessor @Inject constructor(
                         album = finalAlbum,
                         year = mbResult?.year,
                         albumArt = albumArtPath,
-                        trackNumber = mbResult?.trackNumber,
-                        discNumber = mbResult?.discNumber
+                        // Com gravacao decidida, numero desconhecido e "" (apaga)
+                        // e nao null (mantem): a Blackout do disco de 1982 ficou
+                        // com a faixa 5 do Comeblack, de uma gravacao anterior.
+                        trackNumber = if (mbResult != null) mbResult.trackNumber ?: "" else null,
+                        discNumber = if (mbResult != null) mbResult.discNumber ?: "" else null
                     )
                 } catch (e: Exception) {
                     LocalLogger.error(
@@ -403,15 +408,18 @@ class MediaImportProcessor @Inject constructor(
      * `content://` vai para uma copia e so volta se o arquivo mudou — sem
      * isso o reparo regravaria a biblioteca inteira a cada rodada.
      */
-    suspend fun completarArtistaDoAlbum(audioPath: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun completarArtistaDoAlbum(
+        audioPath: String,
+        campos: com.example.ytdown.core.artwork.CamposQueFaltam = com.example.ytdown.core.artwork.CamposQueFaltam(),
+    ): Boolean = withContext(Dispatchers.IO) {
         if (!audioPath.startsWith("content://")) {
             return@withContext File(audioPath).isFile &&
-                pythonMetadataBridge.completarArtistaDoAlbum(audioPath)
+                pythonMetadataBridge.completarArtistaDoAlbum(audioPath, campos)
         }
         val uri = android.net.Uri.parse(audioPath)
         // m4a sadio vai pelo descritor: sem as duas copias de ~4 MB por faixa,
         // que aqui rodavam em toda faixa pulada pelo Reparar Tags.
-        tagsPeloDescritor.completarArtistaDoAlbum(uri)?.let { return@withContext it }
+        tagsPeloDescritor.completarArtistaDoAlbum(uri, campos)?.let { return@withContext it }
         val crua = File.createTempFile("albumartist_", ".bin", context.cacheDir)
         var temp: File? = null
         try {
@@ -424,7 +432,7 @@ class MediaImportProcessor @Inject constructor(
             val ext = CabecalhoDeAudio.extensao(cabecalho) ?: return@withContext false
             temp = File(context.cacheDir, crua.nameWithoutExtension + ".$ext")
             crua.copyTo(temp, overwrite = true)
-            if (!pythonMetadataBridge.completarArtistaDoAlbum(temp.absolutePath)) return@withContext false
+            if (!pythonMetadataBridge.completarArtistaDoAlbum(temp.absolutePath, campos)) return@withContext false
             // "wt" trunca: "w" deixava o fim do arquivo antigo colado no novo.
             context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
                 temp.inputStream().use { it.copyTo(output) }
@@ -434,6 +442,11 @@ class MediaImportProcessor @Inject constructor(
             crua.delete()
             temp?.delete()
         }
+    }
+
+    /** Duracao do audio em ms (arquivo ou content://), ou null se ilegivel. */
+    suspend fun duracaoMs(audioPath: String): Long? = withContext(Dispatchers.IO) {
+        metadataExtractor.extract(audioPath).duration.takeIf { it > 0L }
     }
 
     private suspend fun processarViaSaf(

@@ -45,6 +45,8 @@ class MetadataRepairer @Inject constructor(
         var semArquivo = 0
         var semResposta = 0
         var naoEncontradas = 0
+        // Faixas que o MusicBrainz recusou e o Discogs cobriu.
+        var recusadasPeloMusicBrainz = 0
         var pendentes = 0
         var processed = 0
         val disjuntor = DisjuntorDoMusicBrainz()
@@ -88,9 +90,19 @@ class MetadataRepairer @Inject constructor(
                 MetadataUtils.cleanFilenameTitle(item.title), item.artist, item.album
             )
             var artista = MetadataUtils.sanitizeArtist(item.artist)
-            val primeira = lookup.consultar(titulo, artista)
+            // Duracao e marca de ao vivo separam versoes de mesmo titulo. O
+            // titulo salvo perdeu o "(MTV Unplugged)" em 19 faixas, mas o nome
+            // do arquivo ainda tem: sem ele, todas iam para o disco de estudio.
+            val duracao = runCatching { enriquecedor.duracaoMs(targetPath) }.getOrNull()
+            val marca = MetadataUtils.marcaDeAoVivo(item.title)
+                ?: MetadataUtils.marcaDeAoVivo(nomeDoArquivo(item))
+            val tituloDaBusca = if (marca != null && MetadataUtils.marcaDeAoVivo(titulo) == null) {
+                "$titulo ($marca)"
+            } else titulo
+            val primeira = lookup.consultar(tituloDaBusca, artista, duracao)
             disjuntor.registrar(primeira)
             var mbResult = (primeira as? BuscaDeGravacao.Encontrada)?.gravacao
+            var veioPorRecusa = (primeira as? BuscaDeGravacao.Encontrada)?.recusadoPeloMusicBrainz == true
             var semFonte = primeira is BuscaDeGravacao.SemResposta
 
             // Artista errado nao se corrige buscando com ele: o canal "David
@@ -104,11 +116,12 @@ class MetadataRepairer @Inject constructor(
                     MetadataUtils.normalizeForMatch(doTitulo) != MetadataUtils.normalizeForMatch(artista)
                 ) {
                     val semPrefixo = MetadataUtils.stripArtistPrefix(titulo, doTitulo)
-                    val segunda = lookup.consultar(semPrefixo, doTitulo)
+                    val segunda = lookup.consultar(semPrefixo, doTitulo, duracao)
                     disjuntor.registrar(segunda)
                     when (segunda) {
                         is BuscaDeGravacao.Encontrada -> {
                             mbResult = segunda.gravacao
+                            veioPorRecusa = segunda.recusadoPeloMusicBrainz
                             titulo = semPrefixo
                             artista = doTitulo
                             artistaCorrigido = true
@@ -125,11 +138,12 @@ class MetadataRepairer @Inject constructor(
             // Hearts" e "Song 2" existem assim e a primeira busca ja os acha.
             if (mbResult == null && !semFonte) {
                 for (tentativa in tentativasDeTitulo(titulo, artista)) {
-                    val outra = lookup.consultar(tentativa, artista)
+                    val outra = lookup.consultar(tentativa, artista, duracao)
                     disjuntor.registrar(outra)
                     when (outra) {
                         is BuscaDeGravacao.Encontrada -> {
                             mbResult = outra.gravacao
+                            veioPorRecusa = outra.recusadoPeloMusicBrainz
                             titulo = tentativa
                         }
                         BuscaDeGravacao.SemResposta -> semFonte = true
@@ -157,6 +171,8 @@ class MetadataRepairer @Inject constructor(
                 continue
             }
 
+            if (veioPorRecusa) recusadasPeloMusicBrainz++
+
             // Titulo que ainda carrega nome de arquivo e reescrito mesmo com o
             // album certo — senao "Leviticus - I'm A Believer" ficava para sempre.
             val tituloLimpou = mbResult != null && titulo != item.title.trim()
@@ -180,8 +196,10 @@ class MetadataRepairer @Inject constructor(
                 )
                 // Album certo nao quer dizer tag completa: 275 faixas estavam
                 // sem artista do album e o reparo, pulando-as, nunca o gravava.
+                // Idem ano e faixa: "Let Me Fight" ficava sem os dois enquanto
+                // "He's My Life", do mesmo disco, era reescrita e ganhava.
                 try {
-                    enriquecedor.completarArtistaDoAlbum(targetPath)
+                    enriquecedor.completarArtistaDoAlbum(targetPath, mbResult)
                 } catch (e: Exception) {
                     LocalLogger.error("Falha ao completar artista do album: ${item.title}", e, "MetadataRepairer")
                 }
@@ -223,8 +241,20 @@ class MetadataRepairer @Inject constructor(
             }
         }
         if (pendentes == 0) conferidos.clear()
-        return RepairSummary(repaired, failed, skipped, semArquivo, semResposta, naoEncontradas, pendentes)
+        return RepairSummary(
+            repaired, failed, skipped, semArquivo, semResposta, naoEncontradas, pendentes,
+            recusadasPeloMusicBrainz = recusadasPeloMusicBrainz,
+        )
     }
+}
+
+/** Nome do arquivo da faixa, sem extensao ("Blackout (MTV Unplugged)(M4A_128K)"). */
+internal fun nomeDoArquivo(item: com.example.ytdown.core.domain.DownloadItemEntity): String? {
+    val caminho = item.exportedPath?.takeIf { it.isNotBlank() } ?: item.outputPath
+    if (caminho.isBlank()) return null
+    val decodificado = runCatching { java.net.URLDecoder.decode(caminho.replace("+", "%2B"), "UTF-8") }
+        .getOrDefault(caminho)
+    return decodificado.substringAfterLast('/').substringBeforeLast('.').ifBlank { null }
 }
 
 /** Variacoes do titulo para tentar depois que a busca normal falhou. */
@@ -249,4 +279,5 @@ data class RepairSummary(
     val semResposta: Int = 0,
     val naoEncontradas: Int = 0,
     val pendentes: Int = 0,
+    val recusadasPeloMusicBrainz: Int = 0,
 )

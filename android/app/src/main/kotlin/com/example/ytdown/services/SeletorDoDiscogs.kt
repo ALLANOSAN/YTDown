@@ -20,10 +20,27 @@ object SeletorDoDiscogs {
     )
     private val aoVivoNoTitulo = Regex("""\b(live|ao vivo|en vivo|unplugged)\b""", RegexOption.IGNORE_CASE)
 
-    /** "Leviticus (3)": numero que o Discogs usa para separar homonimos. */
-    private val desambiguacao = Regex("""\s*\(\d+\)$""")
+    /**
+     * "Leviticus (3)": numero que o Discogs usa para separar homonimos.
+     * "Petra*": asterisco marca variacao de nome do artista no credito.
+     */
+    private val desambiguacao = Regex("""\s*(\(\d+\)|\*)$""")
 
-    fun escolher(masters: JSONArray, artista: String): AlbumDoDiscogs? {
+    fun escolher(masters: JSONArray, artista: String): AlbumDoDiscogs? = todos(masters, artista).firstOrNull()
+
+    /**
+     * Todos os albuns de origem possiveis, um por nome de album (a edicao mais
+     * antiga de cada), do mais antigo para o mais novo. Usado pela correcao
+     * manual de faixa, onde quem escolhe e o usuario.
+     */
+    fun todos(masters: JSONArray, artista: String): List<AlbumDoDiscogs> =
+        candidatos(masters, artista)
+            .groupBy { MetadataUtils.normalizeForMatch(it.album) }
+            .values
+            .map { doAlbum -> doAlbum.minBy { it.ano?.toIntOrNull() ?: 9999 } }
+            .sortedBy { it.ano?.toIntOrNull() ?: 9999 }
+
+    private fun candidatos(masters: JSONArray, artista: String): List<AlbumDoDiscogs> {
         val buscado = MetadataUtils.chaveDeArtista(artista)
         return (0 until masters.length())
             .mapNotNull { masters.optJSONObject(it) }
@@ -43,6 +60,5 @@ object SeletorDoDiscogs {
                 val ano = master.optString("year").takeIf { it.isNotBlank() && it != "null" }
                 AlbumDoDiscogs(album = album, artista = nome, ano = ano)
             }
-            .minByOrNull { it.ano?.toIntOrNull() ?: 9999 }
     }
 }

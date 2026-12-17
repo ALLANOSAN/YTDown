@@ -175,6 +175,7 @@ class PlaybackController @Inject constructor(
 
         this.playlist = tracks
         this.currentIndex = startIndex
+        reiniciarAleatorio()
         publishPlaylistContext()
 
         val adapter = bassAdapterProvider.get()
@@ -205,6 +206,7 @@ class PlaybackController @Inject constructor(
 
         this.playlist = tracks
         this.currentIndex = startIndex
+        reiniciarAleatorio()
         publishPlaylistContext()
 
         val adapter = bassAdapterProvider.get()
@@ -226,18 +228,63 @@ class PlaybackController @Inject constructor(
         }
     }
 
-    fun playNext() {
-        if (playlist.isEmpty()) return
-        currentIndex = (currentIndex + 1) % playlist.size
+    // Aleatorio: o botao so mudava o icone, nada aqui olhava o estado. Agora a
+    // proxima faixa e sorteada entre as que ainda nao tocaram nesta rodada, e
+    // o "anterior" volta pelo historico do que realmente tocou.
+    private val historico = ArrayDeque<Int>()
+    private val tocadasNoAleatorio = mutableSetOf<Int>()
+    private val sorteio = kotlin.random.Random.Default
+
+    private fun reiniciarAleatorio() {
+        historico.clear()
+        tocadasNoAleatorio.clear()
+        if (currentIndex >= 0) tocadasNoAleatorio.add(currentIndex)
+    }
+
+    /**
+     * Indice da proxima faixa, ou null quando a lista acabou e nao e para
+     * recomecar ([recomecar] = repetir tudo ou pulo manual).
+     */
+    internal fun proximoIndice(recomecar: Boolean): Int? {
+        if (playlist.isEmpty()) return null
+        if (_uiState.value.isShuffleEnabled && playlist.size > 1) {
+            var restantes = playlist.indices.filter { it !in tocadasNoAleatorio && it != currentIndex }
+            if (restantes.isEmpty()) {
+                if (!recomecar) return null
+                tocadasNoAleatorio.clear()
+                restantes = playlist.indices.filter { it != currentIndex }
+            }
+            return restantes[sorteio.nextInt(restantes.size)]
+        }
+        val proximo = currentIndex + 1
+        return when {
+            proximo < playlist.size -> proximo
+            recomecar -> 0
+            else -> null
+        }
+    }
+
+    private fun tocarIndice(indice: Int) {
+        if (currentIndex >= 0 && currentIndex != indice) historico.addLast(currentIndex)
+        while (historico.size > 200) historico.removeFirst()
+        currentIndex = indice
+        tocadasNoAleatorio.add(indice)
         publishPlaylistContext()
-        val track = playlist[currentIndex]
-        engineProvider.get().play(track)
-        Log.d(TAG, "▶️ playNext: ${track.title}")
+        engineProvider.get().play(playlist[indice])
+    }
+
+    fun playNext() {
+        val indice = proximoIndice(recomecar = true) ?: return
+        tocarIndice(indice)
+        Log.d(TAG, "▶️ playNext: ${playlist[indice].title}")
     }
 
     fun playPrevious() {
         if (playlist.isEmpty()) return
-        currentIndex = if (currentIndex > 0) currentIndex - 1 else playlist.size - 1
+        val anterior = if (_uiState.value.isShuffleEnabled && historico.isNotEmpty()) {
+            historico.removeLast()
+        } else if (currentIndex > 0) currentIndex - 1 else playlist.size - 1
+        currentIndex = anterior
         publishPlaylistContext()
         val track = playlist[currentIndex]
         engineProvider.get().play(track)
@@ -320,19 +367,21 @@ class PlaybackController @Inject constructor(
         val mode = uiState.value.repeatMode
         Log.d(TAG, "onTrackEnded() called, repeatMode=$mode, currentIndex=$currentIndex, playlist.size=${playlist.size}")
         when (mode) {
-            1 -> {
-                // Repeat ALL: avança para a próxima
-                currentIndex = (currentIndex + 1) % playlist.size
-                publishPlaylistContext()
-                engineProvider.get().play(playlist[currentIndex])
-            }
             2 -> {
                 // Repeat ONE: toca a mesma de novo
                 engineProvider.get().play(playlist[currentIndex])
             }
             else -> {
-                // Repeat OFF: não faz nada (engine já deu stop)
-                Log.d(TAG, "Repeat OFF — playback stopped at end of track")
+                // Repeat ALL (1) recomeca a lista; OFF (0) segue ate a ultima e
+                // para. Antes o OFF parava no fim de CADA musica.
+                val proximo = proximoIndice(recomecar = mode == 1)
+                if (proximo != null) {
+                    tocarIndice(proximo)
+                } else {
+                    Log.d(TAG, "Fim da lista — reprodução parada")
+                    // So aqui o foco de audio e devolvido: entre faixas ele fica.
+                    engineProvider.get().stop()
+                }
             }
         }
     }

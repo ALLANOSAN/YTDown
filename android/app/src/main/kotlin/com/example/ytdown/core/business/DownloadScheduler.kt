@@ -105,9 +105,11 @@ class DownloadScheduler @Inject constructor(
     }
 
     /**
-     * Enfileira o worker de fila. Usa [ExistingWorkPolicy.KEEP] para NÃO
-     * iniciar um segundo worker se um já estiver rodando — o worker ativo
-     * vai encontrar o novo item "pending" sozinho ao drenar a fila.
+     * Enfileira o worker de fila. APPEND_OR_REPLACE, nao KEEP: com KEEP, um
+     * item adicionado no instante em que o worker ja viu a fila vazia (mas
+     * ainda nao tinha terminado) era ignorado e ficava "pending" ate o proximo
+     * download. Com APPEND o novo worker roda depois do atual — nunca dois ao
+     * mesmo tempo — e drena o que sobrou; se nao sobrou nada, sai na hora.
      */
     private fun enqueueQueueWorker() {
         val constraints = Constraints.Builder()
@@ -122,7 +124,7 @@ class DownloadScheduler @Inject constructor(
 
         workManager.enqueueUniqueWork(
             QUEUE_WORK_NAME,
-            ExistingWorkPolicy.KEEP,
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
             request
         )
     }

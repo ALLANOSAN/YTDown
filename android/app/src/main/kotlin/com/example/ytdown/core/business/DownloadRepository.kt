@@ -54,6 +54,9 @@ class DownloadRepository @Inject constructor(
 
     suspend fun persist(item: DownloadItemEntity) = dao.upsert(item)
 
+    /** Progresso atomico, sem regravar o status (ver DownloadDao). */
+    suspend fun updateProgress(id: String, progress: Double) = dao.updateProgressIfDownloading(id, progress)
+
     suspend fun delete(id: String) {
         val item = dao.getById(id) ?: return
         dao.delete(item)

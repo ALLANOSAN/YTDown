@@ -26,12 +26,15 @@ class TagsPeloDescritor @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val python: PythonMetadataBridge,
 ) {
-    suspend fun completarArtistaDoAlbum(uri: Uri): Boolean? = withContext(Dispatchers.IO) {
+    suspend fun completarArtistaDoAlbum(
+        uri: Uri,
+        campos: com.example.ytdown.core.artwork.CamposQueFaltam = com.example.ytdown.core.artwork.CamposQueFaltam(),
+    ): Boolean? = withContext(Dispatchers.IO) {
         val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "rw") }.getOrNull()
             ?: return@withContext null
         pfd.use {
             if (AcessoAoAudio.decidir(lerInicio(it)) != AcessoAoAudio.DESCRITOR) return@withContext null
-            python.completarArtistaDoAlbumFd(it.fd).also { mudou ->
+            python.completarArtistaDoAlbumFd(it.fd, campos).also { mudou ->
                 if (mudou == null) {
                     LocalLogger.warning("Descritor recusado, volta para a copia: $uri", tag = "TagsPeloDescritor")
                 }

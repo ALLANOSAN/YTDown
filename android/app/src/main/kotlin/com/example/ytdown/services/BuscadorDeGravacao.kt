@@ -6,13 +6,19 @@ import javax.inject.Singleton
 /** Uma fonte que responde "de que gravacao/album e esta faixa?". */
 fun interface FonteDeGravacao {
     suspend fun consultar(title: String, artist: String): BuscaDeGravacao
+
+    /** Com a duracao do arquivo, para separar versoes de mesmo titulo. */
+    suspend fun consultar(title: String, artist: String, duracaoMs: Long?): BuscaDeGravacao =
+        consultar(title, artist)
 }
 
 /**
- * MusicBrainz primeiro; o Discogs so quando o MusicBrainz responde que nao
- * tem a faixa. Silencio do MusicBrainz continua silencio: e o disjuntor do
- * reparo que decide parar, e mascara-lo trocaria a fonte de metade da
- * biblioteca durante uma queda.
+ * MusicBrainz primeiro; o Discogs quando o MusicBrainz nao tem a faixa OU
+ * recusa responder (503/rate limit). Antes a recusa so virava silencio, e a
+ * faixa ficava sem conferir mesmo existindo no Discogs. A recusa sai no log e
+ * a [BuscaDeGravacao.Encontrada] vem marcada, para o reparo contar e avisar.
+ * Se o Discogs tambem nao achar, continua [BuscaDeGravacao.SemResposta]: o
+ * MusicBrainz nao disse que a faixa nao existe, e o disjuntor segue valendo.
  */
 @Singleton
 class BuscadorDeGravacao internal constructor(
@@ -21,11 +27,29 @@ class BuscadorDeGravacao internal constructor(
 ) {
     @Inject
     constructor(musicBrainz: MusicBrainzService, discogs: DiscogsService) :
-        this(FonteDeGravacao(musicBrainz::consultarRecording), discogs)
+        this(
+            object : FonteDeGravacao {
+                override suspend fun consultar(title: String, artist: String) =
+                    musicBrainz.consultarRecording(title, artist)
+                override suspend fun consultar(title: String, artist: String, duracaoMs: Long?) =
+                    musicBrainz.consultarRecording(title, artist, duracaoMs)
+            },
+            discogs,
+        )
 
-    suspend fun consultar(title: String, artist: String): BuscaDeGravacao =
-        when (val busca = principal.consultar(title, artist)) {
+    suspend fun consultar(title: String, artist: String, duracaoMs: Long? = null): BuscaDeGravacao =
+        when (val busca = principal.consultar(title, artist, duracaoMs)) {
             BuscaDeGravacao.NaoEncontrada -> planoB.consultar(title, artist)
-            else -> busca
+            BuscaDeGravacao.SemResposta -> {
+                com.example.ytdown.utils.LocalLogger.warning(
+                    "MusicBrainz recusou \"$artist - $title\"; tentando o Discogs",
+                    tag = "BuscadorDeGravacao",
+                )
+                when (val doDiscogs = planoB.consultar(title, artist)) {
+                    is BuscaDeGravacao.Encontrada -> doDiscogs.copy(recusadoPeloMusicBrainz = true)
+                    else -> BuscaDeGravacao.SemResposta
+                }
+            }
+            is BuscaDeGravacao.Encontrada -> busca
         }
 }

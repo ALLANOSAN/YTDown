@@ -35,6 +35,10 @@ interface RecordingLookup {
      */
     suspend fun consultar(title: String, artist: String): BuscaDeGravacao =
         buscar(title, artist)?.let { BuscaDeGravacao.Encontrada(it) } ?: BuscaDeGravacao.NaoEncontrada
+
+    /** Com a duracao do arquivo, para separar versoes de mesmo titulo. */
+    suspend fun consultar(title: String, artist: String, duracaoMs: Long?): BuscaDeGravacao =
+        consultar(title, artist)
 }
 
 /** De onde vem imagem: Cover Art Archive, Last.fm/iTunes/Deezer e FanArt.tv. */
@@ -75,6 +79,9 @@ class RecordingLookupMusicBrainz @Inject constructor(
     // MusicBrainz com o Discogs de plano B.
     override suspend fun consultar(title: String, artist: String) =
         buscador.consultar(title, artist)
+
+    override suspend fun consultar(title: String, artist: String, duracaoMs: Long?) =
+        buscador.consultar(title, artist, duracaoMs)
 }
 
 class CoverSourcePadrao @Inject constructor(
@@ -169,8 +176,14 @@ interface EnriquecedorDeItem {
         downloadId: String?,
     ) = enriquecer(audioPath, title, artist, album, downloadId)
 
-    /** Preenche so o artista do album quando vazio; true se o arquivo mudou. */
-    suspend fun completarArtistaDoAlbum(audioPath: String): Boolean = false
+    /**
+     * Preenche so o que esta vazio: artista do album e, se [gravacao] trouxer,
+     * ano, faixa e disco. true se o arquivo mudou.
+     */
+    suspend fun completarArtistaDoAlbum(audioPath: String, gravacao: MusicBrainzRecording? = null): Boolean = false
+
+    /** Duracao do arquivo em ms, ou null se nao der para ler. */
+    suspend fun duracaoMs(audioPath: String): Long? = null
 }
 
 class EnriquecedorViaImportProcessor @Inject constructor(
@@ -208,6 +221,15 @@ class EnriquecedorViaImportProcessor @Inject constructor(
         escolhido = gravacao,
     )
 
-    override suspend fun completarArtistaDoAlbum(audioPath: String): Boolean =
-        processor.completarArtistaDoAlbum(audioPath)
+    override suspend fun completarArtistaDoAlbum(audioPath: String, gravacao: MusicBrainzRecording?): Boolean =
+        processor.completarArtistaDoAlbum(
+            audioPath,
+            com.example.ytdown.core.artwork.CamposQueFaltam(
+                ano = gravacao?.year,
+                faixa = gravacao?.trackNumber,
+                disco = gravacao?.discNumber,
+            ),
+        )
+
+    override suspend fun duracaoMs(audioPath: String): Long? = processor.duracaoMs(audioPath)
 }

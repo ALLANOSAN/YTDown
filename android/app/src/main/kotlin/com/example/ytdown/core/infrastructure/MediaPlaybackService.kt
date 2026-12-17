@@ -204,6 +204,10 @@ class MediaPlaybackService : MediaSessionService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_HEADSET_PLUG -> {
+                    // HEADSET_PLUG e sticky: ao registrar, o Android entrega o
+                    // ultimo estado (state=0 se um fone foi tirado desde o boot)
+                    // e a musica pausava logo depois de comecar.
+                    if (isInitialStickyBroadcast) return
                     val state = intent.getIntExtra("state", -1)
                     if (state == 0) {
                         Log.d(TAG, "Headset disconnected - pausing")
@@ -354,10 +358,11 @@ class MediaPlaybackService : MediaSessionService() {
         } catch (e: Exception) { /* may not be registered */ }
 
         serviceScope.cancel()
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        // So a sessao e liberada. O player (BassMediaSessionAdapter) e
+        // @Singleton e volta na proxima sessao: um SimpleBasePlayer liberado
+        // ignora todo comando, e depois que o servico era recriado a
+        // notificacao, a tela de bloqueio e o Bluetooth paravam de responder.
+        mediaSession?.release()
         mediaSession = null
 
         musicPlayerManager.saveCurrentPositionNow()

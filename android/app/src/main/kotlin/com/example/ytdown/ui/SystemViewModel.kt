@@ -1,5 +1,7 @@
 package com.example.ytdown.ui
 
+import com.example.ytdown.core.infrastructure.work.AcompanhamentoDaManutencao
+import com.example.ytdown.core.infrastructure.work.ManutencaoWorker
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
@@ -80,7 +82,7 @@ class SystemViewModel @Inject constructor(
             }
         }
         refreshYtDlpVersion(forceNetwork = false)
-        observarReparo()
+        observarManutencao()
     }
 
     fun clearSafPickerRequest() { _safPickerRequest.value = null }
@@ -253,44 +255,42 @@ class SystemViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Dispara o reparo no WorkManager (ver RepairWorker): no viewModelScope
-     * ele morria ao sair do app. KEEP: tocar de novo com um reparo rodando
-     * nao comeca outro. O progresso chega por [observarReparo].
-     */
-    fun repairAllMetadata() {
-        _state.update { it.copy(isRepairing = true, repairProgress = 0f, lastMessage = "Iniciando reparo…") }
-        val pedido = OneTimeWorkRequestBuilder<com.example.ytdown.core.infrastructure.work.RepairWorker>()
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .build()
-        workManager.enqueueUniqueWork(
-            com.example.ytdown.core.infrastructure.work.RepairWorker.NOME,
-            ExistingWorkPolicy.KEEP,
-            pedido,
-        )
+    // Reparar, Capas, Recuperar e Renomear: so enfileiram. Rodam no WorkManager
+    // em primeiro plano (ManutencaoWorker) para seguir com o app fechado — no
+    // viewModelScope morriam quando o Android fechava o app em segundo plano.
+    // Fila unica: nunca duas mexendo nos mesmos arquivos ao mesmo tempo.
+
+    fun repairAllMetadata() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RepairWorker>("Iniciando reparo…")
+
+    fun enrichAllArtwork() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.CapasWorker>("Iniciando busca de capas…")
+
+    /** Conserta m4a estragados e capas da chave "artista sem album". */
+    fun recuperarArquivos() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RecuperacaoWorker>("Iniciando recuperação…")
+
+    /** "Renomear arquivos": so quando o usuario pede — nunca automatico. */
+    fun renomearArquivos() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RenomeacaoWorker>("Iniciando renomeação…")
+
+    private inline fun <reified W : ManutencaoWorker> iniciarManutencao(mensagem: String) {
+        _state.update { it.copy(isRepairing = true, repairProgress = 0f, lastMessage = mensagem) }
+        ManutencaoWorker.enfileirar(workManager, OneTimeWorkRequestBuilder<W>())
     }
 
-    /** Reflete na tela o reparo em segundo plano, inclusive um que ja estava rodando. */
-    private fun observarReparo() {
+    /** Reflete na tela a fila de manutencao, inclusive uma tarefa que seguiu rodando com o app fechado. */
+    private fun observarManutencao() {
         viewModelScope.launch {
-            workManager.getWorkInfosForUniqueWorkFlow(
-                com.example.ytdown.core.infrastructure.work.RepairWorker.NOME
-            ).collect { infos ->
-                val info = infos.lastOrNull() ?: return@collect
-                val W = com.example.ytdown.core.infrastructure.work.RepairWorker
-                when (info.state) {
-                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> _state.update { it.copy(isRepairing = true) }
-                    WorkInfo.State.RUNNING -> _state.update { st ->
-                        st.copy(
-                            isRepairing = true,
-                            repairProgress = info.progress.getFloat(W.PROGRESSO, st.repairProgress),
-                            lastMessage = info.progress.getString(W.MENSAGEM) ?: st.lastMessage,
-                        )
-                    }
-                    WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED -> _state.update { st ->
-                        st.copy(isRepairing = false, lastMessage = info.outputData.getString(W.MENSAGEM) ?: st.lastMessage)
-                    }
-                    WorkInfo.State.CANCELLED -> _state.update { it.copy(isRepairing = false, lastMessage = "Reparo cancelado") }
+            workManager.getWorkInfosForUniqueWorkFlow(ManutencaoWorker.FILA).collect { infos ->
+                val tarefas = infos.map { info ->
+                    val rodando = info.state == WorkInfo.State.RUNNING
+                    AcompanhamentoDaManutencao.Tarefa(
+                        estado = info.state,
+                        progresso = info.progress.takeIf { rodando && it.keyValueMap.containsKey(ManutencaoWorker.PROGRESSO) }
+                            ?.getFloat(ManutencaoWorker.PROGRESSO, 0f),
+                        mensagem = if (rodando) info.progress.getString(ManutencaoWorker.MENSAGEM) else info.outputData.getString(ManutencaoWorker.MENSAGEM),
+                    )
+                }
+                _state.update { st ->
+                    val tela = AcompanhamentoDaManutencao.tela(tarefas, AcompanhamentoDaManutencao.Tela(st.isRepairing, st.repairProgress, st.lastMessage))
+                    st.copy(isRepairing = tela.rodando, repairProgress = tela.progresso, lastMessage = tela.mensagem)
                 }
             }
         }
@@ -303,74 +303,6 @@ class SystemViewModel @Inject constructor(
                 _state.update { it.copy(exportProgress = progress, lastMessage = message) }
             }
             _state.update { it.copy(isExporting = false, lastMessage = "Exportação concluída") }
-        }
-    }
-
-    fun enrichAllArtwork() {
-        viewModelScope.launch {
-            _state.update { it.copy(isRepairing = true, repairProgress = 0f) }
-            try {
-                val total = databaseService.getLibraryAudios().size
-                val r = artworkEnricher.enrichAll { progress, message ->
-                    _state.update { it.copy(repairProgress = progress, lastMessage = message) }
-                }
-                _state.update { it.copy(
-                    isRepairing = false,
-                    lastMessage = MaintenanceFeedback.reparo(
-                        total, r.atualizados, r.pulados, r.falhas,
-                        semResposta = r.semResposta, pendentes = r.pendentes, semCapa = r.semCapa,
-                    )
-                ) }
-            } catch (e: Exception) {
-                _state.update { it.copy(
-                    isRepairing = false,
-                    lastMessage = MaintenanceFeedback.erro("Busca de capas", e)
-                ) }
-                LocalLogger.error("enrichAllArtwork falhou", e, "SystemViewModel")
-            }
-        }
-    }
-
-    /** Conserta m4a estragados e capas da chave "artista sem album". */
-    fun recuperarArquivos() {
-        viewModelScope.launch {
-            _state.update { it.copy(isRepairing = true, repairProgress = 0f) }
-            try {
-                val r = recuperador.recuperar { progress, message ->
-                    _state.update { it.copy(repairProgress = progress, lastMessage = message) }
-                }
-                _state.update { it.copy(
-                    isRepairing = false,
-                    lastMessage = "Recuperação: ${r.arquivosRecuperados} arquivo(s) consertado(s), " +
-                        "${r.capasDescartadas} capa(s) errada(s) trocada(s)" +
-                        if (r.falhas > 0) ", ${r.falhas} falha(s)" else ""
-                ) }
-            } catch (e: Exception) {
-                _state.update { it.copy(
-                    isRepairing = false,
-                    lastMessage = MaintenanceFeedback.erro("Recuperação", e)
-                ) }
-                LocalLogger.error("recuperarArquivos falhou", e, "SystemViewModel")
-            }
-        }
-    }
-
-    /** "Renomear arquivos": so quando o usuario pede — nunca automatico. */
-    fun renomearArquivos() {
-        viewModelScope.launch {
-            _state.update { it.copy(isRepairing = true, repairProgress = 0f) }
-            try {
-                val r = renomeador.renomear { progress, message ->
-                    _state.update { it.copy(repairProgress = progress, lastMessage = message) }
-                }
-                _state.update { it.copy(isRepairing = false, lastMessage = r.mensagem()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(
-                    isRepairing = false,
-                    lastMessage = MaintenanceFeedback.erro("Renomeação", e)
-                ) }
-                LocalLogger.error("renomearArquivos falhou", e, "SystemViewModel")
-            }
         }
     }
 

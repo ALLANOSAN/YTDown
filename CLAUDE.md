@@ -65,7 +65,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 311 tests across 55 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 319 tests across 56 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -199,6 +199,14 @@ at once. Two rules hold the design:
   because MusicBrainz silence under rate limit is not evidence — acting on it rewrote covers from
   stale album names.
 
+All four library-wide buttons (Reparar Tags, Capas, Recuperar, Renomear) only **enqueue**: each is a
+`@HiltWorker` subclass of `ManutencaoWorker` (`core/infrastructure/work/`) running as a `dataSync`
+foreground service with a progress notification, so it survives the app being closed — in
+`viewModelScope` they died when Android reclaimed the backgrounded process. They share **one unique work
+queue** (`ManutencaoWorker.FILA`, `APPEND_OR_REPLACE`) so two never touch the same files at once; the
+screen follows that queue through the pure `AcompanhamentoDaManutencao`. Verified on the device: after
+Home + `am kill` the process stayed up and the repair kept advancing.
+
 Recording lookup goes through `BuscadorDeGravacao`: MusicBrainz first, **Discogs only when MusicBrainz
 answers `NaoEncontrada`** (`DiscogsService` + the pure `SeletorDoDiscogs`). `SemResposta` is never masked
 by Discogs — the repair's `DisjuntorDoMusicBrainz` must still see the outage. Discogs gives album and year
@@ -290,7 +298,7 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 421: 311 Kotlin +
+that **contradict the current code** — TESTING.md claims no tests exist (there are 429: 319 Kotlin +
 110 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.

@@ -62,6 +62,10 @@ object MaintenanceFeedback {
         return prefixo + partes.joinToString(" · ")
     }
 
+    fun recuperacao(arquivos: Int, capas: Int, falhas: Int): String =
+        "Recuperação: $arquivos arquivo(s) consertado(s), $capas capa(s) errada(s) trocada(s)" +
+            if (falhas > 0) ", $falhas falha(s)" else ""
+
     fun erro(tarefa: String, e: Throwable): String {
         val detalhe = e.message?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
         return "$tarefa falhou: $detalhe"

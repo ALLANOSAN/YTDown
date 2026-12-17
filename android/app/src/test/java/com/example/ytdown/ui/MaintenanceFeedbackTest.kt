@@ -123,4 +123,16 @@ class MaintenanceFeedbackTest {
         assertTrue("deveria citar as sem capa: $msg", msg.contains("3 sem capa em nenhuma fonte"))
         assertFalse("nao pode dizer Nada a fazer: $msg", msg.startsWith("Nada a fazer"))
     }
+
+    @Test
+    fun `recuperacao resume arquivos e capas e so cita falha quando houve`() {
+        assertEquals(
+            "Recuperação: 3 arquivo(s) consertado(s), 2 capa(s) errada(s) trocada(s)",
+            MaintenanceFeedback.recuperacao(arquivos = 3, capas = 2, falhas = 0),
+        )
+        assertEquals(
+            "Recuperação: 0 arquivo(s) consertado(s), 0 capa(s) errada(s) trocada(s), 1 falha(s)",
+            MaintenanceFeedback.recuperacao(arquivos = 0, capas = 0, falhas = 1),
+        )
+    }
 }

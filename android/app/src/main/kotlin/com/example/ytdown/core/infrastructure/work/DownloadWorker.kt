@@ -12,7 +12,6 @@ import com.example.ytdown.core.business.DownloadEngine
 import com.example.ytdown.core.business.DownloadRepository
 import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.infrastructure.NotificationHelper
-import com.example.ytdown.utils.MetadataUtils
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.io.File
@@ -172,27 +171,11 @@ constructor(
                 val mediaType = if (downloadOptions.type == DownloadType.AUDIO) StorageMediaType("audio") else StorageMediaType("video")
 
                 try {
-                    // Enriquecer ANTES de exportar: o processor grava as tags
-                    // (album, ano, faixa, capa) no arquivo que recebe. Rodando
-                    // depois da exportacao, ia tudo para a copia temporaria,
-                    // apagada logo em seguida, e o arquivo publico ficava so
-                    // com as tags cruas do yt-dlp.
-                    try {
-                        val importProcessor = dagger.hilt.android.EntryPointAccessors.fromApplication(
-                            applicationContext,
-                            com.example.ytdown.core.infrastructure.di.ImportProcessorEntryPoint::class.java
-                        ).mediaImportProcessor()
-                        importProcessor.process(
-                            tempFilePath,
-                            originalTitle = title,
-                            knownArtist = MetadataUtils.sanitizeArtist(metadata.artist.value).takeIf { it.isNotBlank() },
-                            knownAlbum = metadata.album.value.takeIf { it.isNotBlank() && !MetadataUtils.isUnknownMetadata(it) && !it.equals("Unknown Album", ignoreCase = true) },
-                            forceEnrichment = true,
-                            downloadId = id
-                        )
-                    } catch (e: Exception) {
-                        LocalLogger.error("⚠️ Erro no processamento de metadados: ${e.message}", tag = "STORAGE_DEBUG")
-                    }
+                    // Album, ano, faixa e capa NAO sao buscados aqui: a busca
+                    // levava 10-42 s por musica e a proxima esperava. O arquivo
+                    // exportado vai para o EnriquecimentoWorker logo abaixo, que
+                    // grava as tags nele (antes, rodar depois da exportacao
+                    // gravava na copia temporaria; o worker recebe a URI publica).
 
                     // Sem Activity aqui (contexto da aplicacao), o seletor do SAF
                     // nunca abre: o "fallback interativo" so escondia a falha.
@@ -218,6 +201,11 @@ constructor(
                     File(tempFilePath).delete()
 
                     updateFinalStatus(id, success = true, outputPath = finalDestPath, exportedPath = exportedUri.toString())
+
+                    EnriquecimentoWorker.enfileirar(
+                        androidx.work.WorkManager.getInstance(applicationContext),
+                        PedidoDeEnriquecimento.de(id, exportedUri.toString(), title, metadata.artist.value, metadata.album.value),
+                    )
                 } catch (e: Exception) {
                     LocalLogger.error("❌ Falha ao exportar para MediaStore: ${e.message}", tag = "STORAGE_DEBUG")
                     updateFinalStatus(id, success = false)

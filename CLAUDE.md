@@ -53,7 +53,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 118 tests across 0 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 118 tests across 17 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -65,7 +65,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 334 tests across 0 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 334 tests across 59 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash

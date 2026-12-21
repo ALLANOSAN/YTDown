@@ -301,7 +301,10 @@ class MediaImportProcessor @Inject constructor(
                     // Tenta primeiro por album, depois por musica (fallback)
                     var coverUrl: String? = null
                     if (finalAlbum.isNotBlank()) {
-                        coverUrl = lastfmService.getAlbumCover(finalArtist, finalAlbum)
+                        // "Rez Band - ..." no titulo do video: a banda pode estar
+                        // com esse nome no iTunes/Deezer e outro no MusicBrainz/Discogs.
+                        val nomeNoVideo = LastfmService.artistaDoTitulo(originalTitle)
+                        coverUrl = lastfmService.getAlbumCover(finalArtist, finalAlbum, listOfNotNull(nomeNoVideo))
                     }
                     if (coverUrl == null) {
                         coverUrl = lastfmService.getTrackCover(finalArtist, finalTitle)

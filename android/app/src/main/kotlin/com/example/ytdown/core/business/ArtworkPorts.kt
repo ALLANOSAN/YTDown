@@ -102,7 +102,9 @@ class CoverSourcePadrao @Inject constructor(
         album: String,
         title: String,
     ): ByteArray? = withContext(Dispatchers.IO) {
-        val url = (if (album.isNotBlank()) lastfm.getAlbumCover(artist, album) else null)
+        // Titulo ainda no formato do video ("Rez Band - ..."): outro nome da banda.
+        val nomeNoTitulo = listOfNotNull(LastfmService.artistaDoTitulo(title))
+        val url = (if (album.isNotBlank()) lastfm.getAlbumCover(artist, album, nomeNoTitulo) else null)
             ?: lastfm.getTrackCover(artist, title)
             ?: return@withContext null
         try {

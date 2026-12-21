@@ -1,5 +1,6 @@
 package com.example.ytdown
 
+import com.example.ytdown.utils.LocalLogger
 import android.content.Context
 import android.net.Uri
 import com.example.ytdown.core.business.MediaInfoParser
@@ -94,7 +95,7 @@ constructor(
         return withContext(Dispatchers.IO) {
             try {
                 if (target.startsWith("content://")) {
-                    return@withContext rewriteMetadataOnContentUri(target, metadata, path, resolvedArtworkUrl)
+                    return@withContext rewriteMetadataOnContentUri(target, metadata, resolvedArtworkUrl)
                 }
 
                 val result =
@@ -147,18 +148,24 @@ constructor(
     private suspend fun rewriteMetadataOnContentUri(
             exportedUri: String,
             metadata: MediaMetadata,
-            originalPath: FilePath,
             artworkUrl: String?
     ): ExitCode {
-        val extension = originalPath.value.substringAfterLast('.', "mp3")
-        val tempFile =
-                File(context.cacheDir, "ytdown-metadata-${System.currentTimeMillis()}.$extension")
+        // A extensao sai do conteudo, nunca do caminho: a URI do MediaStore nao
+        // tem ponto, o padrao "mp3" fazia o Mutagen colar ID3 na frente do m4a.
+        val crua = File(context.cacheDir, "ytdown-metadata-${System.currentTimeMillis()}.bin")
+        var tempFile: File? = null
 
         try {
             context.contentResolver.openInputStream(Uri.parse(exportedUri))?.use { input ->
-                tempFile.outputStream().use { output -> input.copyTo(output) }
+                crua.outputStream().use { output -> input.copyTo(output) }
             }
                     ?: return ExitCode(1)
+
+            tempFile = com.example.ytdown.core.media.CopiaParaRegravar.preparar(crua, context.cacheDir)
+            if (tempFile == null) {
+                LocalLogger.error("Formato que o Mutagen nao grava, edicao recusada: $exportedUri", tag = "DownloadService")
+                return ExitCode(1)
+            }
 
             val result =
                     ytDlp.rewriteMetadata(
@@ -181,9 +188,8 @@ constructor(
 
             return result
         } finally {
-            if (tempFile.exists()) {
-                tempFile.delete()
-            }
+            crua.delete()
+            tempFile?.delete()
         }
     }
 }

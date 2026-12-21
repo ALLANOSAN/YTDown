@@ -13,14 +13,6 @@ import org.junit.Test
 class BuildConfigSecretsTest {
 
     @Test
-    fun `chave do Lastfm vem do secrets e nao esta vazia`() {
-        assertTrue(
-            "BuildConfig.LASTFM_API_KEY vazia — confira .secrets.json e build.gradle",
-            BuildConfig.LASTFM_API_KEY.isNotBlank()
-        )
-    }
-
-    @Test
     fun `chave do FanArt vem do secrets e nao esta vazia`() {
         assertTrue(
             "BuildConfig.FANARTTV_API_KEY vazia — confira .secrets.json e build.gradle",
@@ -30,7 +22,7 @@ class BuildConfigSecretsTest {
 
     @Test
     fun `chaves nao sao placeholders`() {
-        for (chave in listOf(BuildConfig.LASTFM_API_KEY, BuildConfig.FANARTTV_API_KEY)) {
+        for (chave in listOf(BuildConfig.FANARTTV_API_KEY)) {
             assertFalse(chave.equals("null", ignoreCase = true))
             assertFalse(chave.startsWith("your"))
             assertFalse(chave.startsWith("<"))

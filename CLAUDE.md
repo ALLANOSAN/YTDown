@@ -25,8 +25,9 @@ cd android
 
 Two files are required for the build to succeed and both are git-ignored:
 
-- `.secrets.json` at repo root — parsed by regex in `android/app/build.gradle` for `LASTFM_API_KEY`,
-  exposed as `BuildConfig.LASTFM_API_KEY`. `build.sh` aborts if it's missing.
+- `.secrets.json` at repo root — parsed by regex in `android/app/build.gradle` for `FANARTTV_API_KEY`,
+  exposed as `BuildConfig.FANARTTV_API_KEY` (`BuildConfigSecretsTest` fails without it). `build.sh`
+  aborts if the file is missing.
 - `android/app/google-services.json` — required by the Firebase/Crashlytics Gradle plugins.
 
 `.secrets.json` may also carry `DISCOGS_CONSUMER_KEY` / `DISCOGS_CONSUMER_SECRET` (read the same way,
@@ -65,7 +66,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 334 tests across 59 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 330 tests across 58 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -140,6 +141,11 @@ Metadata *lookup* is Kotlin-side, not Python: `MusicBrainzService` → `CoverArt
 *Package vs. directory* below), which then calls Python (Mutagen) to write the tags. The old
 `enrich.py::search_metadata` path was removed — it only returned title/artist/album, with no track
 number, year, or cover-art IDs.
+
+`LastfmService` no longer calls Last.fm: the API started demanding a paid Pro subscription (HTTP 403 on
+every call), so it was removed on 2026-12-21 along with `LASTFM_API_KEY`. The class keeps its name but
+only queries iTunes and Deezer (album/track cover, artist photo); `MetadataService` gets the artist photo
+from Deezer too. Both only accept results from the same artist — textual search returns look-alikes.
 
 - Callers: `core/business/YtDlpWrapper.kt`, `PythonBridge.kt`, `core/artwork/PythonMetadataBridge.kt`
   (`Python.getInstance().getModule("ytdown")`).
@@ -262,7 +268,7 @@ on 2026-09-01 after its tab and route were deleted. Don't reintroduce references
 Compose + Hilt. `MainActivity` → `RootApp` → `MainNavigation` (routes in `ui/navigation/Screen.kt`).
 ViewModels in `ui/` own `StateFlow` state; `providers/` holds smaller injected state holders shared
 between screens (`DownloadProvider`, `LibraryProvider`, `PlayerProvider`, …). `services/` is a flat bag
-of app services (storage, scanning, MusicBrainz, Last.fm, artwork, observability).
+of app services (storage, scanning, MusicBrainz, iTunes/Deezer covers, artwork, observability).
 
 The **Navegador** tab's `WebView` lives in `NavegadorRetido` (`ui/screens/`), remembered in
 `MainNavigation` for the Activity's lifetime. `BrowserScreen` borrows it (`emprestar`) and gives it back
@@ -308,7 +314,7 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 452: 334 Kotlin +
+that **contradict the current code** — TESTING.md claims no tests exist (there are 448: 330 Kotlin +
 118 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.

@@ -15,7 +15,7 @@ class FanArtTvService @Inject constructor() {
 
     companion object {
         // Chave vem do .secrets.json (git-ignored) via buildConfigField, igual
-        // ao LASTFM_API_KEY. Literal no fonte ia parar no git e no DEX do APK.
+        // as do Discogs. Literal no fonte ia parar no git e no DEX do APK.
         private val API_KEY = com.example.ytdown.BuildConfig.FANARTTV_API_KEY
         private const val BASE_URL = "https://webservice.fanart.tv/v3"
     }

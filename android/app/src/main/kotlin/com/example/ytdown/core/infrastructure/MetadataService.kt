@@ -16,9 +16,6 @@ import java.util.regex.Pattern
 class MetadataService @Inject constructor() {
     private val client = OkHttpClient()
     private val gson = Gson()
-    // Mesma chave que o LastfmService já consumia via BuildConfig; estava
-    // duplicada como literal aqui, indo pro git e pro DEX do APK.
-    private val lastFmKey = com.example.ytdown.BuildConfig.LASTFM_API_KEY
     
     private val artworkCache = LruCache<String, Map<String, String?>>(100)
     
@@ -63,39 +60,14 @@ class MetadataService @Inject constructor() {
 
         fetchItunesArtwork(artist, album ?: title)?.let { result["albumArt"] = it }
         
-        val lastFm = fetchLastFmInfo(artist, album)
-        if (result["albumArt"] == null) result["albumArt"] = lastFm["albumArt"]
-        result["artistArt"] = lastFm["artistArt"]
+        // Foto do artista vinha do Last.fm, que passou a exigir assinatura paga.
+        result["artistArt"] = fetchDeezerArtistImage(artist)
         
         if (result["albumArt"] == null) {
             result["albumArt"] = fetchDeezerArtwork(artist, title)
         }
         
         return result
-    }
-
-    /**
-     * 🛡️ HD Priority: Busca a maior imagem disponível (extralarge > large > medium).
-     * Migrado do Flutter (LastFmService._getBestImage).
-     */
-    private fun extractLastFmImage(obj: JsonObject?): String? {
-        return try {
-            val images = obj?.getAsJsonArray("image") ?: return null
-            val priority = listOf("extralarge", "large", "medium")
-            
-            for (sizeName in priority) {
-                for (i in 0 until images.size()) {
-                    val img = images[i].asJsonObject
-                    if (img.get("size").asString == sizeName) {
-                        val url = img.get("#text").asString
-                        if (url.isNotEmpty() && !url.contains("2a96cbd8b46e442fc41c2b86b821562f")) {
-                            return url
-                        }
-                    }
-                }
-            }
-            null
-        } catch (e: Exception) { null }
     }
 
     /**
@@ -126,22 +98,17 @@ class MetadataService @Inject constructor() {
         } catch (e: Exception) { null }
     }
 
-    private fun fetchLastFmInfo(artist: String, album: String?): Map<String, String?> {
-        val info = mutableMapOf<String, String?>()
-        try {
-            val aUrl = "https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=${URLEncoder.encode(artist, "UTF-8")}&api_key=$lastFmKey&format=json"
-            val aResp = client.newCall(Request.Builder().url(aUrl).build()).execute().body?.string()
-            val aJson = gson.fromJson(aResp, JsonObject::class.java)
-            info["artistArt"] = extractLastFmImage(aJson.getAsJsonObject("artist"))
-
-            if (album != null && album != "YTDown") {
-                val alUrl = "https://ws.audioscrobbler.com/2.0/?method=album.getinfo&artist=${URLEncoder.encode(artist, "UTF-8")}&album=${URLEncoder.encode(album, "UTF-8")}&api_key=$lastFmKey&format=json"
-                val alResp = client.newCall(Request.Builder().url(alUrl).build()).execute().body?.string()
-                val alJson = gson.fromJson(alResp, JsonObject::class.java)
-                info["albumArt"] = extractLastFmImage(alJson.getAsJsonObject("album"))
-            }
-        } catch (e: Exception) {}
-        return info
+    /** Foto do artista no Deezer; so o resultado com o mesmo nome (busca textual traz parecidos). */
+    private fun fetchDeezerArtistImage(artist: String): String? {
+        return try {
+            val query = URLEncoder.encode(artist, "UTF-8")
+            val url = "https://api.deezer.com/search/artist?q=$query&limit=5"
+            val resp = client.newCall(Request.Builder().url(url).build()).execute().body?.string() ?: return null
+            val data = gson.fromJson(resp, JsonObject::class.java).getAsJsonArray("data") ?: return null
+            data.map { it.asJsonObject }
+                .firstOrNull { it.get("name")?.asString.equals(artist.trim(), ignoreCase = true) }
+                ?.get("picture_xl")?.asString
+        } catch (e: Exception) { null }
     }
 
     private fun fetchDeezerArtwork(artist: String, title: String): String? {

@@ -103,6 +103,23 @@ def _resolve_video_height(quality):
     return "1080"
 
 
+# Audio que o YouTube ja entrega pronto em cada formato. "bestaudio" escolhe o
+# Opus (251) mesmo com o M4A (140) disponivel: com M4A escolhido o ffmpeg
+# reconvertia a musica inteira no celular (medido: ~4,5 s por faixa de 3:23,
+# contra ~0,2 s so copiando) e ainda perdia qualidade. Com a fonte ja no
+# formato, o FFmpegExtractAudio so copia o audio. Sem ela, vale o melhor audio.
+_FORMATO_PRONTO = {
+    "m4a": "bestaudio[ext=m4a]",
+    "aac": "bestaudio[ext=m4a]",
+    "opus": "bestaudio[acodec=opus]",
+}
+
+
+def _formato_de_audio(desired_codec):
+    pronto = _FORMATO_PRONTO.get(desired_codec)
+    return f"{pronto}/bestaudio/best" if pronto else "bestaudio/best"
+
+
 def _build_audio_download_options(
     ydl_opts, selected_format, quality, has_ffmpeg, output_path
 ):
@@ -114,7 +131,7 @@ def _build_audio_download_options(
     if has_ffmpeg:
         ydl_opts.update(
             {
-                "format": "bestaudio/best",
+                "format": _formato_de_audio(desired_codec),
                 "postprocessors": [
                     {
                         "key": "FFmpegExtractAudio",

@@ -53,7 +53,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 110 tests across 16 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 118 tests across 0 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -65,7 +65,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 319 tests across 56 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 334 tests across 0 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -171,6 +171,16 @@ naming for any new bundled executable.
 (foreground, drains `repository.nextPending()` in a loop) → `DownloadEngine`/`YtDlpWrapper` → Python →
 `DownloadMetadataManager` writes tags and rescans media. Progress and status are persisted to Room,
 never held only in memory, so the queue survives process death.
+
+The download does **not** look up album/year/cover: that took 10-42 s per track and held the queue.
+After exporting, `DownloadWorker` enqueues `EnriquecimentoWorker` (a `ManutencaoWorker` on the shared
+maintenance queue) with a `PedidoDeEnriquecimento`; it runs `MediaImportProcessor.process` on the
+exported `content://`. Audio format: `download.py::_formato_de_audio` asks for the ready-made m4a (140)
+or opus, so `FFmpegExtractAudio` copies instead of re-encoding (~4.5 s → ~0.2 s per track).
+
+Never pick the tag writer from a path: `metadata.py` chooses by extension and a MediaStore URI has none.
+`CopiaParaRegravar` / `CabecalhoDeAudio` decide from the content — guessing "mp3" glued ID3 onto m4a
+files twice (19 files, then 10).
 
 The manifest removes `WorkManagerInitializer` from `androidx.startup` — `YTDownApplication` implements
 `Configuration.Provider` with `HiltWorkerFactory`. A new worker must be `@HiltWorker`.
@@ -298,8 +308,8 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 429: 319 Kotlin +
-110 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 452: 334 Kotlin +
+118 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

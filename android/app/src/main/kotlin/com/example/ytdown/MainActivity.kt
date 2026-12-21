@@ -63,7 +63,11 @@ class MainActivity : ComponentActivity() {
             
             // 1. Verifica se o yt-dlp está acessível
             try {
-                py.getModule("yt_dlp")
+                // So procura, sem importar: importar aqui carregava o yt_dlp do
+                // APK antes do baixado pelo runtime.py, e o app passava a se
+                // dizer da versao velha e a pedir atualizacao a cada abertura.
+                val spec = py.getModule("importlib.util").callAttr("find_spec", "yt_dlp")
+                if (spec == null) throw IllegalStateException("find_spec devolveu None")
                 android.util.Log.d("CHAQUOPY_DEBUG", "✅ Biblioteca 'yt-dlp' encontrada.")
             } catch (e: Exception) {
                 LocalLogger.error("⚠️ Biblioteca 'yt-dlp' não encontrada via import direto.", tag = "CHAQUOPY_DEBUG")

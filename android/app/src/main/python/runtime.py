@@ -77,6 +77,11 @@ def _import_yt_dlp_from_runtime(runtime_pkg):
             "Pacote de runtime do yt_dlp inválido: __init__.py não encontrado"
         )
 
+    # O yt_dlp do APK pode ja estar na memoria (alguem importou antes): os
+    # submodulos dele (yt_dlp.version, extratores) seriam reaproveitados pelo
+    # pacote baixado, que passaria a se dizer da versao velha. Sai tudo antes.
+    _descarregar_yt_dlp()
+
     spec = importlib.util.spec_from_file_location("yt_dlp", init_path)
     if spec is None or spec.loader is None:
         raise Exception("Falha ao criar spec para yt_dlp")
@@ -315,12 +320,17 @@ def check_yt_dlp_update(
                 meta.get("last_check_at")
             ).astimezone(timezone.utc)
             if elapsed.total_seconds() < cache_hours * 3600:
+                # Do cache so a versao publicada (precisa de rede). A instalada
+                # se le agora: a guardada ficava velha e mantinha o aviso de
+                # atualizacao por horas depois de o problema ser resolvido.
+                current_version = _get_current_yt_dlp_version(app_files_dir)
+                latest_version = meta.get("latest_version", "unknown")
                 return json.dumps(
                     {
                         "success": True,
-                        "current_version": meta.get("current_version", "unknown"),
-                        "latest_version": meta.get("latest_version", "unknown"),
-                        "update_available": bool(meta.get("update_available", False)),
+                        "current_version": current_version,
+                        "latest_version": latest_version,
+                        "update_available": _is_newer(latest_version, current_version),
                         "cached": True,
                     }
                 )

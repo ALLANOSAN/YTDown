@@ -75,6 +75,48 @@ class TestRuntimeVersionRead(unittest.TestCase):
         self.assertNotIn("yt_dlp.version", [m for m in sys.modules if sys.modules[m] is None])
         self.assertEqual(runtime._get_current_yt_dlp_version(self.tmpdir), "2099.02.03")
 
+    def test_yt_dlp_embutido_ja_importado_nao_vaza_para_o_baixado(self):
+        # Visto no aparelho (21/12/2026): a MainActivity fazia
+        # py.getModule("yt_dlp") ao abrir, importando o yt_dlp do APK
+        # (2026.12.06) com yt_dlp.version e os extratores. O baixado (12.12)
+        # entrava por cima so como modulo principal e reaproveitava os
+        # submodulos velhos: o app se dizia 12.06 e pedia atualizacao a cada
+        # abertura, mesmo com a 12.12 instalada.
+        embutido = os.path.join(self.tmpdir, "embutido")
+        os.makedirs(os.path.join(embutido, "yt_dlp"))
+        with open(os.path.join(embutido, "yt_dlp", "__init__.py"), "w") as f:
+            f.write("from .version import __version__\n")
+        with open(os.path.join(embutido, "yt_dlp", "version.py"), "w") as f:
+            f.write('__version__ = "2026.12.06"\n')
+        sys.path.insert(0, embutido)
+        try:
+            import yt_dlp.version  # noqa: F401  (como o import da MainActivity)
+            self.assertEqual(sys.modules["yt_dlp.version"].__version__, "2026.12.06")
+
+            self.assertEqual(runtime._get_current_yt_dlp_version(self.tmpdir), "2099.01.02")
+            self.assertTrue(sys.modules["yt_dlp.version"].__file__.startswith(self.pkg))
+        finally:
+            sys.path.remove(embutido)
+
+    def test_cache_da_verificacao_nao_guarda_a_versao_instalada(self):
+        # Visto no aparelho: o cache da verificacao (horas) dizia "atual
+        # 2026.12.06, ha atualizacao" mesmo com a 12.12 ja carregada, e o
+        # aviso seguia ate o cache vencer. So a versao publicada precisa de
+        # rede; a instalada se le do disco a cada vez.
+        from datetime import datetime, timezone
+        runtime._write_update_meta(self.tmpdir, {
+            "last_check_at": datetime.now(timezone.utc).isoformat(),
+            "current_version": "2026.12.06",
+            "latest_version": "2099.01.02",
+            "update_available": True,
+        })
+
+        resultado = json.loads(runtime.check_yt_dlp_update(self.tmpdir))
+
+        self.assertTrue(resultado["cached"])
+        self.assertEqual(resultado["current_version"], "2099.01.02")
+        self.assertFalse(resultado["update_available"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,11 +3,8 @@ package com.example.ytdown.core.infrastructure.work
 import androidx.work.WorkInfo
 
 /**
- * O que a tela de Configuracoes mostra a partir da fila de manutencao
- * ([ManutencaoWorker.FILA]): Reparar Tags, Capas, Recuperar e Renomear.
- *
- * Elas rodam no WorkManager para seguir com o app fechado. Ao reabrir, a tela
- * reencontra pela fila a que ainda roda — ou o resultado da ultima.
+ * O que as Configurações mostram a partir da fila [ManutencaoWorker.FILA]: ao reabrir o app, a tela
+ * reencontra a tarefa que ainda roda, ou o resultado da última.
  */
 object AcompanhamentoDaManutencao {
 

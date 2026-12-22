@@ -1,10 +1,6 @@
 package com.example.ytdown.core.infrastructure.work
 
-/**
- * O que fazer quando uma tarefa de manutencao termina com faixas pendentes
- * (sem internet ou MusicBrainz fora do ar): voltar sozinha mais tarde, com
- * espera crescente do WorkManager, ate um limite — depois mostra as pendentes.
- */
+/** Tarefa que termina com pendentes (sem internet/MusicBrainz) volta sozinha com espera crescente, até um limite. */
 object DecisaoDaManutencao {
 
     enum class Fim { CONCLUIR, TENTAR_DE_NOVO }

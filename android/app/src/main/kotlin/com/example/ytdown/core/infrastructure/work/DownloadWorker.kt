@@ -1,91 +1,91 @@
 package com.example.ytdown.core.infrastructure.work
 
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.PowerManager
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.ytdown.core.business.DownloadEngine
 import com.example.ytdown.core.business.DownloadRepository
-import com.example.ytdown.core.domain.*
+import com.example.ytdown.core.domain.AlbumName
+import com.example.ytdown.core.domain.ArtistName
+import com.example.ytdown.core.domain.DownloadItemEntity
+import com.example.ytdown.core.domain.DownloadOptions
+import com.example.ytdown.core.domain.DownloadType
+import com.example.ytdown.core.domain.MediaMetadata
+import com.example.ytdown.core.domain.MediaTitle
+import com.example.ytdown.core.domain.StorageMediaType
+import com.example.ytdown.core.domain.StorageMimeType
+import com.example.ytdown.core.domain.StoragePath
+import com.example.ytdown.core.domain.VideoUrl
 import com.example.ytdown.core.infrastructure.NotificationHelper
+import com.example.ytdown.services.StorageService
+import com.example.ytdown.utils.LocalLogger
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.util.concurrent.atomic.AtomicLong
-import kotlinx.coroutines.*
-import com.example.ytdown.utils.LocalLogger
 
 @HiltWorker
 class DownloadWorker
 @AssistedInject
 constructor(
-        @Assisted context: Context,
-        @Assisted params: WorkerParameters,
-        private val repository: DownloadRepository,
-        private val engine: DownloadEngine
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val repository: DownloadRepository,
+    private val engine: DownloadEngine
 ) : CoroutineWorker(context, params) {
 
     private val notificationHelper = NotificationHelper(context)
 
-    // ID FIXO: todos os itens da fila compartilham a MESMA notificação,
-    // que é atualizada em vez de recriada a cada item.
-    private val notificationId = NOTIF_ID
+    private val wakeLock = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YTDown:DownloadLock")
 
-    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    private val wifiManager =
-            context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-
-    private val wakeLock =
-            powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YTDown:DownloadLock")
     @Suppress("DEPRECATION")
-    private val wifiLock = run {
-        var wifiMode = WifiManager.WIFI_MODE_FULL
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            wifiMode = WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        }
-        wifiManager.createWifiLock(wifiMode, "YTDown:WiFiLock")
-    }
+    private val wifiLock =(context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+        .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "YTDown:WiFiLock")
 
     private val progressScope = CoroutineScope(Dispatchers.IO + Job())
-
-    private var lastProgressTime = AtomicLong(System.currentTimeMillis())
     private var lastProgressValue = -1
     private var lastDbUpdateTime = 0L
 
     override suspend fun doWork(): Result {
-        LocalLogger.debug("🚀 Queue worker iniciado!", tag = "DownloadWorker")
-
-        // Libera itens travados de um worker anterior abortado (sem graça).
+        // Libera itens travados de um worker anterior abortado
         runCatching { repository.resetStuckDownloading() }
 
         wakeLock.acquire(LOCK_TIMEOUT)
         wifiLock.acquire()
-
         setForeground(createForegroundInfo("Preparando downloads…", 0))
 
         return try {
             var count = 0
             while (true) {
                 val item = repository.nextPending() ?: break
-
-                // Re-adquire os locks caso algum tenha expirado durante a fila longa.
+                // Re-adquire os locks caso tenham expirado durante a fila longa
                 if (!wakeLock.isHeld) wakeLock.acquire(LOCK_TIMEOUT)
                 if (!wifiLock.isHeld) wifiLock.acquire()
-
                 processItem(item)
                 count++
             }
-            android.util.Log.d("DOWNLOAD_FLOW", "✅ Fila concluída. Itens processados: $count")
+            Log.d(FLOW, "Fila concluída. Itens processados: $count")
             Result.success()
         } catch (e: CancellationException) {
-            LocalLogger.debug("🛑 Worker CANCELADO — encerrando fila (itens pendentes podem ser reagendados)", tag = "DOWNLOAD_FLOW")
+            LocalLogger.debug("Worker CANCELADO — encerrando fila (itens pendentes podem ser reagendados)", tag = FLOW)
             Result.failure()
         } catch (e: Exception) {
-            LocalLogger.error("❌ Erro inesperado no Worker: ${e.message}", e, "DOWNLOAD_FLOW")
+            LocalLogger.error("Erro inesperado no Worker: ${e.message}", e, FLOW)
             Result.failure()
         } finally {
             progressScope.cancel()
@@ -94,156 +94,104 @@ constructor(
         }
     }
 
-    /**
-     * Baixa UM item da fila (lido diretamente da entidade persistida) e atualiza
-     * seu status. Continua para o próximo item no loop de [doWork], independente
-     * de falha pontual (a menos que o worker seja cancelado).
-     */
+    /** Baixa UM item da fila e grava o status; falha pontual não para a fila (só o cancelamento). */
     private suspend fun processItem(item: DownloadItemEntity) {
         val id = item.id
-        val url = item.url
-        val finalDestPath = item.outputPath
         val title = item.title.ifBlank { "Download" }
-
-        android.util.Log.d("DOWNLOAD_FLOW", "🚀 Processando item: $title")
-
-        val metadata = MediaMetadata(
-                MediaTitle(title),
-                ArtistName(item.artist ?: ""),
-                AlbumName(item.album ?: "")
-        )
-
+        val metadata = MediaMetadata(MediaTitle(title), ArtistName(item.artist ?: ""), AlbumName(item.album ?: ""))
         val downloadOptions = DownloadOptions(
-                type = if (item.type == 0) DownloadType.AUDIO else DownloadType.VIDEO,
-                format = item.format.ifBlank { "mp3" },
-                quality = item.quality.ifBlank { "192" }
+            type = if (item.type == 0) DownloadType.AUDIO else DownloadType.VIDEO,
+            format = item.format.ifBlank { "mp3" },
+            quality = item.quality.ifBlank { "192" }
         )
-
-        val artworkUrl = item.artworkUrl
 
         setForeground(createForegroundInfo(title, 0))
+        repository.find(id)?.let { repository.persist(it.copy(status = "downloading", progress = 0.0)) }
 
-        val startItem = repository.find(id)
-        if (startItem != null) {
-            repository.persist(startItem.copy(status = "downloading", progress = 0.0))
-        }
-
-        // ✅ ESTRATÉGIA DE STORAGE DEFINITIVA:
-        // Baixamos sempre no diretório de cache privado do app para evitar Permission Denied do Python.
+        // Sempre no cache privado: fora dele o Python levava Permission Denied.
         val tempDownloadDir = File(applicationContext.cacheDir, "downloads").apply { if (!exists()) mkdirs() }
 
-        android.util.Log.d("STORAGE_DEBUG", "🛠️ Usando cache privado para download: ${tempDownloadDir.absolutePath}")
-
         try {
-            val downloadResult =
-                    withTimeoutOrNull(30 * 60 * 1000L) {
-                        engine.downloadAndTag(
-                                VideoUrl(url),
-                                tempDownloadDir,
-                                metadata,
-                                downloadOptions,
-                                artworkUrl
-                        ) { progress ->
-                            if (!progressScope.isActive) return@downloadAndTag
-                            if (progress != lastProgressValue) {
-                                lastProgressValue = progress
-                                lastProgressTime.set(System.currentTimeMillis())
-                                progressScope.launch { updateProgress(id, title, progress) }
-                            }
-                        }
+            val downloadResult = withTimeoutOrNull(30 * 60 * 1000L) {
+                engine.downloadAndTag(VideoUrl(item.url), tempDownloadDir, metadata, downloadOptions, item.artworkUrl) { progress ->
+                    if (!progressScope.isActive) return@downloadAndTag
+                    if (progress != lastProgressValue) {
+                        lastProgressValue = progress
+                        progressScope.launch { updateProgress(id, title, progress) }
                     }
-
-            if (downloadResult == null) {
-                LocalLogger.error("⚠️ Timeout de 30 min atingido para $title!", tag = "DOWNLOAD_FLOW")
-                updateFinalStatus(id, success = false)
-                return
-            }
-
-            val success = downloadResult.exitCode.isSuccess()
-            val tempFilePath = downloadResult.outputPath
-
-            if (success && tempFilePath != null) {
-                android.util.Log.d("DOWNLOAD_FLOW", "📦 Download no cache concluído. Iniciando exportação...")
-
-                // Agora exportamos do cache privado para a galeria pública (/Music ou /Video)
-                val storageService = com.example.ytdown.services.StorageService.getInstance()
-
-                val mediaType = if (downloadOptions.type == DownloadType.AUDIO) StorageMediaType("audio") else StorageMediaType("video")
-
-                try {
-                    // Album, ano, faixa e capa NAO sao buscados aqui: a busca
-                    // levava 10-42 s por musica e a proxima esperava. O arquivo
-                    // exportado vai para o EnriquecimentoWorker logo abaixo, que
-                    // grava as tags nele (antes, rodar depois da exportacao
-                    // gravava na copia temporaria; o worker recebe a URI publica).
-
-                    // Sem Activity aqui (contexto da aplicacao), o seletor do SAF
-                    // nunca abre: o "fallback interativo" so escondia a falha.
-                    val exportedUri = storageService.exportToPublicCollection(
-                            context = applicationContext,
-                            sourcePath = StoragePath(tempFilePath),
-                            displayName = File(tempFilePath).name,
-                            mediaType = mediaType,
-                            mimeType = StorageMimeType(if (mediaType.isAudio()) "audio/*" else "video/*"),
-                            allowUserInteractionFallback = false
-                    )
-                    if (exportedUri == null) {
-                        // Antes: apagava o arquivo e marcava "concluido" mesmo assim.
-                        LocalLogger.error("❌ Exportação falhou para $title — marcado como falha", tag = "STORAGE_DEBUG")
-                        File(tempFilePath).delete()
-                        updateFinalStatus(id, success = false)
-                        return
-                    }
-
-                    android.util.Log.d("DOWNLOAD_FLOW", "✨ Exportação para MediaStore concluída: $exportedUri")
-
-                    // Limpar arquivo temporário
-                    File(tempFilePath).delete()
-
-                    updateFinalStatus(id, success = true, outputPath = finalDestPath, exportedPath = exportedUri.toString())
-
-                    EnriquecimentoWorker.enfileirar(
-                        androidx.work.WorkManager.getInstance(applicationContext),
-                        PedidoDeEnriquecimento.de(id, exportedUri.toString(), title, metadata.artist.value, metadata.album.value),
-                    )
-                } catch (e: Exception) {
-                    LocalLogger.error("❌ Falha ao exportar para MediaStore: ${e.message}", tag = "STORAGE_DEBUG")
-                    updateFinalStatus(id, success = false)
                 }
-            } else {
-                LocalLogger.error("❌ Download falhou no engine para $title.", tag = "DOWNLOAD_FLOW")
-                updateFinalStatus(id, success = false)
             }
+            if (downloadResult == null) {
+                LocalLogger.error("Timeout de 30 min atingido para $title!", tag = FLOW)
+                return updateFinalStatus(id, success = false)
+            }
+            val tempFilePath = downloadResult.outputPath
+            if (!downloadResult.exitCode.isSuccess() || tempFilePath == null) {
+                LocalLogger.error("Download falhou no engine para $title.", tag = FLOW)
+                return updateFinalStatus(id, success = false)
+            }
+            exportar(item, title, metadata, downloadOptions, tempFilePath)
         } catch (e: CancellationException) {
-            // Item cancelado: interrompe o worker inteiro (o resto da fila fica "pending").
-            LocalLogger.debug("🛑 Item cancelado: $title", tag = "DOWNLOAD_FLOW")
+            // Item cancelado interrompe o worker inteiro (o resto da fila fica "pending")
+            LocalLogger.debug("Item cancelado: $title", tag = FLOW)
             throw e
         } catch (e: Exception) {
-            LocalLogger.error("❌ Erro no item $title: ${e.message}", e, "DOWNLOAD_FLOW")
+            LocalLogger.error("Erro no item $title: ${e.message}", e, FLOW)
             updateFinalStatus(id, success = false)
         }
     }
 
-    private fun createForegroundInfo(title: String, progress: Int): ForegroundInfo {
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            ForegroundInfo(
-                    notificationId,
-                    notificationHelper.buildProgressNotification(title, progress),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+    /**
+     * Do cache privado para a coleção pública. Álbum, ano, faixa e capa NÃO são buscados aqui (levava
+     * 10-42 s por música e a fila esperava): o EnriquecimentoWorker grava as tags na URI exportada.
+     */
+    private suspend fun exportar(
+        item: DownloadItemEntity,
+        title: String,
+        metadata: MediaMetadata,
+        downloadOptions: DownloadOptions,
+        tempFilePath: String
+    ) {
+        val id = item.id
+        val mediaType = StorageMediaType(if (downloadOptions.type == DownloadType.AUDIO) "audio" else "video")
+        try {
+            // Sem Activity (contexto da aplicação) o seletor do SAF nunca abre: o fallback interativo só escondia a falha.
+            val exportedUri = StorageService.getInstance().exportToPublicCollection(
+                context = applicationContext,
+                sourcePath = StoragePath(tempFilePath),
+                displayName = File(tempFilePath).name,
+                mediaType = mediaType,
+                mimeType = StorageMimeType(if (mediaType.isAudio()) "audio/*" else "video/*"),
+                allowUserInteractionFallback = false
             )
-        } else {
-            ForegroundInfo(
-                    notificationId,
-                    notificationHelper.buildProgressNotification(title, progress)
+            File(tempFilePath).delete()
+            if (exportedUri == null) {
+                // Antes apagava o arquivo e marcava "concluído" mesmo assim.
+                LocalLogger.error("Exportação falhou para $title — marcado como falha", tag = "STORAGE_DEBUG")
+                return updateFinalStatus(id, success = false)
+            }
+            updateFinalStatus(id, success = true, outputPath = item.outputPath, exportedPath = exportedUri.toString())
+            EnriquecimentoWorker.enfileirar(
+                WorkManager.getInstance(applicationContext),
+                PedidoDeEnriquecimento.de(id, exportedUri.toString(), title, metadata.artist.value, metadata.album.value),
             )
+        } catch (e: Exception) {
+            LocalLogger.error("Falha ao exportar para MediaStore: ${e.message}", tag = "STORAGE_DEBUG")
+            updateFinalStatus(id, success = false)
         }
     }
+
+    // Id fixo: a fila inteira compartilha e atualiza a mesma notificação
+    private fun createForegroundInfo(title: String, progress: Int) = ForegroundInfo(
+        NOTIF_ID,
+        notificationHelper.buildProgressNotification(title, progress),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+    )
 
     private suspend fun updateProgress(id: String, title: String, progress: Int) {
         val currentTime = System.currentTimeMillis()
         if (currentTime - lastDbUpdateTime > 1000 || progress >= 100) {
-            // Atomico e so com status "downloading": ler-e-regravar o item aqui
-            // corria contra o status final e devolvia o item a "downloading".
+            // Atômico e só com status "downloading": ler-e-regravar corria contra o status final.
             repository.updateProgress(id, progress.toDouble() / 100.0)
             lastDbUpdateTime = currentTime
         }
@@ -251,26 +199,27 @@ constructor(
     }
 
     private suspend fun updateFinalStatus(
-            id: String,
-            success: Boolean,
-            outputPath: String? = null,
-            exportedPath: String? = null
+        id: String,
+        success: Boolean,
+        outputPath: String? = null,
+        exportedPath: String? = null
     ) {
         val item = repository.find(id) ?: return
         repository.persist(
-                item.copy(
-                        status = if (success) "completed" else "failed",
-                        progress = if (success) 1.0 else 0.0,
-                        outputPath = outputPath?.takeIf { it.isNotBlank() } ?: item.outputPath,
-                        exportedPath = exportedPath ?: item.exportedPath
-                )
+            item.copy(
+                status = if (success) "completed" else "failed",
+                progress = if (success) 1.0 else 0.0,
+                outputPath = outputPath?.takeIf { it.isNotBlank() } ?: item.outputPath,
+                exportedPath = exportedPath ?: item.exportedPath
+            )
         )
     }
 
     companion object {
-        /** ID fixo da notificação de progresso (compartilhado por toda a fila). */
         private const val NOTIF_ID = 1001
-        /** Timeout do wakelock por item da fila (re-adquirido a cada item). */
-        private val LOCK_TIMEOUT = 30L * 60 * 1000
+        private const val FLOW = "DOWNLOAD_FLOW"
+
+        /** Timeout do wakelock, re-adquirido a cada item da fila. */
+        private const val LOCK_TIMEOUT = 30L * 60 * 1000
     }
 }

@@ -1,25 +1,27 @@
 package com.example.ytdown.core.infrastructure.work
 
 import android.content.Context
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.ytdown.core.artwork.ArtworkCacheManager
-import com.example.ytdown.services.CoverArtArchiveService
 import com.example.ytdown.core.artwork.PythonMetadataBridge
+import com.example.ytdown.core.business.RepairTarget
+import com.example.ytdown.core.domain.DownloadItemEntity
+import com.example.ytdown.core.metadata.model.MusicBrainzRecording
+import com.example.ytdown.services.CoverArtArchiveService
 import com.example.ytdown.services.DatabaseService
 import com.example.ytdown.services.MusicBrainzService
+import com.example.ytdown.utils.LocalLogger
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import com.example.ytdown.utils.LocalLogger
 
 /**
- * Botão "Adicionar ID3" — Enriquecimento completo de metadados via MusicBrainz.
- *
- * Fluxo: MusicBrainz → Cover Art Archive → Mutagen (grava no arquivo)
+ * Botão "Adicionar ID3": MusicBrainz → Cover Art Archive → Mutagen (grava no arquivo).
  * NÃO baixa foto do artista (FanArt.tv).
  */
 @HiltWorker
@@ -34,110 +36,88 @@ class BatchMetadataFixWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val songs = alvos(databaseService.getLibraryAudios(), inputData.getString("TARGET_ID"))
         var successCount = 0
         var errorCount = 0
-
-        for (song in songs) {
+        for (song in alvos(databaseService.getLibraryAudios(), inputData.getString("TARGET_ID"))) {
             try {
-                val targetPath = caminhoParaReparo(song)
-                if (targetPath == null) {
-                    android.util.Log.w("BatchMetadataFix", "⚠️ Arquivo não encontrado: ${song.title}")
-                    errorCount++
-                    continue
-                }
-
-                val searchTitle = song.title.trim()
-                val searchArtist = song.artist?.trim() ?: ""
-
-                android.util.Log.d("BatchMetadataFix", "🔍 Buscando MusicBrainz: $searchArtist - $searchTitle")
-
-                // 1. MusicBrainz — metadados completos (ano, faixa, álbum, releaseId)
-                val mbResult = musicBrainzService.searchRecording(searchTitle, searchArtist)
-
-                val finalTitle = mbResult?.title ?: searchTitle
-                val finalArtist = mbResult?.artist ?: searchArtist.ifBlank { "Artista Desconhecido" }
-                val finalAlbum = mbResult?.album ?: song.album ?: "Álbum Desconhecido"
-                val year = mbResult?.year
-                val trackNumber = mbResult?.trackNumber
-
-                // 2. Cover Art Archive — capa do álbum (cache + arquivo)
-                var albumArtPath: String? = null
-                if (mbResult?.releaseGroupId != null || mbResult?.releaseId != null) {
-                    val cacheKey = artworkCacheManager.chaveDaCapa(finalArtist, finalAlbum, finalTitle)
-                    val cached = artworkCacheManager.getCachedAlbumArt(cacheKey)
-                    if (cached != null) {
-                        albumArtPath = cached.absolutePath
-                    } else {
-                        val bytes = if (mbResult.releaseGroupId != null) {
-                            coverArtService.downloadAlbumArt(mbResult.releaseGroupId, mbResult.releaseId)
-                        } else {
-                            coverArtService.downloadAlbumArt(mbResult.releaseId!!)
-                        }
-                        if (bytes != null) {
-                            val saved = artworkCacheManager.saveToAlbumCache(cacheKey, bytes)
-                            albumArtPath = saved.absolutePath
-                        }
-                    }
-                }
-
-                // 3. Mutagen — gravar metadados + capa no arquivo
-                pythonMetadataBridge.writeFullMetadata(
-                    path = targetPath,
-                    title = finalTitle,
-                    artist = finalArtist,
-                    album = finalAlbum,
-                    year = year,
-                    albumArt = albumArtPath,
-                    trackNumber = trackNumber
-                )
-
-                // 4. Atualizar banco de dados (SEM foto do artista)
-                val updatedSong = song.copy(
-                    title = finalTitle,
-                    artist = finalArtist,
-                    album = finalAlbum,
-                    albumArtPath = albumArtPath ?: song.albumArtPath
-                )
-                databaseService.updateDownload(updatedSong)
-
-                android.util.Log.d("BatchMetadataFix", "✅ ID3 atualizado: $finalArtist - $finalTitle (ano=$year, faixa=$trackNumber)")
-                successCount++
+                if (corrigir(song)) successCount++ else errorCount++
             } catch (e: Exception) {
-                LocalLogger.error("❌ Erro ao corrigir ${song.title}: ${e.message}", tag = "BatchMetadataFix")
+                LocalLogger.error("Erro ao corrigir ${song.title}: ${e.message}", tag = TAG)
                 errorCount++
             }
         }
-
-        android.util.Log.d("BatchMetadataFix", "🏁 Concluído: $successCount sucessos, $errorCount erros")
+        Log.d(TAG, "Concluído: $successCount sucessos, $errorCount erros")
         Result.success()
     }
 
-    companion object {
-        /**
-         * Recorte da biblioteca para o reparo: com alvo, so a faixa dele;
-         * sem alvo, a biblioteca inteira (botoes "reparar tudo"); alvo
-         * desconhecido nao repara nada em vez de varrer tudo por engano.
-         */
-        fun alvos(
-            biblioteca: List<com.example.ytdown.core.domain.DownloadItemEntity>,
-            targetId: String?,
-        ): List<com.example.ytdown.core.domain.DownloadItemEntity> {
-            if (targetId.isNullOrBlank()) return biblioteca
-            return biblioteca.filter { it.id == targetId }
+    /** False quando o arquivo não foi encontrado. */
+    private suspend fun corrigir(song: DownloadItemEntity): Boolean {
+        val targetPath = caminhoParaReparo(song)
+        if (targetPath == null) {
+            Log.w(TAG, "Arquivo não encontrado: ${song.title}")
+            return false
         }
+        val searchTitle = song.title.trim()
+        val searchArtist = song.artist?.trim() ?: ""
+        val mbResult = musicBrainzService.searchRecording(searchTitle, searchArtist)
+
+        val finalTitle = mbResult?.title ?: searchTitle
+        val finalArtist = mbResult?.artist ?: searchArtist.ifBlank { "Artista Desconhecido" }
+        val finalAlbum = mbResult?.album ?: song.album ?: "Álbum Desconhecido"
+        val albumArtPath = mbResult?.let { capaDoAlbum(it, finalArtist, finalAlbum, finalTitle) }
+
+        pythonMetadataBridge.writeFullMetadata(
+            path = targetPath,
+            title = finalTitle,
+            artist = finalArtist,
+            album = finalAlbum,
+            year = mbResult?.year,
+            albumArt = albumArtPath,
+            trackNumber = mbResult?.trackNumber
+        )
+        // Banco atualizado SEM foto do artista
+        databaseService.updateDownload(
+            song.copy(
+                title = finalTitle,
+                artist = finalArtist,
+                album = finalAlbum,
+                albumArtPath = albumArtPath ?: song.albumArtPath
+            )
+        )
+        return true
+    }
+
+    /** Capa do Cover Art Archive, pelo cache quando já baixada. */
+    private suspend fun capaDoAlbum(mb: MusicBrainzRecording, artist: String, album: String, title: String): String? {
+        if (mb.releaseGroupId == null && mb.releaseId == null) return null
+        val cacheKey = artworkCacheManager.chaveDaCapa(artist, album, title)
+        artworkCacheManager.getCachedAlbumArt(cacheKey)?.let { return it.absolutePath }
+        val bytes = if (mb.releaseGroupId != null) {
+            coverArtService.downloadAlbumArt(mb.releaseGroupId, mb.releaseId)
+        } else {
+            coverArtService.downloadAlbumArt(mb.releaseId!!)
+        }
+        return bytes?.let { artworkCacheManager.saveToAlbumCache(cacheKey, it).absolutePath }
+    }
+
+    companion object {
+        private const val TAG = "BatchMetadataFix"
 
         /**
-         * Arquivo que o Mutagen consegue regravar. Download concluido tem
-         * `exportedPath` em `content://` (MediaStore): testar so ele com
-         * `File.exists()` dava "nao encontrado" para toda musica baixada.
+         * Com alvo, só a faixa dele; sem alvo, a biblioteca inteira ("reparar tudo"); alvo
+         * desconhecido não repara nada em vez de varrer tudo por engano.
+         */
+        fun alvos(biblioteca: List<DownloadItemEntity>, targetId: String?): List<DownloadItemEntity> =
+            if (targetId.isNullOrBlank()) biblioteca else biblioteca.filter { it.id == targetId }
+
+        /**
+         * Arquivo que o Mutagen consegue regravar. Download concluído tem `exportedPath` em
+         * `content://`: testar só ele com `File.exists()` dava "não encontrado" para toda música baixada.
          */
         fun caminhoParaReparo(
-            song: com.example.ytdown.core.domain.DownloadItemEntity,
-            // isFile, nao exists: o outputPath de download exportado e a pasta.
+            song: DownloadItemEntity,
+            // isFile, não exists: o outputPath de download exportado é a pasta.
             existe: (String) -> Boolean = { File(it).isFile },
-        ): String? =
-            (com.example.ytdown.core.business.RepairTarget.resolver(song.outputPath, song.exportedPath, existe)
-                as? com.example.ytdown.core.business.RepairTarget.Arquivo)?.path
+        ): String? = (RepairTarget.resolver(song.outputPath, song.exportedPath, existe) as? RepairTarget.Arquivo)?.path
     }
 }

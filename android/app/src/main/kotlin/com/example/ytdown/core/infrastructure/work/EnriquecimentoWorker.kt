@@ -10,14 +10,8 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
 /**
- * Album, ano, faixa e capa de uma musica recem-baixada, depois do download.
- *
- * O download esperava essa busca antes de passar para a proxima musica.
- * Medido no aparelho (playlist de 10): baixar levava ~4 s por musica e a
- * busca 10-42 s (MusicBrainz a 1 pedido/s, Discogs, capas). Agora o download
- * so baixa e exporta, e cada musica entra aqui, na fila unica de manutencao:
- * uma por vez, como o MusicBrainz exige, e nunca junto do Reparar Tags ou do
- * Renomear, que mexem nos mesmos arquivos.
+ * Álbum, ano, faixa e capa de uma música recém-baixada. Medido (playlist de 10): baixar ~4 s, buscar
+ * 10-42 s — por isso sai do download e entra na fila única de manutenção, uma por vez (MusicBrainz).
  */
 @HiltWorker
 class EnriquecimentoWorker @AssistedInject constructor(
@@ -48,12 +42,10 @@ class EnriquecimentoWorker @AssistedInject constructor(
     }
 
     companion object {
-        fun enfileirar(workManager: WorkManager, pedido: PedidoDeEnriquecimento) {
-            ManutencaoWorker.enfileirar(
-                workManager,
-                OneTimeWorkRequestBuilder<EnriquecimentoWorker>().setInputData(pedido.dados()),
-                precisaDeRede = true,
-            )
-        }
+        fun enfileirar(workManager: WorkManager, pedido: PedidoDeEnriquecimento) = ManutencaoWorker.enfileirar(
+            workManager,
+            OneTimeWorkRequestBuilder<EnriquecimentoWorker>().setInputData(pedido.dados()),
+            precisaDeRede = true,
+        )
     }
 }

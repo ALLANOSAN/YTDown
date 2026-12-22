@@ -65,12 +65,6 @@ class StorageService @javax.inject.Inject constructor() {
         val diagnostics: MutableMap<String, Any>,
     )
 
-    fun cancelPendingSafExport(context: Context) {
-        val pending = pendingSafExport ?: return
-        pendingSafExport = null
-        LocalLogger.info("SAF export cancelled for ${context.packageName}: ${pending.sourcePath.value}")
-    }
-
     @Suppress("DEPRECATION")
     fun exportToPublicCollection(
         context: Context,
@@ -177,67 +171,6 @@ class StorageService @javax.inject.Inject constructor() {
         } catch (e: Exception) {
             LocalLogger.error("Sync failed: ${e.message}", e, TAG)
             false
-        }
-    }
-
-    fun deleteExportedFile(
-        context: Context,
-        exportedPath: String,
-    ): Boolean {
-        if (exportedPath.isBlank()) {
-            return true
-        }
-
-        return try {
-            var isSuccess = false
-            if (exportedPath.startsWith("content://")) {
-                val uri = Uri.parse(exportedPath)
-                isSuccess = context.contentResolver.delete(uri, null, null) > 0
-            }
-            if (!exportedPath.startsWith("content://")) {
-                val file = File(exportedPath)
-                isSuccess = !file.exists() || file.delete()
-            }
-            isSuccess
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    fun handleSafExportResult(
-        context: Context,
-        resultCode: Int,
-        data: Intent?,
-    ) {
-        val pending = pendingSafExport ?: return
-        pendingSafExport = null
-
-        val diagnostics = HashMap(pending.diagnostics)
-        diagnostics["strategy"] = "saf_create_document"
-
-        if (resultCode != Activity.RESULT_OK || data?.data == null) {
-            diagnostics["stage"] = "saf_cancelled"
-            return
-        }
-
-        val targetUri = data.data!!
-
-        try {
-            diagnostics["stage"] = "saf_write"
-            val sourceFile = File(pending.sourcePath.value)
-            if (!sourceFile.exists()) {
-                throw IOException("Arquivo origem não encontrado para exportação SAF")
-            }
-
-            context.contentResolver.openOutputStream(targetUri, "wt")?.use { output ->
-                sourceFile.inputStream().use { input ->
-                    input.copyTo(output)
-                }
-            } ?: throw IOException("Falha ao abrir stream SAF de saída")
-
-            diagnostics["stage"] = "saf_done"
-        } catch (e: Exception) {
-            diagnostics["stage"] = "saf_failed"
         }
     }
 

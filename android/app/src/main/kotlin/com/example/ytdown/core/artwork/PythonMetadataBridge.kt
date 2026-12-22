@@ -11,32 +11,6 @@ import org.json.JSONObject
 class PythonMetadataBridge @Inject constructor() {
 
     /**
-     * Centraliza a escrita de tags e arte de capa via pipeline Python/Mutagen.
-     */
-    suspend fun updateMusicMetadata(
-        audioPath: String,
-        title: String,
-        artist: String,
-        album: String,
-        coverPath: String? = null,
-        year: String? = null,
-        trackNumber: String? = null,
-        discNumber: String? = null
-    ): Boolean = withContext(Dispatchers.IO) {
-        val py = Python.getInstance()
-        val module = py.getModule("metadata")
-
-        // Chama a função rewrite_file_metadata com todos os campos
-        val result = module.callAttr(
-            "rewrite_file_metadata",
-            audioPath, title, artist, album, coverPath, null, year, trackNumber, discNumber
-        )
-
-        val json = JSONObject(result.toString())
-        json.optBoolean("success", false)
-    }
-
-    /**
      * Escreve metadados completos no arquivo, usado pelo ArtworkEnricher
      * e BatchMetadataFixWorker. Aceita artwork local em vez de URL.
      */

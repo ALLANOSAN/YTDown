@@ -60,12 +60,6 @@ class EqualizerViewModel @Inject constructor(
         }
     }
 
-    fun toggleEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(isEnabled = enabled) }
-        applyAllGains()
-        saveSettings()
-    }
-
     fun updateBand(index: Int, gain: Float) {
         if (index !in 0 until 10) return
         
@@ -88,16 +82,6 @@ class EqualizerViewModel @Inject constructor(
     fun updatePreamp(gain: Float) {
         _uiState.update { it.copy(preamp = gain) }
         fxEngine.setPreamp(gain)
-        saveSettings()
-    }
-
-    fun updateBassBoost(value: Float) {
-        // _uiState.update { it.copy(bassBoost = value) }
-        saveSettings()
-    }
-
-    fun updateVirtualizer(value: Float) {
-        // _uiState.update { it.copy(virtualizer = value) }
         saveSettings()
     }
 

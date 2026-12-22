@@ -70,19 +70,6 @@ class MetadataService @Inject constructor() {
         return result
     }
 
-    /**
-     * 🧬 Loosely Matching: Regex agressivo para comparação de nomes.
-     */
-    private fun looselyMatches(source: String?, target: String): Boolean {
-        if (source == null) return false
-        val normalize = { s: String -> 
-            s.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim() 
-        }
-        val s = normalize(source)
-        val t = normalize(target)
-        return s == t || s.contains(t) || t.contains(s)
-    }
-
     private fun fetchItunesArtwork(artist: String, term: String): String? {
         return try {
             val query = URLEncoder.encode("$artist $term", "UTF-8")

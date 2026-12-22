@@ -267,25 +267,3 @@ fun BrowserScreen(
     }
 }
 
-@Composable
-fun DownloadConfigDialog(
-        state: com.example.ytdown.ui.DownloadInputState,
-        onDismiss: () -> Unit,
-        onStart: () -> Unit,
-        onTypeSelected: (DownloadType) -> Unit
-) {
-    AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Configurar Download", color = Color.White) },
-            text = {
-                Column {
-                    Text(
-                            "Deseja baixar como ${if (state.isPlaylist) "playlist" else "vídeo"}?",
-                            color = Color.White
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = onStart) { Text("Confirmar") } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
-}

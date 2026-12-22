@@ -38,24 +38,6 @@ object PythonBridge {
         }
     }
 
-    fun invokePythonJson(methodName: String, vararg args: Any?): String {
-        if (!pythonInitialized) {
-            LocalLogger.error("❌ ERRO: Tentativa de chamar Python antes da inicialização!", tag = TAG)
-            throw IllegalStateException("PythonBridge não inicializado. Chame initializePython(context) primeiro.")
-        }
-        
-        return try {
-            android.util.Log.d(TAG, "🐍 Ponte Kotlin -> Python: chamando '$methodName' com ${args.size} argumentos")
-            val result = ytdownModule().callAttr(methodName, *args).toString()
-            android.util.Log.d(TAG, "🐍 Ponte Python -> Kotlin: '$methodName' concluído.")
-            result
-        } catch (e: Exception) {
-            LocalLogger.error("❌ Erro fatal na ponte Python ($methodName): ${e.message}", e, TAG)
-            "{\"success\": false, \"error\": \"Bridge error: ${e.message}\", \"stage\": \"bridge_invocation\"}"
-        }
-    }
-
     private fun ytdownModule(): PyObject = Python.getInstance().getModule("ytdown")
 
-    fun appFilesDirPath(context: Context): String = context.filesDir.absolutePath
 }

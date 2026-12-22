@@ -18,7 +18,6 @@ class DatabaseService @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val downloadRepository: DownloadRepository
 ) {
-    suspend fun insertDownload(item: DownloadItemEntity) = downloadDao.upsert(item)
     suspend fun updateDownload(item: DownloadItemEntity) = downloadDao.update(item)
     suspend fun getAllDownloads(): List<DownloadItemEntity> = downloadDao.getAllDownloadsSync()
     suspend fun getPlaylistTracks(playlistId: String): List<DownloadItemEntity> =

@@ -24,10 +24,6 @@ object LocalLogger {
         Log.i(TAG, "Logger inicializado.")
     }
 
-    fun trace(message: String, error: Throwable? = null, tag: String = TAG) {
-        Log.v(tag, message, error)
-    }
-
     fun debug(message: String, error: Throwable? = null, tag: String = TAG) {
         Log.d(tag, message, error)
     }

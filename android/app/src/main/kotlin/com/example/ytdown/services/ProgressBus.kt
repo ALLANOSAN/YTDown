@@ -15,9 +15,6 @@ class ProgressBus @Inject constructor() {
     private val _updates = MutableSharedFlow<ProgressUpdate>(extraBufferCapacity = 64)
     val updates = _updates.asSharedFlow()
 
-    suspend fun sendUpdate(id: String, progress: Int, status: String) {
-        _updates.emit(ProgressUpdate(id, progress, status))
-    }
 }
 
 data class ProgressUpdate(

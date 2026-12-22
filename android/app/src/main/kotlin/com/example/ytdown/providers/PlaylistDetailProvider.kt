@@ -39,19 +39,4 @@ class PlaylistDetailProvider @Inject constructor(
         _searchQuery.value = query
     }
 
-    fun toggleSelection(item: VideoPreviewItem) {
-        val updated = _playlistItems.value.map {
-            var candidate = it
-            if (it.id == item.id) {
-                candidate = it.copy(isSelected = !it.isSelected)
-            }
-            candidate
-        }
-        _playlistItems.value = updated
-    }
-
-    fun selectAll(select: Boolean) {
-        val updated = _playlistItems.value.map { it.copy(isSelected = select) }
-        _playlistItems.value = updated
-    }
 }

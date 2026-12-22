@@ -14,8 +14,6 @@ import com.example.ytdown.utils.LocalLogger
 @Singleton
 class StorageResolver @Inject constructor(private val context: Context) {
 
-    fun internalBinariesDir(): File = context.filesDir
-
     fun nativeLibraryDir(): File = File(context.applicationInfo.nativeLibraryDir)
 
     fun privateDownloadsDir(isAudio: Boolean): File {

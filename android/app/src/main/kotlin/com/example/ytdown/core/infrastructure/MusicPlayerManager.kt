@@ -316,13 +316,6 @@ constructor(
         }
     }
 
-    private fun resolveArtworkUri(item: DownloadItemEntity): Uri? {
-        val path = item.albumArtPath ?: item.albumArtPath
-        if (path.isNullOrBlank()) return null
-        if (path.startsWith("http") || path.startsWith("content://")) return Uri.parse(path)
-        return Uri.fromFile(File(path))
-    }
-
     fun pause() {
         Log.d(TAG, "pause() called")
         player.pause()

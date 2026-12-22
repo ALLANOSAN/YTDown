@@ -212,23 +212,6 @@ class FileSystemScannerService @Inject constructor(
         }
     }
 
-    /**
-     * Compara se uma URI de arquivo SAF pertence a uma pasta SAF monitorada.
-     * Exemplo:
-     *   folder: content://com.android.externalstorage.documents/tree/primary%3AMusic
-     *   file:   content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2Fsong.mp3
-     *   → true (pois a tree ID "primary%3AMusic" é a mesma)
-     */
-    private fun safTreeMatches(folderUri: String, fileUri: String): Boolean {
-        return try {
-            val folderTree = Uri.parse(folderUri).path?.substringAfter("/tree/")?.substringBefore("/")
-            val fileTree = Uri.parse(fileUri).path?.substringAfter("/tree/")?.substringBefore("/")
-            folderTree != null && fileTree != null && folderTree == fileTree
-        } catch (e: Exception) {
-            false
-        }
-    }
-
     private fun findAudioFiles(dir: File): List<File> {
         val result = mutableListOf<File>()
         val files = dir.listFiles() ?: return emptyList()

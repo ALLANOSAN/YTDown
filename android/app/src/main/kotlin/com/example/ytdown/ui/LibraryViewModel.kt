@@ -38,10 +38,8 @@ class LibraryViewModel @Inject constructor(
     val recentlyAdded: StateFlow<List<DownloadItemEntity>> = libraryRepository.getRecentlyAdded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun triggerHapticSelection() = hapticManager.selection()
     fun triggerHapticClick() = hapticManager.impactLight()
     fun triggerHapticHeavy() = hapticManager.impactHeavy()
-    fun triggerHapticMedium() = hapticManager.impactMedium()
 
     fun addFolder(uriString: String) {
         folderService.addFolder(uriString)

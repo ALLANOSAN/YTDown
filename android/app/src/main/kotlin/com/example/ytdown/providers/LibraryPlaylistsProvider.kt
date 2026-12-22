@@ -18,7 +18,6 @@ class LibraryPlaylistsProvider @Inject constructor(
     private val libraryRepository: LibraryRepository
 ) : ViewModel() {
     private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     val playlists = libraryRepository.getPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -41,9 +40,4 @@ class LibraryPlaylistsProvider @Inject constructor(
         }
     }
 
-    fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
-        viewModelScope.launch {
-            trackIds.forEach { libraryRepository.addTrackToPlaylist(playlistId, it) }
-        }
-    }
 }

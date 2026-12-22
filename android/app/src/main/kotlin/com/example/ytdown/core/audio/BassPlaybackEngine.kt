@@ -325,36 +325,6 @@ class BassPlaybackEngine @Inject constructor(
      */
     fun hasLoadedTrack(): Boolean = activeChannel != 0 && controller.currentTrack != null
 
-    /**
-     * Realiza uma transição suave (Crossfade) entre a música atual e a próxima.
-     * @param nextChannel O handle do canal da nova música que já deve estar criado.
-     * @param durationMs Duração da transição em milissegundos.
-     */
-    fun performCrossfade(nextChannel: Int, durationMs: Int = 2000) {
-        if (activeChannel != 0) {
-            // Fade out da música atual
-            BASS.BASS_ChannelSlideAttribute(activeChannel, BASS.BASS_ATTRIB_VOL, 0f, durationMs)
-            
-            // Inicia a nova música com volume 0
-            BASS.BASS_ChannelSetAttribute(nextChannel, BASS.BASS_ATTRIB_VOL, 0f)
-            BASS.BASS_ChannelPlay(nextChannel, false)
-            
-            // Fade in da nova música
-            BASS.BASS_ChannelSlideAttribute(nextChannel, BASS.BASS_ATTRIB_VOL, controller.uiState.value.volume, durationMs)
-            
-            // Agenda a parada e liberação do canal antigo após o fade out
-            engineScope.launch {
-                delay(durationMs.toLong())
-                stop() // Isso liberará o canal antigo após o crossfade
-                activeChannel = nextChannel
-            }
-        } else {
-            // Caso não haja música tocando, apenas inicia a nova
-            activeChannel = nextChannel
-            BASS.BASS_ChannelPlay(activeChannel, false)
-        }
-    }
-
     /** Parada definitiva: libera o canal e devolve o foco de audio. */
     fun stop() = stopInternal(abandonFocus = true)
 

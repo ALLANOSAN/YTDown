@@ -86,29 +86,6 @@ class BassFXEngine @Inject constructor(
     }
 
     /**
-     * Sincroniza os ganhos do EQ a partir de uma fonte externa
-     * (ex.: quando a tela do equalizador envia os valores via ViewModel).
-     */
-    fun loadEQState(gains: FloatArray, preampDb: Float) {
-        if (gains.size != 10) return
-        gains.copyInto(eqGains)
-        currentPreamp = Math.pow(10.0, (preampDb / 20.0)).toFloat()
-        val channel = playbackEngine.getActiveChannel()
-        if (channel != 0) {
-            BASS.BASS_ChannelSetAttribute(channel, BASS.BASS_ATTRIB_VOL, currentPreamp)
-            for (i in 0 until 10) {
-                if (eqBands[i] != 0) {
-                    val params = BASS.BASS_DX8_PARAMEQ()
-                    if (BASS.BASS_FXGetParameters(eqBands[i], params)) {
-                        params.fGain = eqGains[i]
-                        BASS.BASS_FXSetParameters(eqBands[i], params)
-                    }
-                }
-            }
-        }
-    }
-
-    /**
      * Carrega as configurações do equalizador do DataStore.
      * Called automatically on every setupEqualizer() so the EQ
      * reflects saved settings even without opening the equalizer screen.

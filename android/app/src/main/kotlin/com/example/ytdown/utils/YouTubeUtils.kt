@@ -34,5 +34,4 @@ object YouTubeUtils {
         playlistPattern.containsMatchIn(text) ||
         shortLinkPattern.containsMatchIn(text)
 
-    fun isPlaylistUrl(text: String): Boolean = playlistPattern.containsMatchIn(text)
 }

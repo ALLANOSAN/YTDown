@@ -586,10 +586,4 @@ class MediaImportProcessor @Inject constructor(
         }
     }
 
-    suspend fun processFolder(folderPath: String) = withContext(Dispatchers.IO) {
-        val extensions = setOf("mp3", "flac", "m4a", "opus", "aac", "wav")
-        File(folderPath).walkTopDown()
-            .filter { it.isFile && it.extension.lowercase() in extensions }
-            .forEach { process(it.absolutePath) }
-    }
 }

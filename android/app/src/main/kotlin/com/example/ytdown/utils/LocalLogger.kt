@@ -9,11 +9,7 @@ object LocalLogger {
     private val appPathPattern = Regex("\\/data\\/user\\/\\d+\\/[a-zA-Z0-9\\-\\.]+(\\/\\S*)?")
     private val externalPathPattern = Regex("\\/storage\\/emulated\\/\\d+(\\/\\S*)?")
 
-    /**
-     * Tira URL (que pode carregar api_key no query string) e caminho do
-     * dispositivo antes de qualquer coisa sair para o Crashlytics.
-     * Fonte única — o ObservabilityService reusa esta.
-     */
+    /** Tira URL (pode carregar api_key) e caminho do dispositivo antes de sair para o Crashlytics. */
     fun sanitize(message: String): String =
         message
             .replace(urlPattern, "[URL_REMOVIDA]")
@@ -37,29 +33,19 @@ object LocalLogger {
     }
 
     /**
-     * Erro que também vai para o Crashlytics.
-     *
-     * Antes, 66 chamadas de `Log.e` espalhadas pelo app morriam no logcat e a
-     * falha nunca saía do aparelho — contra 17 que usavam o ObservabilityService,
-     * que é o que o CLAUDE.md manda. Este funil não precisa de injeção de
-     * dependência (`object` + singleton estático do Crashlytics), então
-     * qualquer classe consegue reportar.
+     * Erro que também vai para o Crashlytics. É `object` (sem injeção) para que qualquer
+     * classe reporte: os antigos `Log.e` morriam no logcat e a falha nunca saía do aparelho.
      */
     fun error(message: String, error: Throwable? = null, tag: String = TAG) {
         val safe = sanitize(message)
         Log.e(tag, safe, error)
-        reportToCrashlytics(tag, safe, error)
-    }
-
-    private fun reportToCrashlytics(tag: String, sanitizedMessage: String, error: Throwable?) {
         try {
             val crashlytics = com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance()
             crashlytics.setCustomKey("tag", tag)
-            crashlytics.log("[$tag] $sanitizedMessage")
+            crashlytics.log("[$tag] $safe")
             error?.let { crashlytics.recordException(it) }
         } catch (e: Throwable) {
-            // Firebase ausente (teste de unidade) ou ainda não inicializado:
-            // o logcat acima já registrou, não vale derrubar o chamador.
+            // Firebase ausente (teste de unidade) ou não inicializado: o logcat já registrou.
             Log.w(TAG, "Crashlytics indisponivel: ${e.message}")
         }
     }

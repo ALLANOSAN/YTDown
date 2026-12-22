@@ -18,17 +18,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
-import com.example.ytdown.services.ProgressBus
 import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
 import com.example.ytdown.ui.theme.YTDownPurple
-import kotlinx.coroutines.flow.filter
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DownloadItemRow(
     item: DownloadItemEntity,
-    progressBus: ProgressBus? = null, // Injetado via LocalProvider ou parâmetro
     isSelected: Boolean = false,
     isSelectionMode: Boolean = false,
     onLongClick: () -> Unit = {},
@@ -40,19 +37,10 @@ fun DownloadItemRow(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     
-    // Estado de progresso local para 60FPS (Migrado do Flutter itemProgressProvider)
-    var liveProgress by remember(item.id) { mutableStateOf(item.progress.toFloat()) }
-
-    // Escuta o barramento de progresso em tempo real
-    if ((item.status == "downloading" || item.status == "pending") && progressBus != null) {
-        LaunchedEffect(item.id) {
-            progressBus.updates
-                .filter { it.id == item.id }
-                .collect { update ->
-                    liveProgress = update.progress.toFloat() / 100f
-                }
-        }
-    }
+    // Progresso direto do banco (0..1), que o DownloadWorker atualiza. Antes
+    // vinha de um ProgressBus em que nada publicava: a barra ficava no valor
+    // guardado por remember(item.id) quando a linha apareceu.
+    val liveProgress = item.progress.toFloat()
 
     var surfaceColor = SurfaceDark
     if (isSelected) {

@@ -139,24 +139,6 @@ constructor(
                 .commit()
     }
 
-    fun restoreLastPosition() {
-        val savedTrackId = prefs.getString(KEY_TRACK_ID, null) ?: return
-        val savedPosition = prefs.getLong(KEY_POSITION_MS, 0L)
-        val currentId = uiState.value.currentTrack?.id
-
-        if (currentId == savedTrackId && savedPosition > 0L) {
-            player.seekTo(savedPosition)
-        } else if (currentId == null && savedPosition > 0L) {
-            scope.launch {
-                val item = downloadDao.getById(savedTrackId) ?: return@launch
-                val resolved = resolvePlayableItem(item) ?: return@launch
-                player.play(resolved)
-                player.pause()
-                player.seekTo(savedPosition)
-            }
-        }
-    }
-
     private fun savePlaylistContext(items: List<DownloadItemEntity>, index: Int) {
         savePlaylistIds(items.map { it.id }, index)
     }

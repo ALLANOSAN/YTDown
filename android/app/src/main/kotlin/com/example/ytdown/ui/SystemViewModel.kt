@@ -42,7 +42,6 @@ class SystemViewModel @Inject constructor(
     private val databaseService: DatabaseService,
     private val downloadMetadataManager: DownloadMetadataManager,
     private val musicBrainzService: MusicBrainzService,
-    private val lyricsService: LyricsService,
     private val workManager: WorkManager,
     private val libraryExporter: LibraryExporter,
     private val libraryRenamer: com.example.ytdown.core.business.LibraryRenamer,
@@ -52,8 +51,7 @@ class SystemViewModel @Inject constructor(
     private val renomeador: com.example.ytdown.core.business.RenomeadorDeArquivos,
     private val ytDlp: YtDlpWrapper,
     private val orchestrator: BinaryOrchestrator,
-    private val exclusao: com.example.ytdown.core.business.ExclusaoDeMusica,
-    val progressBus: ProgressBus
+    private val exclusao: com.example.ytdown.core.business.ExclusaoDeMusica
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SystemScreenState())

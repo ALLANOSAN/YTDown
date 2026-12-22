@@ -34,18 +34,6 @@ class HapticManager @Inject constructor(
     }
 
     /**
-     * Vibração média (seleção de item).
-     */
-    fun impactMedium() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(20)
-        }
-    }
-
-    /**
      * Vibração pesada (abertura de menus/long press).
      */
     fun impactHeavy() {

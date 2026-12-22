@@ -240,7 +240,6 @@ fun DownloadListScreen(
                             val isSelected = listState.selectedIds.contains(item.id)
                             DownloadItemRow(
                                     item = item,
-                                    progressBus = systemViewModel.progressBus,
                                     isSelected = isSelected,
                                     isSelectionMode = listState.isSelectionMode,
                                     onLongClick = {

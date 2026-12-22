@@ -1,22 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- FIX #20: Block cleartext traffic by default, only allow HTTPS -->
+    <!-- So HTTPS. A liberacao de texto puro para youtube.com, googlevideo.com,
+         googleapis.com, i.ytimg.com e localhost nao tinha uso (tudo responde em
+         HTTPS) e deixava o trafego do WebView legivel por quem estivesse na
+         mesma rede. Apontado pelo MobSF em 21/12/2026. O yt-dlp (Python) nao
+         passa por esta configuracao. -->
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    <!-- Allow cleartext only for localhost (e.g. local dev server) -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">localhost</domain>
-    </domain-config>
-    <!-- Allow cleartext and broad access for YouTube domains -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">youtube.com</domain>
-        <domain includeSubdomains="true">m.youtube.com</domain>
-        <domain includeSubdomains="true">googlevideo.com</domain>
-        <domain includeSubdomains="true">googleapis.com</domain>
-        <domain includeSubdomains="true">i.ytimg.com</domain>
-    </domain-config>
 </network-security-config>
-

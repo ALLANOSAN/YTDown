@@ -70,3 +70,12 @@
 # Desugar / JDK
 # ============================================
 -dontwarn java.lang.invoke.LambdaMetafactory
+
+# Release sem os logs de depuracao: Log.d/v/i escreviam titulos, caminhos e URLs
+# no logcat, que outros apps com permissao de log conseguem ler. Erros (Log.w/e,
+# LocalLogger.error) continuam. Apontado pelo MobSF em 21/12/2026.
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+    public static int i(...);
+}

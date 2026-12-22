@@ -57,7 +57,8 @@ android {
 
     defaultConfig {
         applicationId = "com.example.ytdown"
-        minSdk = 26
+        // Android 10+: o MobSF aponta 8 e 9 como versoes sem correcoes de seguranca.
+        minSdk = 29
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
@@ -103,6 +104,24 @@ android {
         }
     }
 
+    // Chave propria do release (gerada em 22/12/2026; senha no .secrets.json,
+    // arquivo fora do git). Sem ela, o release segue com a chave de debug — o
+    // MobSF aponta isso como alto: qualquer um com o keystore publico de debug
+    // assinaria uma "atualizacao" do app.
+    def releaseKeystore = file("ytdown-release.keystore")
+    def releasePassword = readSecret("RELEASE_STORE_PASSWORD")
+    def temChaveDeRelease = releaseKeystore.exists() && releasePassword
+    signingConfigs {
+        release {
+            if (temChaveDeRelease) {
+                storeFile = releaseKeystore
+                storePassword = releasePassword
+                keyAlias = "ytdown"
+                keyPassword = releasePassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix ".native"
@@ -111,7 +130,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         release {
-            signingConfig = signingConfigs.debug
+            signingConfig = temChaveDeRelease ? signingConfigs.release : signingConfigs.debug
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -267,5 +286,4 @@ dependencies {
     // Firebase
     implementation platform("com.google.firebase:firebase-bom:33.9.0")
     implementation "com.google.firebase:firebase-crashlytics"
-    implementation "com.google.firebase:firebase-analytics"
 }

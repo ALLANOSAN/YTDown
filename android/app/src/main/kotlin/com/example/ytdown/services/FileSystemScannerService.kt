@@ -3,31 +3,30 @@ package com.example.ytdown.services
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.example.ytdown.core.artwork.PythonMetadataBridge
+import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.infrastructure.StorageResolver
 import com.example.ytdown.core.infrastructure.persistence.DownloadDao
-import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.media.MediaImportProcessor
-import com.example.ytdown.core.artwork.PythonMetadataBridge
+import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.utils.MetadataUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.File
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
-import com.example.ytdown.utils.LocalLogger
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
- * Serviço que escaneia o sistema de arquivos em busca de músicas órfãs
- * e remove do banco itens cujo arquivo foi deletado fora do app.
+ * Escaneia o sistema de arquivos em busca de músicas órfãs e remove do banco
+ * itens cujo arquivo foi deletado fora do app.
  */
 @Singleton
 class FileSystemScannerService @Inject constructor(
     private val storage: StorageResolver,
     private val downloadDao: DownloadDao,
     private val folderService: MusicFolderService,
-    private val artworkManager: ArtworkManager,
     private val importProcessor: MediaImportProcessor,
     private val pythonMetadataBridge: PythonMetadataBridge,
     @param:ApplicationContext private val context: Context
@@ -35,45 +34,27 @@ class FileSystemScannerService @Inject constructor(
     private val audioExtensions = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
 
     suspend fun scanAndRegisterOrphans(onProgress: (String) -> Unit = {}): Int = withContext(Dispatchers.IO) {
-        val audioDir = storage.privateDownloadsDir(isAudio = true)
-        val selectedFolders = folderService.folders.value
-        
-        var registered = 0
-        // Uma única leitura do banco para o scan inteiro. Antes, registerOrphan
-        // chamava getAllDownloadsSync() por arquivo (N queries) e comparava contra
-        // um retrato que envelhecia a cada inserção — dois arquivos iguais no mesmo
-        // scan escapavam da deduplicação.
+        // Uma leitura do banco para o scan inteiro: por arquivo eram N queries contra um
+        // retrato que envelhecia, e dois arquivos iguais no mesmo scan escapavam da deduplicação.
         val snapshot = downloadDao.getAllDownloadsSync()
-        val dbPaths = snapshot.flatMap { listOfNotNull(
-            it.outputPath.takeIf { path -> path.isNotBlank() },
-            it.exportedPath?.takeIf { uri -> uri.isNotBlank() }
-        ) }.toSet()
+        val dbPaths = snapshot.flatMap {
+            listOfNotNull(it.outputPath.takeIf(String::isNotBlank), it.exportedPath?.takeIf(String::isNotBlank))
+        }.toSet()
         val known = snapshot.mapNotNullTo(mutableSetOf()) { item ->
             val file = File(item.outputPath)
-            if (item.outputPath.isNotBlank() && file.exists()) {
-                item.title.lowercase() to file.length()
-            } else null
+            if (item.outputPath.isNotBlank() && file.exists()) item.title.lowercase() to file.length() else null
         }
 
-        // 1. Escanear diretório privado (File API)
-        if (audioDir.exists()) {
-            registered += scanPhysicalDir(audioDir, dbPaths, known, onProgress)
-        }
-
-        // 2. Escanear diretórios externos selecionados
-        selectedFolders.forEach { path ->
+        val audioDir = storage.privateDownloadsDir(isAudio = true)
+        var registered = if (audioDir.exists()) scanPhysicalDir(audioDir, dbPaths, known, onProgress) else 0
+        folderService.folders.value.forEach { path ->
             if (path.startsWith("content://")) {
-                // Escanear via SAF (Storage Access Framework)
                 registered += scanDocumentTree(path, dbPaths, known, onProgress)
             } else {
-                // Escanear via File API
                 val dir = File(path)
-                if (dir.exists() && dir.isDirectory) {
-                    registered += scanPhysicalDir(dir, dbPaths, known, onProgress)
-                }
+                if (dir.exists() && dir.isDirectory) registered += scanPhysicalDir(dir, dbPaths, known, onProgress)
             }
         }
-
         registered
     }
 
@@ -83,21 +64,15 @@ class FileSystemScannerService @Inject constructor(
         known: MutableSet<Pair<String, Long>>,
         onProgress: (String) -> Unit
     ): Int {
-        var registered = 0
         onProgress("Escaneando: ${dir.name}")
-        // Sem guard de mtime: o mtime de um diretório só muda quando os filhos
-        // DIRETOS mudam. Numa biblioteca Musica/Artista/Album/*.mp3 a raiz nunca
-        // muda, então música nova em subpasta nunca era detectada. A varredura
-        // abaixo é barata e o filtro por dbPaths já evita reescrever o banco.
-        val audioFiles = findAudioFiles(dir)
-        val orphans = audioFiles.filter { !dbPaths.contains(it.absolutePath) }
-
+        // Sem guard de mtime: o do diretório só muda com os filhos DIRETOS, e música nova em
+        // Artista/Album/ nunca era detectada. O filtro por dbPaths já evita reescrever o banco.
+        val orphans = findAudioFiles(dir).filter { it.absolutePath !in dbPaths }
         orphans.forEach { file ->
             onProgress("Adicionando: ${file.name}")
             registerOrphan(file.absolutePath, file.nameWithoutExtension, file.extension, file.lastModified(), known)
-            registered++
         }
-        return registered
+        return orphans.size
     }
 
     private suspend fun scanDocumentTree(
@@ -108,47 +83,34 @@ class FileSystemScannerService @Inject constructor(
     ): Int {
         var registered = 0
         try {
-            val treeUri = Uri.parse(uriString)
-            val rootDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
-            
+            val rootDoc = DocumentFile.fromTreeUri(context, Uri.parse(uriString)) ?: return 0
             onProgress("Escaneando: ${rootDoc.name ?: "Pasta externa"}")
-            
-            val audioDocs = findAudioDocuments(rootDoc)
-            val orphans = audioDocs.filter { !dbPaths.contains(it.uri.toString()) }
-
-            orphans.forEach { doc ->
+            findAudioDocuments(rootDoc).filter { it.uri.toString() !in dbPaths }.forEach { doc ->
                 onProgress("Adicionando: ${doc.name}")
                 val name = doc.name ?: "Sem nome"
-                val extension = name.substringAfterLast(".", "mp3")
-                val title = name.substringBeforeLast(".")
-                
-                registerOrphan(doc.uri.toString(), title, extension, doc.lastModified(), known)
+                registerOrphan(
+                    doc.uri.toString(), name.substringBeforeLast("."), name.substringAfterLast(".", "mp3"),
+                    doc.lastModified(), known,
+                )
                 registered++
             }
         } catch (e: Exception) {
-            LocalLogger.error("Erro ao escanear DocumentTree: $uriString", e, "FileSystemScanner")
+            LocalLogger.error("Erro ao escanear DocumentTree: $uriString", e, TAG)
         }
         return registered
     }
 
     private fun findAudioDocuments(root: DocumentFile): List<DocumentFile> {
-        val result = mutableListOf<DocumentFile>()
         val files = root.listFiles()
-        
-        // Ignora se houver .nomedia
+        // Pasta com .nomedia é ignorada (padrão Android)
         if (files.any { it.name == ".nomedia" }) return emptyList()
-
-        files.forEach { file ->
-            if (file.isDirectory) {
-                result.addAll(findAudioDocuments(file))
-            } else if (file.isFile) {
-                val name = file.name?.lowercase() ?: ""
-                if (audioExtensions.any { name.endsWith(".$it") }) {
-                    result.add(file)
-                }
+        return files.flatMap { file ->
+            when {
+                file.isDirectory -> findAudioDocuments(file)
+                file.isFile && audioExtensions.any { (file.name?.lowercase() ?: "").endsWith(".$it") } -> listOf(file)
+                else -> emptyList()
             }
         }
-        return result
     }
 
     private suspend fun registerOrphan(
@@ -159,34 +121,21 @@ class FileSystemScannerService @Inject constructor(
         known: MutableSet<Pair<String, Long>>
     ) {
         val title = MetadataUtils.cleanFilenameTitle(nameWithoutExtension)
-
-        // 0. Tentar ler metadados existentes do arquivo
         val existingMeta = pythonMetadataBridge.readExistingMetadata(path)
-        val hasExistingMeta = !existingMeta["title"].isNullOrBlank() &&
-                               !existingMeta["artist"].isNullOrBlank() &&
-                               !existingMeta["album"].isNullOrBlank()
+        val metaTitle = existingMeta["title"]
+        val metaArtist = existingMeta["artist"]
+        val metaAlbum = existingMeta["album"]
+        val hasExistingMeta = !metaTitle.isNullOrBlank() && !metaArtist.isNullOrBlank() && !metaAlbum.isNullOrBlank()
 
-        // 1. Verificação de duplicata: Busca por arquivo com mesmo título e tamanho
-        val fileSize = if (path.startsWith("content://")) {
-            -1L
-        } else {
-            File(path).length()
-        }
+        // Só deduplica (mesmo título e tamanho) quando dá pra comparar o tamanho. Em SAF o
+        // critério caía para "mesmo título" e a segunda "Intro" de outro álbum sumia.
+        if (!path.startsWith("content://") && !known.add(title.lowercase() to File(path).length())) return
 
-        // Só deduplica quando dá pra comparar o tamanho. Em SAF (content://) o
-        // tamanho é desconhecido e o critério caía para "mesmo título" — duas
-        // faixas "Intro" de álbuns diferentes e a segunda sumia da biblioteca.
-        // O filtro por dbPaths lá em cima já cobre o mesmo arquivo reescaneado.
-        if (fileSize != -1L) {
-            val chave = title.lowercase() to fileSize
-            if (!known.add(chave)) return // Já registrado (banco ou este mesmo scan)
-        }
-
-        // 2. Registro rápido no banco (mostra na biblioteca imediatamente)
+        // Registro rápido no banco (mostra na biblioteca imediatamente)
         val item = DownloadItemEntity(
             id = "orphan_${UUID.randomUUID().toString().take(8)}",
             url = "",
-            title = if (hasExistingMeta) existingMeta["title"]!! else MetadataUtils.toTitleCase(title),
+            title = if (hasExistingMeta) metaTitle!! else MetadataUtils.toTitleCase(title),
             type = 0,
             format = extension,
             quality = "128",
@@ -194,153 +143,103 @@ class FileSystemScannerService @Inject constructor(
             status = "completed",
             progress = 1.0,
             createdAt = lastModified,
-            artist = if (hasExistingMeta) existingMeta["artist"]!! else (MetadataUtils.guessArtistFromTitle(title) ?: "Desconhecido"),
-            album = if (hasExistingMeta) existingMeta["album"]!! else "YTDown"
+            artist = if (hasExistingMeta) metaArtist!! else (MetadataUtils.guessArtistFromTitle(title) ?: "Desconhecido"),
+            album = if (hasExistingMeta) metaAlbum!! else "YTDown"
         )
         downloadDao.upsert(item)
 
-        // 3. Pipeline completo de metadados (MusicBrainz → Cover Art → FanArt → Mutagen)
+        // Pipeline completo de metadados; process() resolve SAF sozinho e propaga pelo downloadId.
         try {
-            // process() resolve SAF sozinho (copia para temp, enriquece, devolve)
-            // e propaga o resultado pro DownloadItemEntity via downloadId.
             if (path.startsWith("content://") || File(path).exists()) {
-                LocalLogger.debug("Enrichment completo para: $title", tag = "FileSystemScanner")
+                LocalLogger.debug("Enrichment completo para: $title", tag = TAG)
                 importProcessor.process(path, title, downloadId = item.id)
             }
         } catch (e: Exception) {
-            android.util.Log.w("FileSystemScanner", "⚠️ Enrichment falhou para $title: ${e.message}")
+            LocalLogger.warning("Enrichment falhou para $title: ${e.message}", tag = TAG)
         }
     }
 
     private fun findAudioFiles(dir: File): List<File> {
-        val result = mutableListOf<File>()
         val files = dir.listFiles() ?: return emptyList()
-        
-        // Se a pasta tem .nomedia, ignoramos ela (padrão Android)
-        if (files.any { it.name == ".nomedia" }) return emptyList()
-        
-        // Ignora pastas do WhatsApp por padrão se o caminho contiver WhatsApp
-        if (dir.absolutePath.contains("WhatsApp", ignoreCase = true)) return emptyList()
-
-        files.forEach { file ->
-            if (file.isDirectory) {
-                result.addAll(findAudioFiles(file))
-            } else if (file.isFile && audioExtensions.contains(file.extension.lowercase())) {
-                result.add(file)
+        // Pasta com .nomedia é ignorada (padrão Android), e as do WhatsApp também.
+        if (files.any { it.name == ".nomedia" } || dir.absolutePath.contains("WhatsApp", ignoreCase = true)) {
+            return emptyList()
+        }
+        return files.flatMap { file ->
+            when {
+                file.isDirectory -> findAudioFiles(file)
+                file.isFile && file.extension.lowercase() in audioExtensions -> listOf(file)
+                else -> emptyList()
             }
         }
-        return result
     }
 
     /**
-     * Remove do banco itens cujo arquivo físico não existe mais.
-     *
-     * PROTEÇÕES:
-     * - NUNCA deleta itens SAF (content://) — a permissão pode estar temporariamente revogada
-     * - NUNCA deleta se não há pastas monitoradas (pode ser timing issue no startup)
-     * - Só deleta arquivos físicos confirmados como inexistentes no disco
-     * - Downloads do app (url não vazia) nunca são removidos
+     * Remove do banco itens cujo arquivo físico não existe mais. Nunca apaga item SAF
+     * (permissão pode estar revogada por um tempo), download do app (url não vazia), nem
+     * nada quando não há pasta monitorada (pode ser timing do startup).
      */
     suspend fun removeStaleEntries(): Int = withContext(Dispatchers.IO) {
-        val allItems = downloadDao.getAllDownloadsSync()
-        val monitoredFolders = folderService.folders.value
-        var removed = 0
-
-        // Se não há pastas monitoradas, NÃO deletar nada (pode ser timing issue)
-        if (monitoredFolders.isEmpty()) {
-            android.util.Log.d("FileSystemScanner", "⚠️ Nenhuma pasta monitorada — skip removeStaleEntries")
+        if (folderService.folders.value.isEmpty()) {
+            LocalLogger.debug("Nenhuma pasta monitorada — skip removeStaleEntries", tag = TAG)
             return@withContext 0
         }
-
-        allItems.forEach { item ->
-            if (item.status != "completed") return@forEach
-            if (!item.url.isNullOrBlank()) return@forEach // Downloads do app sempre mantidos
-
-            val outputPath = item.outputPath.takeIf { it.isNotBlank() } ?: return@forEach
-
-            // NUNCA deletar itens SAF — permissão pode estar temporariamente revogada
-            if (outputPath.startsWith("content://")) return@forEach
-
-            // Só deletar arquivos físicos confirmados como inexistentes
-            if (!File(outputPath).exists()) {
-                downloadDao.delete(item)
-                removed++
-                android.util.Log.d("FileSystemScanner", "Entrada removida (arquivo físico não existe): ${item.title}")
-            }
+        val stale = downloadDao.getAllDownloadsSync().filter { item ->
+            val outputPath = item.outputPath
+            item.status == "completed" && item.url.isNullOrBlank() && outputPath.isNotBlank() &&
+                !outputPath.startsWith("content://") && !File(outputPath).exists()
         }
-
-        if (removed > 0) android.util.Log.d("FileSystemScanner", "removeStaleEntries: $removed itens removidos")
-        removed
+        stale.forEach { item ->
+            downloadDao.delete(item)
+            LocalLogger.debug("Entrada removida (arquivo físico não existe): ${item.title}", tag = TAG)
+        }
+        if (stale.isNotEmpty()) LocalLogger.debug("removeStaleEntries: ${stale.size} itens removidos", tag = TAG)
+        stale.size
     }
 
     /**
-     * Tenta restaurar o exportedPath de downloads antigos procurando o arquivo nas pastas monitoradas.
-     * Isso "cura" músicas que pararam de tocar após migrações ou perda de permissão.
+     * Restaura o exportedPath de downloads antigos procurando o arquivo nas pastas
+     * monitoradas: "cura" músicas que pararam de tocar após migrações ou perda de permissão.
      */
     suspend fun repairDownloadedItems(): Int = withContext(Dispatchers.IO) {
-        val completedDownloads = downloadDao.getAllDownloadsSync().filter { 
+        val completedDownloads = downloadDao.getAllDownloadsSync().filter {
             it.status == "completed" && (it.exportedPath.isNullOrBlank() || !isPathAccessible(it.exportedPath))
         }
-        
         if (completedDownloads.isEmpty()) return@withContext 0
-        
-        val monitoredFolders = folderService.folders.value
-        var repaired = 0
 
-        completedDownloads.forEach { item ->
-            // Procurar por este título em todas as pastas monitoradas
-            for (folderUri in monitoredFolders) {
-                if (!folderUri.startsWith("content://")) continue
-                
-                val rootDoc = DocumentFile.fromTreeUri(context, Uri.parse(folderUri)) ?: continue
-                val foundFile = findFileInTree(rootDoc, item.title, item.format)
-                
-                if (foundFile != null) {
-                    downloadDao.upsert(item.copy(exportedPath = foundFile.uri.toString()))
-                    repaired++
-                    android.util.Log.d("FileSystemScanner", "✅ Item reparado: ${item.title} -> ${foundFile.uri}")
-                    break
-                }
-            }
+        val monitoredFolders = folderService.folders.value.filter { it.startsWith("content://") }
+        completedDownloads.count { item ->
+            val foundFile = monitoredFolders.firstNotNullOfOrNull { folderUri ->
+                DocumentFile.fromTreeUri(context, Uri.parse(folderUri))?.let { findFileInTree(it, item.title, item.format) }
+            } ?: return@count false
+            downloadDao.upsert(item.copy(exportedPath = foundFile.uri.toString()))
+            LocalLogger.debug("Item reparado: ${item.title} -> ${foundFile.uri}", tag = TAG)
+            true
         }
-        repaired
     }
 
-    private fun isPathAccessible(path: String): Boolean {
-        return try {
-            if (path.startsWith("content://")) {
-                DocumentFile.fromSingleUri(context, Uri.parse(path))?.exists() == true
-            } else {
-                File(path).exists()
-            }
-        } catch (e: Exception) {
-            false
+    private fun isPathAccessible(path: String): Boolean = try {
+        if (path.startsWith("content://")) {
+            DocumentFile.fromSingleUri(context, Uri.parse(path))?.exists() == true
+        } else {
+            File(path).exists()
         }
+    } catch (e: Exception) {
+        false
     }
 
     private fun findFileInTree(root: DocumentFile, title: String, extension: String): DocumentFile? {
         val files = root.listFiles()
-        // Match exato de verdade: o comentario dizia "exato" mas a regra era
-        // startsWith, e o resultado vira `exportedPath` — alvo de toda escrita
-        // posterior. "Behold" se ligava ao arquivo de "Behold the Man" e o
-        // reparo seguinte reescrevia a faixa errada.
+        // Match exato de verdade, não startsWith: o resultado vira `exportedPath`, alvo de toda
+        // escrita posterior, e "Behold" se ligava ao arquivo de "Behold the Man".
         val arquivos = files.filter { it.isFile }
-        val escolhido = FileMatch.escolher(arquivos.mapNotNull { it.name }, title, extension)
-        if (escolhido != null) {
-            arquivos.find { it.name == escolhido }?.let { return it }
-        }
-
-        // Busca recursiva
-        for (dir in files.filter { it.isDirectory }) {
-            val found = findFileInTree(dir, title, extension)
-            if (found != null) return found
-        }
-        return null
+        FileMatch.escolher(arquivos.mapNotNull { it.name }, title, extension)
+            ?.let { escolhido -> arquivos.find { it.name == escolhido } }
+            ?.let { return it }
+        return files.filter { it.isDirectory }.firstNotNullOfOrNull { findFileInTree(it, title, extension) }
     }
 
-    /**
-     * Executa scan completo: registra órfãos, remove entradas obsoletas e repara links quebrados.
-     */
+    /** Scan completo: registra órfãos, repara links quebrados e remove entradas obsoletas. */
     suspend fun fullSync(onProgress: (String) -> Unit = {}): Triple<Int, Int, Int> {
         val registered = scanAndRegisterOrphans(onProgress)
         val repaired = repairDownloadedItems()
@@ -348,4 +247,7 @@ class FileSystemScannerService @Inject constructor(
         return Triple(registered, repaired, removed)
     }
 
+    private companion object {
+        const val TAG = "FileSystemScanner"
+    }
 }

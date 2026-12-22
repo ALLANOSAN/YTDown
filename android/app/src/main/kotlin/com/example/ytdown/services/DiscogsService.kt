@@ -2,6 +2,7 @@ package com.example.ytdown.services
 
 import com.example.ytdown.BuildConfig
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
+import com.example.ytdown.utils.MetadataUtils
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -72,12 +73,8 @@ class DiscogsService internal constructor(
             delay(INTERVALO_MS)
             val parametros = listOf("artist" to artist, "track" to title, "type" to tipo, "per_page" to "50")
                 .joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
-            val resposta = runCatching { http.get("$BASE/database/search?$parametros") }.getOrNull()
-                ?: return null
             // 429 (limite de 60/min) e queda de rede nao sao "nao existe".
-            if (resposta.code !in 200..299) return null
-            val resultados = runCatching { JSONObject(resposta.body.orEmpty()).optJSONArray("results") }.getOrNull()
-                ?: return null
+            val resultados = buscarJson("$BASE/database/search?$parametros")?.optJSONArray("results") ?: return null
             val achados = SeletorDoDiscogs.todos(resultados, artist)
             if (achados.isNotEmpty()) return achados
         }
@@ -94,18 +91,15 @@ class DiscogsService internal constructor(
      */
     override suspend fun outrosNomes(artista: String): List<String> {
         if (!chaveConfigurada || artista.isBlank()) return emptyList()
-        val chave = com.example.ytdown.utils.MetadataUtils.chaveDeArtista(artista)
+        val chave = MetadataUtils.chaveDeArtista(artista)
         variacoes[chave]?.let { return it }
 
         delay(INTERVALO_MS)
-        val busca = runCatching {
-            http.get("$BASE/database/search?type=artist&q=${URLEncoder.encode(artista, "UTF-8")}")
-        }.getOrNull()?.takeIf { it.code in 200..299 } ?: return emptyList()
-        val resultados = runCatching { JSONObject(busca.body.orEmpty()).optJSONArray("results") }.getOrNull()
-            ?: return emptyList()
+        val resultados = buscarJson("$BASE/database/search?type=artist&q=${URLEncoder.encode(artista, "UTF-8")}")
+            ?.optJSONArray("results") ?: return emptyList()
         // So o artista de mesmo nome: a busca textual traz "Resurrection (2)".
         val id = (0 until resultados.length()).map { resultados.getJSONObject(it) }
-            .firstOrNull { com.example.ytdown.utils.MetadataUtils.chaveDeArtista(it.optString("title")) == chave }
+            .firstOrNull { MetadataUtils.chaveDeArtista(it.optString("title")) == chave }
             ?.optLong("id")
         if (id == null) {
             variacoes[chave] = emptyList()
@@ -113,14 +107,19 @@ class DiscogsService internal constructor(
         }
 
         delay(INTERVALO_MS)
-        val pagina = runCatching { http.get("$BASE/artists/$id") }.getOrNull()
-            ?.takeIf { it.code in 200..299 } ?: return emptyList()
-        val nomes = runCatching { JSONObject(pagina.body.orEmpty()).optJSONArray("namevariations") }.getOrNull()
+        val pagina = buscarJson("$BASE/artists/$id") ?: return emptyList()
+        val nomes = pagina.optJSONArray("namevariations")
             ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
             .orEmpty()
         variacoes[chave] = nomes
         return nomes
     }
+
+    /** O corpo JSON de uma resposta 2xx; null em erro HTTP, queda de rede ou corpo ilegivel. */
+    private suspend fun buscarJson(url: String): JSONObject? =
+        runCatching { http.get(url) }.getOrNull()
+            ?.takeIf { it.code in 200..299 }
+            ?.let { runCatching { JSONObject(it.body.orEmpty()) }.getOrNull() }
 
     private companion object {
         const val BASE = "https://api.discogs.com"

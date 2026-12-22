@@ -7,27 +7,17 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 /**
- * MusicBrainz Service — origem das tags da biblioteca.
- *
- * Documentação oficial: https://musicbrainz.org/doc/MusicBrainz_API
- *
- * Rate Limit: 1 request por segundo (OBRIGATÓRIO)
- * User-Agent: Obrigatório para identificação
- *
- * Endpoints utilizados:
- * - /ws/2/recording - Identifica a faixa e o lançamento de origem
- * - /ws/2/artist - Resolve o mbid do artista pelo nome
- * - /ws/2/artist/{mbid} - Tags e gêneros do artista (MetadataFixWorker)
- *
- * A busca por área, release-group e tag saiu junto com a aba de descoberta:
- * eram usadas só por ela, e endpoint sem chamador vira código que ninguém
- * exercita mas todo mundo precisa manter.
+ * MusicBrainz: origem das tags da biblioteca (https://musicbrainz.org/doc/MusicBrainz_API).
+ * Rate limit obrigatorio de 1 pedido por segundo, com User-Agent identificado.
+ * Usa /ws/2/recording (faixa e lancamento de origem) e /ws/2/release (numero da faixa).
  */
 @Singleton
 class MusicBrainzService internal constructor(
@@ -36,10 +26,7 @@ class MusicBrainzService internal constructor(
 ) {
 
     @Inject
-    constructor() : this(
-        OkHttpMusicBrainzClient(userAgent = USER_AGENT),
-        Dispatchers.IO,
-    )
+    constructor() : this(OkHttpMusicBrainzClient(userAgent = USER_AGENT), Dispatchers.IO)
 
     /** Resultado da leitura de uma resposta de busca do MusicBrainz. */
     internal sealed interface SearchOutcome {
@@ -49,24 +36,27 @@ class MusicBrainzService internal constructor(
     }
 
     /** Par (recording, release) escolhido como origem da faixa. */
-    internal data class ReleaseChoice(
-        val recording: JSONObject,
-        val release: JSONObject,
-    )
+    internal data class ReleaseChoice(val recording: JSONObject, val release: JSONObject)
 
     companion object {
         private const val USER_AGENT = "YTDown/1.0.0 (allanosan@email.com)"
         private const val BASE = "https://musicbrainz.org/ws/2"
         private const val REQUEST_DELAY_MS = 1100L
+
         // 5 tentativas com espera crescente (~15 s no total): o 503 do
         // MusicBrainz dura minutos, e 3 em ~4,5 s deixavam o reparo sem fonte.
         private const val MAX_TENTATIVAS = 5
         private const val BACKOFF_MS = 1500L
 
+        /** Secondary-types que nunca sao o album de origem da faixa. */
+        private val TIPOS_REJEITADOS = setOf("compilation", "live")
+
+        /** MBID fixo do artista especial "Various Artists" no MusicBrainz. */
+        private const val VARIOUS_ARTISTS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
+
         /**
-         * O titulo sem "The " no comeco, ou null se nao comeca assim. So o
-         * artigo ingles: "O"/"A" em portugues fazem parte do nome com mais
-         * frequencia ("O Segredo", "A Resposta") e o MusicBrainz os mantem.
+         * O titulo sem "The " no comeco, ou null se nao comeca assim. So o artigo
+         * ingles: "O"/"A" fazem parte do nome com mais frequencia ("O Segredo").
          */
         internal fun semArtigoInicial(title: String): String? {
             val limpo = MetadataUtils.tituloParaBusca(title).trim()
@@ -78,42 +68,44 @@ class MusicBrainzService internal constructor(
             value.replace("\\", "\\\\").replace("\"", "\\\"")
 
         /**
-         * Monta a query Lucene de recording. Sem artista a cláusula é omitida —
-         * buscar `artist:""` depende de o servidor tolerar frase vazia.
-         */
-        /**
-         * Le a resposta de busca distinguindo estrangulamento de ausencia real.
-         *
-         * O MusicBrainz responde ao rate limit com `{"error": "...busy..."}` — e
-         * nem sempre com status 5xx: a mesma query devolveu 503 com corpo valido
-         * e 200 com corpo de erro. Colapsar os dois em "sem resultado" fazia a
-         * banda parecer inexistente de forma intermitente.
+         * Le a resposta de busca distinguindo estrangulamento de ausencia real. O rate limit
+         * vem como `{"error": "...busy..."}`, as vezes com HTTP 200; colapsar isso em "sem
+         * resultado" fazia a banda parecer inexistente de forma intermitente.
          */
         internal fun parseSearchResponse(body: String?, httpCode: Int): SearchOutcome {
-            val json = body?.takeIf { it.isNotBlank() }?.let {
-                runCatching { JSONObject(it) }.getOrNull()
-            }
-            if (json != null && json.has("error")) return SearchOutcome.RateLimited
-            if (httpCode !in 200..299) return SearchOutcome.RateLimited
-            val recordings = json?.optJSONArray("recordings") ?: return SearchOutcome.Empty
-            if (recordings.length() == 0) return SearchOutcome.Empty
-            return SearchOutcome.Ok(recordings)
+            val json = body?.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (json?.has("error") == true || httpCode !in 200..299) return SearchOutcome.RateLimited
+            val recordings = json?.optJSONArray("recordings")
+            return if (recordings == null || recordings.length() == 0) SearchOutcome.Empty else SearchOutcome.Ok(recordings)
         }
 
+        /** Todos os pares (recording, release) das gravacoes que passam em [aceita]. */
+        private fun pares(recordings: JSONArray, aceita: (JSONObject) -> Boolean): List<ReleaseChoice> =
+            objetos(recordings).filter(aceita).flatMap { recording ->
+                objetos(recording.optJSONArray("releases")).map { ReleaseChoice(recording, it) }
+            }
+
+        private fun objetos(array: JSONArray?): List<JSONObject> =
+            if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+
+        /** Distancia entre a duracao da gravacao e a do arquivo; sem uma das duas, vai para o fim. */
+        private fun distanciaDeTempo(par: ReleaseChoice, duracaoMs: Long?): Long {
+            val dela = par.recording.optLong("length", 0L)
+            return if (duracaoMs == null || duracaoMs <= 0 || dela <= 0) Long.MAX_VALUE else abs(dela - duracaoMs)
+        }
+
+        /** Data vazia vai para o fim: sem data nao da para provar que e a origem. */
+        private fun data(par: ReleaseChoice): String = par.release.optString("date").ifBlank { "9999" }
+
+        private fun ehOriginal(release: JSONObject): Boolean =
+            secondaryTypes(release).none { it in TIPOS_REJEITADOS } && !deVariosArtistas(release)
+
         /**
-         * Escolhe de qual gravacao/lancamento a faixa saiu originalmente.
-         *
-         * A coletanea nem sempre esta dentro de um recording: para "Enough Is
-         * Enough" do Whitecross cada recording traz um release so, e o primeiro
-         * da lista e "The Very Best Of Whitecross". Pegar `recordings[0]`
-         * gravava a coletanea como album. A selecao percorre todos os pares
-         * (recording, release), descarta os tipos rejeitados e fica com a data
-         * mais antiga — o lancamento original, nao a regravacao nem a coletanea.
-         *
-         * Titulo generico casa por aproximacao com outra musica ("Baby Back Now"
-         * numa busca por "Now!" dos Scorpions, de 1965): sem conferir o titulo
-         * do recording, a mais antiga vencia. So valem recordings com o titulo
-         * buscado; sem nenhum, vale tudo (melhor que album vazio).
+         * Escolhe de qual gravacao/lancamento a faixa saiu originalmente: percorre todos os
+         * pares (recording, release), descarta coletanea/ao vivo e fica com o mais antigo.
+         * Pegar `recordings[0]` gravava "The Very Best Of Whitecross" como album.
+         * So valem recordings com o titulo buscado: titulo generico casava outra musica
+         * ("Baby Back Now" numa busca por "Now!" dos Scorpions).
          */
         internal fun pickOriginalRecording(
             recordings: JSONArray,
@@ -122,122 +114,61 @@ class MusicBrainzService internal constructor(
             duracaoMs: Long? = null,
             marcaAoVivo: String? = null,
         ): ReleaseChoice? {
-            val pares = mutableListOf<ReleaseChoice>()
-            for (i in 0 until recordings.length()) {
-                val recording = recordings.optJSONObject(i) ?: continue
-                // chaveDeTitulo e nao equals cru: a busca vai com apostrofo
-                // ASCII e o album de origem do "Judas' Kiss" usa U+2019 — so a
-                // coletanea casava e virava o album.
-                if (MetadataUtils.chaveDeTitulo(recording.optString("title")) !=
-                    MetadataUtils.chaveDeTitulo(title)
-                ) continue
-                val releases = recording.optJSONArray("releases") ?: continue
-                for (j in 0 until releases.length()) {
-                    releases.optJSONObject(j)?.let { pares.add(ReleaseChoice(recording, it)) }
-                }
-            }
-            // Nenhum titulo exato (ex.: sufixo "(stereo)"): aceita o titulo
-            // buscado seguido de sufixo de versao. "Vale tudo" devolvia outra
-            // musica da mesma banda e o arquivo ganhava o titulo dela.
-            if (pares.isEmpty()) {
-                for (i in 0 until recordings.length()) {
-                    val recording = recordings.optJSONObject(i) ?: continue
-                    if (!tituloComSufixoDeVersao(recording.optString("title"), title)) continue
-                    val releases = recording.optJSONArray("releases") ?: continue
-                    for (j in 0 until releases.length()) {
-                        releases.optJSONObject(j)?.let { pares.add(ReleaseChoice(recording, it)) }
-                    }
-                }
-            }
-            if (pares.isEmpty()) return null
-            // `artist:"Queen"` e frase Lucene: casa "Queen Latifah" e "The Queen
-            // Tribute Band". Sem conferir o credito, a gravacao mais antiga de
-            // OUTRO artista vencia e sobrescrevia titulo e artista do arquivo.
-            // Nenhum do artista buscado: nao ha match. Quem chama mantem o que
-            // ja sabia (ou tenta o fallback so por titulo, que confere o artista).
+            // chaveDeTitulo e nao equals cru: o album de origem do "Judas' Kiss" usa U+2019.
+            val chave = MetadataUtils.chaveDeTitulo(title)
+            // Nenhum titulo exato (ex.: "(stereo)"): aceita o titulo seguido de sufixo de versao.
+            // "Vale tudo" devolvia outra musica da mesma banda e o arquivo ganhava o titulo dela.
+            val pares = pares(recordings) { MetadataUtils.chaveDeTitulo(it.optString("title")) == chave }
+                .ifEmpty { pares(recordings) { tituloComSufixoDeVersao(it.optString("title"), title) } }
+            // `artist:"Queen"` e frase Lucene e casa "Queen Latifah": sem conferir o credito,
+            // a gravacao de OUTRO artista vencia. Nenhum do artista buscado: nao ha match.
             val doArtistaTodos = pares.filter { artistaBate(it.recording, artist) }
             if (doArtistaTodos.isEmpty()) return null
-            // Duracao do arquivo separa versoes com o mesmo titulo: "Blackout"
-            // de 1982, a regravacao do Comeblack (2011) e a do MTV Unplugged
-            // (2013) tem tempos diferentes. Sem nenhuma no tempo, vale tudo.
-            val doArtista = if (duracaoMs != null && duracaoMs > 0) {
-                doArtistaTodos.filter { duracaoBate(it.recording, duracaoMs) }.ifEmpty { doArtistaTodos }
-            } else doArtistaTodos
-            // Titulo marcado como ao vivo ("(MTV Unplugged)"): o ao vivo e o
-            // certo, e a regra de rejeitar "live" abaixo e que estava errada
-            // para essas faixas — 19 do Unplugged foram para discos de estudio.
+            val duracao = duracaoMs?.takeIf { it > 0 }
+            // A duracao separa versoes de mesmo titulo ("Blackout" de 1982, Comeblack, Unplugged).
+            val doArtista = duracao
+                ?.let { d -> doArtistaTodos.filter { duracaoBate(it.recording, d) }.ifEmpty { doArtistaTodos } }
+                ?: doArtistaTodos
+            // Titulo marcado como ao vivo: o ao vivo e o certo (19 do Unplugged iam para estudio).
+            // Sem filtro de duracao: o video do Unplugged costuma vir cortado.
             if (marcaAoVivo != null) {
-                // Sem filtro de duracao aqui: o video do Unplugged costuma vir
-                // cortado (sem a fala antes da musica) e nao bate o tempo.
                 val vivos = doArtistaTodos.filter { "live" in secondaryTypes(it.release) }
                 if (vivos.isNotEmpty()) {
-                    // "Wind of Change" tem 13 ao vivo com o mesmo tempo; o mais
-                    // antigo era um de 1993. O disco que leva o nome da marca
-                    // ("Unplugged") vence; depois o tempo mais proximo; depois a data.
+                    // "Wind of Change" tem 13 ao vivo com o mesmo tempo: o disco com o nome da
+                    // marca ("Unplugged") vence; depois o tempo mais proximo; depois a data.
                     val palavras = MetadataUtils.normalizeForMatch(marcaAoVivo)
                         .split(Regex("""\W+""")).filter { it.length >= 4 && it !in setOf("live", "vivo") }
                     return vivos.sortedWith(
                         compareByDescending<ReleaseChoice> { par ->
                             val nome = MetadataUtils.normalizeForMatch(tituloDoAlbum(par.release))
                             palavras.isNotEmpty() && palavras.all { it in nome }
-                        }.thenBy { par ->
-                            val dela = par.recording.optLong("length", 0L)
-                            if (duracaoMs == null || duracaoMs <= 0 || dela <= 0) Long.MAX_VALUE
-                            else kotlin.math.abs(dela - duracaoMs)
-                        }.thenBy { it.release.optString("date").ifBlank { "9999" } }
+                        }.thenBy { distanciaDeTempo(it, duracaoMs) }.thenBy(::data)
                     ).first()
                 }
             }
-            val originais = doArtista.filter { par ->
-                secondaryTypes(par.release).none { it in TIPOS_REJEITADOS } &&
-                    !deVariosArtistas(par.release)
-            }
-            // Single/broadcast do mesmo ano e mais antigo que a reemissao de
-            // estudio — e o original de 1982 esta sem data. Sem preferencia por
-            // album, o single virava a tag ("No One Like You / Toccami Toccami"
-            // em vez de "Blackout"). Album de estudio vence; sem nenhum, vale
-            // qualquer original; sem original, a coletanea ainda e melhor que
-            // album vazio.
+            val originais = doArtista.filter { ehOriginal(it.release) }
+            // Single do mesmo ano e mais antigo que a reemissao de estudio (e o original esta
+            // sem data): album de estudio vence; sem ele, qualquer original; senao a coletanea.
             val albuns = originais.filter { primaryType(it.release) == "album" }
-            // A duracao separa VERSOES (ao vivo, regravacao), nao lancamentos da
-            // mesma gravacao. "Is There Anybody There": o video tem 238 s e o
-            // Lovedrive 247 s, fora da tolerancia; no tempo so sobravam
-            // coletaneas e o single, e a faixa ia para eles. Sem album original
-            // nem ao vivo no tempo, vale o album original de tempo mais proximo.
-            if (albuns.isEmpty() && duracaoMs != null && duracaoMs > 0 &&
-                doArtista.none { "live" in secondaryTypes(it.release) }
-            ) {
-                val albunsOriginais = doArtistaTodos.filter { par ->
-                    primaryType(par.release) == "album" &&
-                        secondaryTypes(par.release).none { it in TIPOS_REJEITADOS } &&
-                        !deVariosArtistas(par.release)
-                }
-                if (albunsOriginais.isNotEmpty()) {
-                    return albunsOriginais.minWithOrNull(
-                        compareBy<ReleaseChoice> { par ->
-                            val dela = par.recording.optLong("length", 0L)
-                            if (dela <= 0) Long.MAX_VALUE else kotlin.math.abs(dela - duracaoMs)
-                        }.thenBy { it.release.optString("date").ifBlank { "9999" } }
-                    )
-                }
+            // A duracao separa VERSOES, nao lancamentos da mesma gravacao: "Is There Anybody There"
+            // tem 238 s no video e 247 s no Lovedrive. Sem album nem ao vivo no tempo, vale o
+            // album original de tempo mais proximo.
+            if (albuns.isEmpty() && duracao != null &&doArtista.none { "live" in secondaryTypes(it.release) }) {
+                doArtistaTodos
+                    .filter { primaryType(it.release) == "album" && ehOriginal(it.release) }
+                    .minWithOrNull(compareBy<ReleaseChoice> { distanciaDeTempo(it, duracaoMs) }.thenBy(::data))
+                    ?.let { return it }
             }
-            val candidatos = albuns.ifEmpty { originais }.ifEmpty { doArtista }
-            return candidatos.minByOrNull { par ->
-                // Data vazia vai para o fim: sem data nao da para provar que e a origem.
-                par.release.optString("date").ifBlank { "9999" }
-            }
+            return albuns.ifEmpty { originais }.ifEmpty { doArtista }.minByOrNull(::data)
         }
 
         /**
-         * A gravacao tem a duracao do arquivo? Tolerancia de 5 s ou 3% (o que
-         * for maior): video do YouTube costuma ter silencio ou vinheta a mais.
-         * Gravacao sem duracao no MusicBrainz nao e descartada.
+         * A gravacao tem a duracao do arquivo? Tolerancia de 5 s ou 3% (o maior): o video
+         * costuma ter silencio ou vinheta a mais. Gravacao sem duracao nao e descartada.
          */
         internal fun duracaoBate(recording: JSONObject, duracaoMs: Long): Boolean {
             val dela = recording.optLong("length", 0L)
-            if (dela <= 0L) return true
-            val tolerancia = maxOf(5_000L, duracaoMs * 3 / 100)
-            return kotlin.math.abs(dela - duracaoMs) <= tolerancia
+            return dela <= 0L || abs(dela - duracaoMs) <= maxOf(5_000L, duracaoMs * 3 / 100)
         }
 
         /** "Love of My Life (stereo)" / "[Remastered]" / " - Live" ainda sao "Love of My Life". */
@@ -250,133 +181,81 @@ class MusicBrainzService internal constructor(
         }
 
         /**
-         * O artista buscado e um dos creditados no recording? Sem artista
-         * buscado (fallback so por titulo) qualquer um vale — quem chama
-         * confere depois. "The " inicial e ignorado: o YouTube e o MusicBrainz
-         * divergem em "The Scorpions" / "Scorpions".
+         * O artista buscado e um dos creditados? Sem artista buscado (fallback so por titulo)
+         * qualquer um vale. "The " e ignorado: "The Scorpions" / "Scorpions".
          */
         internal fun artistaBate(recording: JSONObject, artist: String): Boolean {
             if (artist.isBlank()) return true
             val creditos = recording.optJSONArray("artist-credit") ?: return true
-            val buscado = chaveDeArtista(artist)
-            val nomes = (0 until creditos.length()).mapNotNull { i ->
-                creditos.optJSONObject(i)?.let { c ->
-                    c.optJSONObject("artist")?.optString("name")?.ifBlank { null }
-                        ?: c.optString("name")
-                }
+            val buscado = MetadataUtils.chaveDeArtista(artist)
+            return objetos(creditos).any { c ->
+                val nome = c.optJSONObject("artist")?.optString("name")?.ifBlank { null } ?: c.optString("name")
+                MetadataUtils.chaveDeArtista(nome) == buscado
             }
-            return nomes.any { chaveDeArtista(it) == buscado }
         }
 
         /**
-         * O `artist` do credito que corresponde ao artista buscado.
-         *
-         * [artistaBate] aceita a gravacao se o buscado e QUALQUER creditado,
-         * mas a tag recebia sempre o primeiro: "Klaus Meine & Scorpions"
-         * mandava a faixa para "Klaus Meine". Sem buscado, fica o primeiro.
+         * O `artist` do credito que corresponde ao buscado; sem buscado, o primeiro.
+         * A tag recebia sempre o primeiro: "Klaus Meine & Scorpions" ia para "Klaus Meine".
          */
         internal fun creditoDoArtista(recording: JSONObject, artist: String): JSONObject? {
-            val creditos = recording.optJSONArray("artist-credit") ?: return null
-            val artistas = (0 until creditos.length()).mapNotNull { i ->
-                creditos.optJSONObject(i)?.optJSONObject("artist")
-            }
-            if (artist.isNotBlank()) {
-                val buscado = chaveDeArtista(artist)
-                artistas.firstOrNull { chaveDeArtista(it.optString("name")) == buscado }?.let { return it }
-            }
-            return artistas.firstOrNull()
+            val artistas = objetos(recording.optJSONArray("artist-credit") ?: return null)
+                .mapNotNull { it.optJSONObject("artist") }
+            val buscado = MetadataUtils.chaveDeArtista(artist)
+            return artistas.firstOrNull { artist.isNotBlank() && MetadataUtils.chaveDeArtista(it.optString("name")) == buscado }
+                ?: artistas.firstOrNull()
         }
 
-        /**
-         * Nome do disco, nao da edicao: "Humanity: Hour I" tem edicoes chamadas
-         * "Humanity Hour I" e "Humanity - Hour I", e usar o da edicao partia o
-         * album em dois na biblioteca (visto no aparelho).
-         */
+        /** Nome do disco, nao da edicao: "Humanity Hour I" e "Humanity - Hour I" partiam o album em dois. */
         internal fun tituloDoAlbum(release: JSONObject): String =
             release.optJSONObject("release-group")?.optString("title")?.ifBlank { null }
                 ?: release.optString("title")
 
-        private fun chaveDeArtista(nome: String): String = MetadataUtils.chaveDeArtista(nome)
-
-        /** Secondary-types que nunca sao o album de origem da faixa. */
-        private val TIPOS_REJEITADOS = setOf("compilation", "live")
-
-        /** MBID fixo do artista especial "Various Artists" no MusicBrainz. */
-        private const val VARIOUS_ARTISTS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
-
-        /**
-         * Coletanea de varios artistas nem sempre tem secondary-type
-         * "compilation": "96% Puddel Rock" so se denuncia pelo credito do
-         * lancamento, e vencia "Crazy World" em "Wind of Change".
-         */
-        internal fun deVariosArtistas(release: JSONObject): Boolean {
-            val creditos = release.optJSONArray("artist-credit") ?: return false
-            return (0 until creditos.length()).any { i ->
-                val artista = creditos.optJSONObject(i)?.optJSONObject("artist")
+        /** Coletanea de varios artistas nem sempre tem o tipo "compilation" ("96% Puddel Rock"). */
+        internal fun deVariosArtistas(release: JSONObject): Boolean =
+            objetos(release.optJSONArray("artist-credit")).any { credito ->
+                val artista = credito.optJSONObject("artist")
                 artista?.optString("id") == VARIOUS_ARTISTS_MBID ||
                     artista?.optString("name").equals("Various Artists", ignoreCase = true)
             }
-        }
 
         internal fun secondaryTypes(release: JSONObject): List<String> {
-            val tipos = release.optJSONObject("release-group")
-                ?.optJSONArray("secondary-types")
-                ?: return emptyList()
+            val tipos = release.optJSONObject("release-group")?.optJSONArray("secondary-types") ?: return emptyList()
             return (0 until tipos.length()).map { tipos.optString(it).lowercase() }
         }
 
         internal fun primaryType(release: JSONObject): String =
-            release.optJSONObject("release-group")
-                ?.optString("primary-type")
-                ?.lowercase().orEmpty()
+            release.optJSONObject("release-group")?.optString("primary-type")?.lowercase().orEmpty()
 
+        /** Query Lucene de recording. Sem artista a clausula sai: `artist:""` depende do servidor. */
         internal fun buildRecordingQuery(title: String, artist: String): String {
             val recording = "recording:\"${escapeLucenePhrase(title.trim())}\""
             val cleanArtist = artist.trim()
             if (cleanArtist.isEmpty()) return recording
             return "$recording AND artist:\"${escapeLucenePhrase(cleanArtist)}\""
         }
-    }
 
-    suspend fun searchArtistId(name: String): String? = withContext(io) {
-        try {
-            delay(REQUEST_DELAY_MS)
-            val query = java.net.URLEncoder.encode(name, "UTF-8")
-            val url = "$BASE/artist/?query=artist:\"$query\"&fmt=json"
-            val json = fetchJson(url) ?: return@withContext null
-            val artists = json.optJSONArray("artists") ?: return@withContext null
-            if (artists.length() == 0) return@withContext null
-            
-            // Retorna o MBID do primeiro resultado (melhor correspondência)
-            artists.getJSONObject(0).optString("id")
-        } catch (e: Exception) {
-            null
-        }
+        // limit=100: o padrao (25) devolveu 25 de 141 gravacoes de "Wind of Change" e nenhuma
+        // trazia o Crazy World, entao a coletanea vencia.
+        private fun urlDeBusca(title: String, artist: String): String =
+            "$BASE/recording/?query=${URLEncoder.encode(buildRecordingQuery(title, artist), "UTF-8")}" +
+                "&fmt=json&limit=100&inc=artists+releases+release-groups"
     }
 
     suspend fun searchRecording(title: String, artist: String): MusicBrainzRecording? =
         (consultarRecording(title, artist) as? BuscaDeGravacao.Encontrada)?.gravacao
 
     /**
-     * Como [searchRecording], mas separa "nao existe" de "nao respondeu".
-     *
-     * As duas voltavam nulo, e o reparo da biblioteca nao tinha como saber
-     * que o servidor estava fora: seguia faixa por faixa, ~15 s cada, sem
-     * conferir nada.
+     * Como [searchRecording], mas separa "nao existe" de "nao respondeu": com os dois nulos
+     * o reparo nao via o servidor fora e seguia faixa por faixa, ~15 s cada.
      */
-    suspend fun consultarRecording(
-        title: String,
-        artist: String,
-        duracaoMs: Long? = null,
-    ): BuscaDeGravacao {
-        // "(MTV Unplugged)" sai da busca (o MusicBrainz grava so "Blackout")
-        // mas vira preferencia pelo lancamento ao vivo na escolha.
+    suspend fun consultarRecording(title: String, artist: String, duracaoMs: Long? = null): BuscaDeGravacao {
+        // "(MTV Unplugged)" sai da busca mas vira preferencia pelo ao vivo na escolha.
         val aoVivo = MetadataUtils.marcaDeAoVivo(title)
         val semMarca = MetadataUtils.semMarcaDeAoVivo(title)
         val primeira = consultarRecordingUmaVez(semMarca, artist, duracaoMs, aoVivo)
         if (primeira != BuscaDeGravacao.NaoEncontrada) return primeira
-        // "The Death Of The Dying" no YouTube e "Death of the Dying" no
-        // MusicBrainz (Resurrection Band): a frase Lucene exige o titulo exato.
+        // "The Death Of The Dying" no YouTube e "Death of the Dying" no MusicBrainz.
         val semArtigo = semArtigoInicial(semMarca) ?: return primeira
         return consultarRecordingUmaVez(semArtigo, artist, duracaoMs, aoVivo)
     }
@@ -387,99 +266,61 @@ class MusicBrainzService internal constructor(
         duracaoMs: Long?,
         aoVivo: String?,
     ): BuscaDeGravacao = withContext(io) {
-        // Sem a marcacao de versao do YouTube na query E no picker: com ela a
-        // frase Lucene nao casava e o titulo exato do recording nunca batia.
-        val title = MetadataUtils.tituloParaBusca(title)
-        return@withContext try {
-            delay(1100L) // Rate limit
-            val query = buildRecordingQuery(title, artist)
-            // limit=100: o padrao (25) devolveu 25 de 141 gravacoes de "Wind of
-            // Change" e nenhuma trazia o Crazy World — a coletanea vencia.
-            val url = "https://musicbrainz.org/ws/2/recording/?query=${java.net.URLEncoder.encode(query, "UTF-8")}&fmt=json&limit=100&inc=artists+releases+release-groups"
-
-            // Sob rate limit a resposta e um corpo de erro, as vezes com HTTP 200.
-            // Desistir na primeira fazia a banda parecer inexistente.
-            var recordings: JSONArray? = null
-            for (tentativa in 0 until MAX_TENTATIVAS) {
-                if (tentativa > 0) delay(BACKOFF_MS * tentativa)
-                val resposta = http.get(url)
-                when (val resultado = parseSearchResponse(resposta.body, resposta.code)) {
-                    is SearchOutcome.Ok -> {
-                        recordings = resultado.recordings
-                        break
-                    }
-                    SearchOutcome.Empty -> return@withContext BuscaDeGravacao.NaoEncontrada
-                    SearchOutcome.RateLimited -> continue
-                }
+        // Sem a marcacao de versao do YouTube na query E no picker: com ela a frase
+        // Lucene nao casava e o titulo exato do recording nunca batia.
+        val titulo = MetadataUtils.tituloParaBusca(title)
+        try {
+            val encontrados = when (val busca = buscarComRetentativa(urlDeBusca(titulo, artist))) {
+                is SearchOutcome.Ok -> busca.recordings
+                SearchOutcome.Empty -> return@withContext BuscaDeGravacao.NaoEncontrada
+                SearchOutcome.RateLimited -> return@withContext BuscaDeGravacao.SemResposta
             }
-            val encontrados = recordings ?: return@withContext BuscaDeGravacao.SemResposta
-
-            val escolha = pickOriginalRecording(encontrados, artist, title, duracaoMs, aoVivo)
+            val escolha = pickOriginalRecording(encontrados, artist, titulo, duracaoMs, aoVivo)
                 ?: return@withContext BuscaDeGravacao.NaoEncontrada
             val item = escolha.recording
-            val recordingMbid = item.optString("id")
-            val release: JSONObject? = escolha.release
-            val releaseMbid = release?.optString("id")
-            val releaseGroupId = release?.optJSONObject("release-group")?.optString("id")
-            
-            val artistObject = item.optJSONArray("artist-credit")?.optJSONObject(0)
-            val artistMetadata = creditoDoArtista(item, artist)
-            val artistMbid = artistMetadata?.optString("id")
-
-            // Extrair ano do release (first-release-date do release ou date)
-            val releaseDate = release?.optString("date") ?: ""
-            val year = releaseDate.takeIf { it.length >= 4 }?.substring(0, 4)
-
-            // PASSO 2: Obter número da faixa via endpoint /release (conforme solicitado pelo usuário)
-            var trackNumber: String? = null
-            var discNumber: String? = null
-            
-            if (releaseMbid != null) {
-                delay(REQUEST_DELAY_MS)
-                val releaseUrl = "$BASE/release/$releaseMbid?inc=recordings+media&fmt=json"
-                val releaseJson = fetchJsonComRetentativa(releaseUrl)
-                val media = releaseJson?.optJSONArray("media")
-                if (media != null) {
-                    outer@for (m in 0 until media.length()) {
-                        val medium = media.getJSONObject(m)
-                        val tracks = medium.optJSONArray("tracks") ?: continue
-                        for (t in 0 until tracks.length()) {
-                            val track = tracks.getJSONObject(t)
-                            if (track.optJSONObject("recording")?.optString("id") == recordingMbid) {
-                                trackNumber = track.optString("number")
-                                discNumber = medium.optInt("position", 1).toString().takeIf { it != "1" }
-                                break@outer
-                            }
-                        }
-                    }
-                }
-            }
-
+            val release = escolha.release
+            val credito = creditoDoArtista(item, artist)
+            val (faixa, disco) = faixaEDisco(release.optString("id"), item.optString("id"))
             BuscaDeGravacao.Encontrada(
                 MusicBrainzRecording(
                     title = item.optString("title"),
-                    artist = artistMetadata?.optString("name") ?: artistObject?.optString("name") ?: artist,
-                    album = release?.let { tituloDoAlbum(it) } ?: "",
-                    releaseId = releaseMbid,
-                    releaseGroupId = releaseGroupId,
-                    artistId = artistMbid,
-                    year = year,
-                    trackNumber = trackNumber,
-                    discNumber = discNumber
+                    artist = credito?.optString("name")
+                        ?: item.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name")
+                        ?: artist,
+                    album = tituloDoAlbum(release),
+                    releaseId = release.optString("id"),
+                    releaseGroupId = release.optJSONObject("release-group")?.optString("id"),
+                    artistId = credito?.optString("id"),
+                    year = release.optString("date").takeIf { it.length >= 4 }?.substring(0, 4),
+                    trackNumber = faixa,
+                    discNumber = disco,
                 )
             )
         } catch (e: Exception) {
-            // Rede caiu ou resposta ilegivel: nao da para dizer que a faixa
-            // nao existe.
+            // Rede caiu ou resposta ilegivel: nao da para dizer que a faixa nao existe.
             LocalLogger.debug("MusicBrainz sem resposta: ${e.message}", tag = "MusicBrainz")
             BuscaDeGravacao.SemResposta
         }
     }
 
     /**
-     * Opcoes de album para a correcao de uma faixa (ver [candidatosDeAlbum]).
-     * `null` quando o MusicBrainz nao respondeu — diferente de "nao achou",
-     * que e lista vazia: a tela pede nova tentativa em vez de desistir.
+     * Busca de recording com retentativa: sob rate limit a resposta e um corpo de erro,
+     * as vezes com HTTP 200, e desistir na primeira fazia a banda parecer inexistente.
+     * Devolve [SearchOutcome.RateLimited] quando as tentativas acabam.
+     */
+    private suspend fun buscarComRetentativa(url: String): SearchOutcome {
+        repeat(MAX_TENTATIVAS) { tentativa ->
+            delay(if (tentativa == 0) REQUEST_DELAY_MS else BACKOFF_MS * tentativa)
+            val resposta = runCatching { http.get(url) }.getOrNull() ?: return@repeat
+            val resultado = parseSearchResponse(resposta.body, resposta.code)
+            if (resultado != SearchOutcome.RateLimited) return resultado
+        }
+        return SearchOutcome.RateLimited
+    }
+
+    /**
+     * Opcoes de album para a correcao de uma faixa (ver [candidatosDeAlbum]). `null` quando o
+     * MusicBrainz nao respondeu, lista vazia quando nao achou: a tela pede nova tentativa.
      */
     suspend fun buscarCandidatos(title: String, artist: String): List<CandidatoDeAlbum>? {
         val primeira = buscarCandidatosUmaVez(title, artist)
@@ -490,42 +331,16 @@ class MusicBrainzService internal constructor(
 
     private suspend fun buscarCandidatosUmaVez(title: String, artist: String): List<CandidatoDeAlbum>? = withContext(io) {
         val titulo = MetadataUtils.tituloParaBusca(title)
-        val query = buildRecordingQuery(titulo, artist)
-        val url = "$BASE/recording/?query=${java.net.URLEncoder.encode(query, "UTF-8")}" +
-            "&fmt=json&limit=100&inc=artists+releases+release-groups"
-        for (tentativa in 0 until MAX_TENTATIVAS) {
-            delay(if (tentativa == 0) REQUEST_DELAY_MS else BACKOFF_MS * tentativa)
-            val resposta = runCatching { http.get(url) }.getOrNull() ?: continue
-            when (val resultado = parseSearchResponse(resposta.body, resposta.code)) {
-                is SearchOutcome.Ok -> return@withContext candidatosDeAlbum(resultado.recordings, artist, titulo)
-                SearchOutcome.Empty -> return@withContext emptyList()
-                SearchOutcome.RateLimited -> continue
-            }
+        when (val busca = buscarComRetentativa(urlDeBusca(titulo, artist))) {
+            is SearchOutcome.Ok -> candidatosDeAlbum(busca.recordings, artist, titulo)
+            SearchOutcome.Empty -> emptyList()
+            SearchOutcome.RateLimited -> null
         }
-        null
     }
 
     /** O candidato escolhido como [MusicBrainzRecording], com faixa e disco do lancamento. */
     suspend fun gravacaoDoCandidato(candidato: CandidatoDeAlbum): MusicBrainzRecording = withContext(io) {
-        delay(REQUEST_DELAY_MS)
-        val media = fetchJsonComRetentativa("$BASE/release/${candidato.releaseId}?inc=recordings+media&fmt=json")
-            ?.optJSONArray("media")
-        var faixa: String? = null
-        var disco: String? = null
-        if (media != null) {
-            achou@ for (m in 0 until media.length()) {
-                val medium = media.optJSONObject(m) ?: continue
-                val tracks = medium.optJSONArray("tracks") ?: continue
-                for (t in 0 until tracks.length()) {
-                    val track = tracks.optJSONObject(t) ?: continue
-                    if (track.optJSONObject("recording")?.optString("id") == candidato.recordingId) {
-                        faixa = track.optString("number")
-                        disco = medium.optInt("position", 1).toString().takeIf { it != "1" }
-                        break@achou
-                    }
-                }
-            }
-        }
+        val (faixa, disco) = faixaEDisco(candidato.releaseId, candidato.recordingId)
         MusicBrainzRecording(
             title = candidato.titulo,
             artist = candidato.artista,
@@ -539,54 +354,22 @@ class MusicBrainzService internal constructor(
         )
     }
 
-    suspend fun getArtistDetails(mbid: String): MBBandDetails? = withContext(io) {
-        val json = lookupArtist(mbid, inc = "tags,genres,aliases,url-rels") ?: return@withContext null
-        parseArtistDetails(json)
-    }
-
-    /**
-     * Obtém as tags de um artista usando seu MBID.
-     * @param mbid MusicBrainz ID do artista
-     * @return Lista de tags do artista
-     */
-    suspend fun getArtistTags(mbid: String): List<String> = withContext(io) {
-        val details = getArtistDetails(mbid)
-        details?.tags ?: emptyList()
-    }
-
-    /**
-     * Obtém as tags de um artista pelo nome.
-     * Primeiro busca o MBID pelo nome, depois busca as tags.
-     * @param artistName Nome do artista
-     * @return Lista de tags do artista
-     */
-    suspend fun getArtistTagsByName(artistName: String): List<String> = withContext(io) {
-        try {
-            val mbid = searchArtistId(artistName) ?: return@withContext emptyList()
-            getArtistTags(mbid)
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    // =====================================================
-    // AREAS - Países e regiões
-    // =====================================================
-
-// =====================================================
-    // PRIVATE HELPERS - Métodos auxiliares
-    // =====================================================
-    
-    private suspend fun lookupArtist(mbid: String, inc: String): JSONObject? {
+    /** Numero da faixa e do disco (null se for o 1) da gravacao dentro do lancamento. */
+    private suspend fun faixaEDisco(releaseId: String, recordingId: String): Pair<String?, String?> {
         delay(REQUEST_DELAY_MS)
-        return fetchJson("$BASE/artist/$mbid?inc=$inc&fmt=json")
+        val media = fetchJsonComRetentativa("$BASE/release/$releaseId?inc=recordings+media&fmt=json")
+            ?.optJSONArray("media")
+        for (medium in objetos(media)) {
+            val track = objetos(medium.optJSONArray("tracks"))
+                .firstOrNull { it.optJSONObject("recording")?.optString("id") == recordingId } ?: continue
+            return track.optString("number") to medium.optInt("position", 1).toString().takeIf { it != "1" }
+        }
+        return null to null
     }
 
     /**
-     * [fetchJson] com as mesmas retentativas da busca. O lookup do release
-     * (numero da faixa) desistia no primeiro 503 e a faixa ficava com album
-     * certo e sem numero — com o MusicBrainz recusando 10 de 14 pedidos
-     * (medido em 14/12), era o caso comum.
+     * GET com as mesmas retentativas da busca. O lookup do release desistia no primeiro 503
+     * e a faixa ficava sem numero: com 10 de 14 pedidos recusados (14/12), era o caso comum.
      */
     private suspend fun fetchJsonComRetentativa(urlString: String): JSONObject? {
         for (tentativa in 0 until MAX_TENTATIVAS) {
@@ -599,81 +382,11 @@ class MusicBrainzService internal constructor(
         }
         return null
     }
-
-    private suspend fun fetchJson(urlString: String): JSONObject? {
-        val resposta = http.get(urlString)
-        if (resposta.code != 200) return null
-        val body = resposta.body ?: return null
-        return runCatching { JSONObject(body) }.getOrNull()
-    }
-
-    private fun parseArtistDetails(json: JSONObject): MBBandDetails {
-        val tags = mutableListOf<String>()
-        val tagsArray = json.optJSONArray("tags")
-        if (tagsArray != null) {
-            for (i in 0 until tagsArray.length()) {
-                tags.add(tagsArray.getJSONObject(i).optString("name"))
-            }
-        }
-        
-        val genres = mutableListOf<String>()
-        val genresArray = json.optJSONArray("genres")
-        if (genresArray != null) {
-            for (i in 0 until genresArray.length()) {
-                genres.add(genresArray.getJSONObject(i).optString("name"))
-            }
-        }
-        
-        return MBBandDetails(
-            id = json.optString("id"),
-            name = json.optString("name"),
-            sortName = json.optString("sort-name", ""),
-            country = json.optString("country", ""),
-            type = json.optString("type", ""),
-            beginArea = json.optJSONObject("begin-area")?.optString("name"),
-            disambiguation = json.optString("disambiguation", ""),
-            tags = tags,
-            genres = genres,
-            aliases = json.optJSONArray("aliases")?.let { arr ->
-                (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }
-            } ?: emptyList(),
-            urls = parseUrls(json)
-        )
-    }
-
-    private fun parseUrls(artist: JSONObject): List<MBUrl> {
-        val urls = mutableListOf<MBUrl>()
-        val relations = artist.optJSONArray("relations") ?: return urls
-        
-        for (i in 0 until relations.length()) {
-            val rel = relations.getJSONObject(i)
-            val urlType = rel.optString("type")
-            if (urlType == "official homepage" || urlType == "wikipedia" || 
-                urlType == "discogs" || urlType == "allmusic" || urlType == "last.fm") {
-                val target = rel.optJSONObject("target")
-                if (target != null) {
-                    urls.add(MBUrl(
-                        type = urlType,
-                        url = target.optString("resource")
-                    ))
-                }
-            }
-        }
-        
-        return urls
-    }
-
 }
 
-// =====================================================
-// DATA MODELS - Modelos de dados
-// =====================================================
-
 /**
- * Desfecho de uma busca de gravacao no MusicBrainz.
- *
- * [SemResposta] (503 esgotado, rede fora) nao e [NaoEncontrada]: so a
- * segunda diz algo sobre a faixa.
+ * Desfecho de uma busca de gravacao no MusicBrainz. [SemResposta] (503 esgotado, rede
+ * fora) nao e [NaoEncontrada]: so a segunda diz algo sobre a faixa.
  */
 sealed interface BuscaDeGravacao {
     /** [recusadoPeloMusicBrainz]: veio do Discogs porque o MusicBrainz recusou. */
@@ -684,30 +397,3 @@ sealed interface BuscaDeGravacao {
     data object NaoEncontrada : BuscaDeGravacao
     data object SemResposta : BuscaDeGravacao
 }
-
-/**
- * Detalhes completos do artista/banda
- */
-data class MBBandDetails(
-    val id: String,
-    val name: String,
-    val sortName: String,
-    val country: String,
-    val type: String,
-    val beginArea: String?,
-    val disambiguation: String,
-    val tags: List<String>,
-    val genres: List<String>,
-    val aliases: List<String>,
-    val urls: List<MBUrl>
-)
-
-/**
- * URL relacionada ao artista
- */
-data class MBUrl(
-    val type: String,
-    val url: String
-)
-
-// Modelos existentes mantidos para compatibilidade

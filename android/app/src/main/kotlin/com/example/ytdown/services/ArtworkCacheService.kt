@@ -4,13 +4,13 @@ import android.util.LruCache
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Cache LRU, por nome normalizado, das capas e fotos que o [LastfmService] acha. */
 @Singleton
 class ArtworkCacheService @Inject constructor(
     private val lastfmService: LastfmService
 ) {
     private val artistCache = LruCache<String, String>(256)
     private val albumCache = LruCache<String, String>(256)
-    private val trackCache = LruCache<String, String>(256)
 
     suspend fun getArtistImage(artist: String): String? {
         if (artist.isBlank()) return null
@@ -22,18 +22,5 @@ class ArtworkCacheService @Inject constructor(
         if (artist.isBlank() || album.isBlank()) return null
         val key = "${artist.trim().lowercase()}::${album.trim().lowercase()}"
         return albumCache.get(key) ?: lastfmService.getAlbumCover(artist, album)?.also { albumCache.put(key, it) }
-    }
-
-    suspend fun getTrackCover(artist: String, title: String): String? {
-        if (artist.isBlank() || title.isBlank()) return null
-        val key = "${artist.trim().lowercase()}::${title.trim().lowercase()}"
-        return trackCache.get(key) ?: lastfmService.getTrackCover(artist, title)?.also { trackCache.put(key, it) }
-    }
-
-    suspend fun clear(includeUpstream: Boolean = true) {
-        artistCache.evictAll()
-        albumCache.evictAll()
-        trackCache.evictAll()
-        if (includeUpstream) lastfmService.clearCache()
     }
 }

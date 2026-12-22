@@ -9,32 +9,22 @@ object PythonBridge {
     private var pythonInitialized = false
     private const val TAG = "CHAQUOPY_DEBUG"
 
-    lateinit var applicationContext: Context
-        private set
-
-    /**
-     * Interface que será passada para o Python para reporte de progresso.
-     * O Chaquopy mapeia interfaces Kotlin para objetos chamáveis no Python.
-     */
+    /** Passada ao Python para reportar progresso: o Chaquopy mapeia a interface para um chamável. */
     interface PythonProgressCallback {
         fun onProgress(percent: Int)
     }
 
     fun initializePython(context: Context) {
         if (pythonInitialized) return
-
-        applicationContext = context.applicationContext
-        android.util.Log.d(TAG, "🚀 Inicializando Chaquopy em ${context.packageName}")
-
+        LocalLogger.debug("Inicializando Chaquopy em ${context.packageName}", tag = TAG)
         try {
             if (!Python.isStarted()) {
                 Python.start(AndroidPlatform(context))
-                android.util.Log.d(TAG, "✅ Chaquopy iniciado com sucesso.")
+                LocalLogger.debug("Chaquopy iniciado com sucesso.", tag = TAG)
             }
             pythonInitialized = true
         } catch (e: Exception) {
-            LocalLogger.error("❌ Falha crítica ao iniciar Chaquopy: ${e.message}", e, TAG)
+            LocalLogger.error("Falha crítica ao iniciar Chaquopy: ${e.message}", e, TAG)
         }
     }
-
 }

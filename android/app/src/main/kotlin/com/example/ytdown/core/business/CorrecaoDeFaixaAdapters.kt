@@ -8,14 +8,11 @@ import com.example.ytdown.services.DiscogsService
 import com.example.ytdown.services.MusicBrainzService
 import com.example.ytdown.services.TipoDeLancamento
 import com.example.ytdown.utils.MetadataUtils
-import java.io.File
 import javax.inject.Inject
 
 /**
- * Opcoes de album: MusicBrainz primeiro; quando ele nao tem a faixa ou nao
- * responde, as do Discogs. Antes a tela dizia "nao existe" so porque o
- * MusicBrainz nao tinha ("The Death Of The Dying", Resurrection Band, que o
- * Discogs acha em "Awaiting Your Reply").
+ * Opcoes de album: MusicBrainz primeiro e, se ele nao tem ou nao responde, o Discogs. A tela dizia
+ * "nao existe" para "The Death Of The Dying" (Resurrection Band), que o Discogs acha.
  */
 class FonteDeCandidatosMusicBrainz @Inject constructor(
     private val musicBrainz: MusicBrainzService,
@@ -24,15 +21,16 @@ class FonteDeCandidatosMusicBrainz @Inject constructor(
     override suspend fun candidatos(title: String, artist: String): List<CandidatoDeAlbum>? {
         val doMusicBrainz = musicBrainz.buscarCandidatos(title, artist)
         if (!doMusicBrainz.isNullOrEmpty()) return doMusicBrainz
-        val doDiscogs = discogs.albuns(MetadataUtils.tituloParaBusca(title), artist)
-        if (!doDiscogs.isNullOrEmpty()) {
-            return doDiscogs.mapIndexed { i, album ->
+        val titulo = MetadataUtils.tituloParaBusca(title)
+        val doDiscogs = discogs.albuns(titulo, artist)
+        return when {
+            !doDiscogs.isNullOrEmpty() -> doDiscogs.mapIndexed { i, album ->
                 CandidatoDeAlbum(
                     recordingId = "",
                     // Chave da lista na tela: precisa ser unica.
                     releaseId = "discogs:${album.album}:${album.ano.orEmpty()}",
                     releaseGroupId = null,
-                    titulo = MetadataUtils.tituloParaBusca(title),
+                    titulo = titulo,
                     artista = album.artista,
                     artistaId = null,
                     album = album.album,
@@ -42,10 +40,10 @@ class FonteDeCandidatosMusicBrainz @Inject constructor(
                     daDiscogs = true,
                 )
             }
+            // Nenhum dos dois respondeu: a tela pede para tentar de novo.
+            doMusicBrainz == null && doDiscogs == null -> null
+            else -> emptyList()
         }
-        // Nenhum dos dois respondeu: a tela pede para tentar de novo.
-        if (doMusicBrainz == null && doDiscogs == null) return null
-        return emptyList()
     }
 
     override suspend fun gravacao(candidato: CandidatoDeAlbum): MusicBrainzRecording =
@@ -64,24 +62,14 @@ class FonteDeCandidatosMusicBrainz @Inject constructor(
 }
 
 /**
- * Grava o lancamento escolhido pelo pipeline completo do MediaImportProcessor
- * (capa do Cover Art Archive pelo release-group, Mutagen, banco), so que sem
- * a busca: o disco ja foi decidido pelo usuario.
+ * Grava o lancamento escolhido pelo pipeline completo do MediaImportProcessor (capa pelo
+ * release-group, Mutagen, banco), so que sem a busca: o disco ja foi decidido pelo usuario.
  */
 class AplicadorViaImportProcessor @Inject constructor(
     private val processor: MediaImportProcessor,
 ) : AplicadorDeCandidato {
     override suspend fun aplicar(item: DownloadItemEntity, gravacao: MusicBrainzRecording): Boolean {
-        val caminho = when (
-            val alvo = RepairTarget.resolver(item.outputPath, item.exportedPath) {
-                // isFile: download exportado guarda a PASTA em outputPath.
-                it.startsWith("content://") || File(it).isFile
-            }
-        ) {
-            is RepairTarget.Arquivo -> alvo.path
-            RepairTarget.Saf -> item.exportedPath?.takeIf { it.startsWith("content://") } ?: item.outputPath
-            RepairTarget.SemArquivo -> return false
-        }
+        val caminho = RepairTarget.caminhoParaEnriquecer(item) ?: return false
         processor.process(
             audioPath = caminho,
             originalTitle = gravacao.title,

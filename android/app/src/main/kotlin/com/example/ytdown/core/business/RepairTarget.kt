@@ -1,12 +1,11 @@
 package com.example.ytdown.core.business
 
+import com.example.ytdown.core.domain.DownloadItemEntity
+import java.io.File
+
 /**
- * Onde (e se) dá para reescrever as tags de um item da biblioteca.
- *
- * Existe porque o guard anterior colapsava três situações diferentes em
- * `failed++`, sem log: item exportado para SAF, arquivo que sumiu do disco e
- * falha real do enriquecimento. Com 626 itens o resultado era
- * "0 de 626 · 626 falharam", que não diz nada sobre a causa.
+ * Onde (e se) dá para reescrever as tags de um item. O guard anterior juntava SAF, arquivo
+ * sumido e falha real em `failed++`, sem log: "0 de 626 · 626 falharam" não dizia a causa.
  */
 sealed interface RepairTarget {
 
@@ -21,28 +20,27 @@ sealed interface RepairTarget {
 
     companion object {
         /**
-         * Prefere `exportedPath` (é o arquivo que o usuário realmente ouve) e cai
-         * para `outputPath`. Um dos dois em SAF não descarta o outro: se o
-         * exportado é `content://` mas o interno ainda existe, repara pelo interno.
-         *
+         * Prefere `exportedPath` (o arquivo que o usuário ouve) e cai para `outputPath`; se o
+         * exportado é `content://` mas o interno existe, repara pelo interno.
          * @param existe injetado para manter a regra testável sem tocar o disco.
          */
-        fun resolver(
-            outputPath: String,
-            exportedPath: String?,
-            existe: (String) -> Boolean
-        ): RepairTarget {
-            val candidatos = listOf(exportedPath, outputPath)
-                .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
-
+        fun resolver(outputPath: String, exportedPath: String?, existe: (String) -> Boolean): RepairTarget {
+            val candidatos = listOf(exportedPath, outputPath).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
             if (candidatos.isEmpty()) return SemArquivo
-
-            candidatos.firstOrNull { !it.startsWith("content://") && existe(it) }
-                ?.let { return Arquivo(it) }
-
-            // Nenhum caminho comum utilizável: SAF tem precedência na explicação,
-            // já que é limitação conhecida e não sintoma de arquivo perdido.
+            candidatos.firstOrNull { !it.startsWith("content://") && existe(it) }?.let { return Arquivo(it) }
+            // SAF tem precedência na explicação: é limitação conhecida, não arquivo perdido.
             return if (candidatos.any { it.startsWith("content://") }) Saf else SemArquivo
+        }
+
+        /** [resolver] olhando o disco; isFile porque download exportado guarda a PASTA em outputPath. */
+        fun noDisco(item: DownloadItemEntity): RepairTarget =
+            resolver(item.outputPath, item.exportedPath) { it.startsWith("content://") || File(it).isFile }
+
+        /** Caminho a enriquecer: o arquivo comum ou, em SAF, o `content://` exportado. Null sem arquivo. */
+        fun caminhoParaEnriquecer(item: DownloadItemEntity): String? = when (val alvo = noDisco(item)) {
+            is Arquivo -> alvo.path
+            Saf -> item.exportedPath?.takeIf { it.startsWith("content://") } ?: item.outputPath
+            SemArquivo -> null
         }
     }
 }

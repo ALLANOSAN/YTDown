@@ -13,13 +13,8 @@ sealed class Screen(val route: String) {
     object Equalizer : Screen("equalizer")
     object Diagnostics : Screen("diagnostics")
     object PlaylistDetail : Screen("playlist_detail/{playlistId}") {
-        /**
-         * Nome do grupo vai escapado: "/" ("Big City Nights / Holiday")
-         * quebrava o casamento da rota em dois segmentos.
-         * (O literal "null" nunca chega aqui: AgrupamentoDaBiblioteca.chave
-         * o converte em "Desconhecido" antes — nenhum escape salva o
-         * segmento "null", o NavController o rejeita decodificado ou não.)
-         */
+        // Escapado: "/" ("Big City Nights / Holiday") partia a rota em dois segmentos.
+        // O literal "null" não chega aqui: AgrupamentoDaBiblioteca.chave já o troca por "Desconhecido".
         fun createRoute(id: String) = "playlist_detail/${Uri.encode(id)}"
     }
     object PlaylistById : Screen("playlist_by_id/{playlistId}") {

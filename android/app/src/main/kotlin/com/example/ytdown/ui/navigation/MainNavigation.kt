@@ -2,20 +2,21 @@ package com.example.ytdown.ui.navigation
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.example.ytdown.core.audio.EqualizerViewModel
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.LibraryViewModel
 import com.example.ytdown.ui.PlaybackViewModel
 import com.example.ytdown.ui.SystemViewModel
 import com.example.ytdown.ui.screens.*
-import com.example.ytdown.ui.screens.EqualizerScreen
 
 @Composable
 fun MainNavigation(
@@ -24,11 +25,10 @@ fun MainNavigation(
     playbackViewModel: PlaybackViewModel,
     systemViewModel: SystemViewModel
 ) {
-    // Vive enquanto a Activity vive: trocar de aba nao pode apagar a pagina
-    // nem o historico do navegador.
-    val navegador = com.example.ytdown.ui.screens.rememberNavegadorRetido()
+    // Vive enquanto a Activity vive: trocar de aba não pode apagar a página nem o histórico
+    val navegador = rememberNavegadorRetido()
     // "Abrir com YTDown" num arquivo de audio: a musica ja comecou, mostra o player.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         AberturaDoPlayer.fluxo.collect {
             navController.navigate(Screen.Player.route) { launchSingleTop = true }
         }
@@ -54,12 +54,11 @@ fun MainNavigation(
             )
         }
         composable(Screen.Library.route) {
-            val libraryViewModel: LibraryViewModel = hiltViewModel()
             LibraryScreen(
                 viewModel = viewModel,
                 systemViewModel = systemViewModel,
                 playbackViewModel = playbackViewModel,
-                libraryViewModel = libraryViewModel,
+                libraryViewModel = hiltViewModel<LibraryViewModel>(),
                 onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
                 onNavigateToDetail = { id -> navController.navigate(Screen.PlaylistDetail.createRoute(id)) },
                 onNavigateToPlaylist = { id -> navController.navigate(Screen.PlaylistById.createRoute(id)) }
@@ -96,44 +95,27 @@ fun MainNavigation(
             )
         }
         composable(Screen.Equalizer.route) {
-            val equalizerViewModel: com.example.ytdown.core.audio.EqualizerViewModel = hiltViewModel()
-            EqualizerScreen(
-                viewModel = equalizerViewModel,
-                onBack = { navController.popBackStack() }
-            )
+            EqualizerScreen(viewModel = hiltViewModel<EqualizerViewModel>(), onBack = { navController.popBackStack() })
         }
         composable(Screen.Diagnostics.route) {
             DownloadDiagnosticsScreen(onBack = { navController.popBackStack() })
         }
-        composable(
-            route = Screen.PlaylistDetail.route,
-            arguments = listOf(navArgument("playlistId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val playlistId = backStackEntry.arguments?.getString("playlistId") ?: ""
-            PlaylistDetailScreen(
-                title = playlistId,
-                viewModel = viewModel,
-                systemViewModel = systemViewModel,
-                playbackViewModel = playbackViewModel,
-                onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
-                onBack = { navController.popBackStack() },
-                isPlaylistId = false
-            )
-        }
-        composable(
-            route = Screen.PlaylistById.route,
-            arguments = listOf(navArgument("playlistId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val playlistId = backStackEntry.arguments?.getString("playlistId") ?: ""
-            PlaylistDetailScreen(
-                title = playlistId,
-                viewModel = viewModel,
-                systemViewModel = systemViewModel,
-                playbackViewModel = playbackViewModel,
-                onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
-                onBack = { navController.popBackStack() },
-                isPlaylistId = true
-            )
+        // Mesma tela para o grupo da biblioteca (por nome) e para a playlist criada (por id)
+        listOf(Screen.PlaylistDetail to false, Screen.PlaylistById to true).forEach { (tela, isPlaylistId) ->
+            composable(
+                route = tela.route,
+                arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                PlaylistDetailScreen(
+                    title = backStackEntry.arguments?.getString("playlistId") ?: "",
+                    viewModel = viewModel,
+                    systemViewModel = systemViewModel,
+                    playbackViewModel = playbackViewModel,
+                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
+                    onBack = { navController.popBackStack() },
+                    isPlaylistId = isPlaylistId,
+                )
+            }
         }
     }
 }

@@ -135,7 +135,7 @@ class FileSystemScannerService @Inject constructor(
         val item = DownloadItemEntity(
             id = "orphan_${UUID.randomUUID().toString().take(8)}",
             url = "",
-            title = if (hasExistingMeta) metaTitle!! else MetadataUtils.toTitleCase(title),
+            title = if (hasExistingMeta) metaTitle else MetadataUtils.toTitleCase(title),
             type = 0,
             format = extension,
             quality = "128",
@@ -143,8 +143,8 @@ class FileSystemScannerService @Inject constructor(
             status = "completed",
             progress = 1.0,
             createdAt = lastModified,
-            artist = if (hasExistingMeta) metaArtist!! else (MetadataUtils.guessArtistFromTitle(title) ?: "Desconhecido"),
-            album = if (hasExistingMeta) metaAlbum!! else "YTDown"
+            artist = if (hasExistingMeta) metaArtist else (MetadataUtils.guessArtistFromTitle(title) ?: "Desconhecido"),
+            album = if (hasExistingMeta) metaAlbum else "YTDown"
         )
         downloadDao.upsert(item)
 

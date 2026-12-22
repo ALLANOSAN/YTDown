@@ -24,33 +24,8 @@ def _failure_payload(error, stage, retryable=False, **extra):
     return payload
 
 
-import traceback
-import logging
-import os
 
 # Configuração de logs persistentes
-LOG_FILE = "/data/user/0/com.example.ytdown/files/python_errors.log"
-
-def report_error_to_firebase(error, stage=None, **extra):
-    """
-    Registra erros em log local persistente e formata para o ObservabilityService capturar via PythonBridge.
-    """
-    timestamp = datetime.now().isoformat()
-    error_msg = f"{timestamp} | Stage: {stage} | Error: {str(error)} | Extra: {str(extra)}"
-    
-    # Log local
-    try:
-        with open(LOG_FILE, "a") as f:
-            f.write(error_msg + "\n" + traceback.format_exc() + "\n---\n")
-    except:
-        pass
-
-    # Print para o logcat ser capturado pela ponte Kotlin
-    print(f"[FIREBASE_REPORT] {error_msg}")
-    
-    import json
-    return json.dumps(_failure_payload(error, stage, **extra))
-
 
 def _is_retryable_network_error(error):
     if isinstance(error, HTTPError):
@@ -468,39 +443,6 @@ def _download_thumbnail_bytes(thumbnail_url):
         print("⚠️ Resposta da capa não é imagem — ignorada")
         return None
     return data
-
-
-def _set_vorbis_like_tags(audio, title, artist, album):
-    audio["title"] = [str(title)]
-    audio["artist"] = [str(artist)]
-    audio["album"] = [str(album)]
-
-
-def _verify_vorbis_like_tags(audio):
-    if audio is None:
-        return False
-    title = audio.get("title")
-    artist = audio.get("artist")
-    return bool(title) and bool(artist)
-
-
-def _write_vorbis_like_tags_for_file(
-    filepath,
-    title,
-    artist,
-    album,
-    format_label,
-    loader,
-):
-    audio = loader(filepath)
-    _set_vorbis_like_tags(audio, title, artist, album)
-    audio.save()
-
-    verify = loader(filepath)
-    ok = _verify_vorbis_like_tags(verify)
-    if ok:
-        print(f"✅ Tags {format_label} injetadas")
-    return ok
 
 
 def _normalize_tag_value(value):

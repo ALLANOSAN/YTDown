@@ -1,7 +1,4 @@
-import logging
 import traceback
-import json
-from datetime import datetime
 
 class ChaquopyLogger:
     """

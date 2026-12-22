@@ -22,9 +22,6 @@ _RUNTIME_ROOT_DIR = "runtime_packages"
 _UPDATE_META_FILENAME = "yt_dlp_update_meta.json"
 _YT_DLP_MODULE = None
 _DEFAULT_CHECK_CACHE_HOURS = 6
-_DEFAULT_NETWORK_ATTEMPTS = 3
-_DEFAULT_NETWORK_BACKOFF_SECONDS = 0.6
-
 
 def _runtime_root(app_files_dir):
     return os.path.join(app_files_dir, _RUNTIME_ROOT_DIR)

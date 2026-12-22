@@ -1,12 +1,10 @@
 import json
 import os
-import traceback
 from logger import ChaquopyLogger, log_failure
 from runtime import _get_yt_dlp_module
 from helpers import (
     _apply_cookies_file,
     _is_pure_playlist_url,
-    _failure_payload,
     _is_retryable_network_error,
     _resolve_metadata,
 )
@@ -320,7 +318,7 @@ def download_video(
         if progress_callback is not None:
             try:
                 progress_callback.onProgress(progress_data["percent"])
-            except Exception as e:
+            except Exception:
                 pass
 
     ffmpeg_bin = _resolve_ffmpeg_binary(native_lib_dir, app_files_dir, "ffmpeg")
@@ -386,10 +384,10 @@ def download_video(
     )
 
     try:
-        ChaquopyLogger.info(f"Preparando módulo yt-dlp...", category="FLOW")
+        ChaquopyLogger.info("Preparando módulo yt-dlp...", category="FLOW")
         yt_dlp_module = _get_yt_dlp_module(app_files_dir)
         with yt_dlp_module.YoutubeDL(ydl_opts) as ydl:
-            ChaquopyLogger.info(f"Extraindo informações e iniciando download...", category="FLOW")
+            ChaquopyLogger.info("Extraindo informações e iniciando download...", category="FLOW")
             downloaded_info = ydl.extract_info(url, download=True)
             # ponytail: com ignoreerrors=True, video unico que falha retorna
             # None em vez de lancar — tratar antes de chamar .get()

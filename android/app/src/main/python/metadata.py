@@ -2,14 +2,8 @@ import importlib
 import json
 import os
 import re
-import requests
 from helpers import (
     _failure_payload,
-    _is_retryable_network_error,
-    _resolve_metadata,
-    _resolve_explicit_title_for_rewrite,
-    _resolve_explicit_metadata_for_rewrite,
-    _resolve_rewrite_metadata_value,
     _download_thumbnail_bytes,
     _guess_image_mime,
 )
@@ -81,10 +75,8 @@ def _write_mp3_id3_tags(
     TPOS = mutagen_id3.TPOS
     USLT = mutagen_id3.USLT
 
-    has_existing_tags = False
     try:
         tags = ID3(alvo)
-        has_existing_tags = True
     except mutagen_id3.ID3UnsupportedVersionError:
         # ponytail: header ID3v2.0 (nunca suportado) num arquivo baixado
         # corrompido — remove o header (10 bytes + tamanho syncsafe)
@@ -416,7 +408,7 @@ def extract_metadata_from_filename(filename):
         # Artista vazio = "não sei", nunca um sentinela textual: "Unknown" vira
         # `artist:"Unknown"` na query do MusicBrainz e zera o enrichment.
         return json.dumps({"artist": "", "title": name})
-    except Exception as e:
+    except Exception:
         return json.dumps({"artist": "", "title": filename})
 
 
@@ -426,11 +418,9 @@ def embed_album_art(audio_path, cover_path):
     Suporta ID3 APIC (MP3), MP4Cover (M4A) e Picture block (FLAC).
     """
     try:
-        import mutagen
         from mutagen.id3 import ID3, APIC
         from mutagen.mp4 import MP4, MP4Cover
         from mutagen.flac import FLAC, Picture
-        from mutagen.mp3 import MP3
 
         with open(cover_path, "rb") as f:
             image_data = f.read()
@@ -487,7 +477,6 @@ def extract_embedded_artwork(audio_path, output_path):
     Retorna JSON {success: True} se extraído com sucesso.
     """
     try:
-        import mutagen
         if audio_path.lower().endswith(".mp3"):
             from mutagen.id3 import ID3
             tags = ID3(audio_path)

@@ -236,14 +236,14 @@ File duration separates *versions* (live, re-recording), not releases of one rec
 compilations/singles fall inside the tolerance, it takes the original album with the closest length
 ("Is There Anybody There": 238 s video vs 247 s Lovedrive reissue). `SeletorDoDiscogs` ignores a leading
 "The" only when no exact-name artist is present — "The Scorpions" (1965) is another band.
+`parseSearchResponse` distinguishes a throttled response (`{"error": ...}`, sometimes with HTTP 200)
+from a genuine miss, and `searchRecording` retries with backoff instead of reporting "not found".
 
 Titles: `cleanFilenameTitle` strips video-only groups ("(HQ)", "(Official Video)"); `tituloSemPrefixos`
 also strips other names of the band (`NomesDoArtista` → Discogs `namevariations`, "Rez Band").
 
 Deleting a track (long-press menu → Excluir) goes through `ExclusaoDeMusica`: file first
 (`DocumentsContract.deleteDocument` for SAF, MediaStore delete, or `File.delete`), DB row only after.
-`parseSearchResponse` distinguishes a throttled response (`{"error": ...}`, sometimes with HTTP 200)
-from a genuine miss, and `searchRecording` retries with backoff instead of reporting "not found".
 
 ### Playback (BASS, not ExoPlayer)
 

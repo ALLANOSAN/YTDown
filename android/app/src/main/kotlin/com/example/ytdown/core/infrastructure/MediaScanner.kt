@@ -10,17 +10,14 @@ import java.util.concurrent.TimeUnit
 
 class MediaScanner(private val context: Context) {
 
-    // Regra 1: Um nível de indentação
-    // Regra 2: Sem ELSE
+    /** Escaneia e espera o resultado por até 10 s. */
     fun scanSync(path: FilePath, mimeType: MimeType): Uri? {
         val latch = CountDownLatch(1)
         var resultUri: Uri? = null
-
         MediaScannerConnection.scanFile(context, arrayOf(path.value), arrayOf(mimeType.value)) { _, uri ->
             resultUri = uri
             latch.countDown()
         }
-
         latch.await(10, TimeUnit.SECONDS)
         return resultUri
     }

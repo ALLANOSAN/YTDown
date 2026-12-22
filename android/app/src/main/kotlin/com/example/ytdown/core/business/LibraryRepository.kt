@@ -6,10 +6,7 @@ import com.example.ytdown.core.infrastructure.persistence.DownloadDao
 import com.example.ytdown.core.infrastructure.persistence.entities.*
 import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.domain.DownloadItemEntity
-import com.example.ytdown.core.domain.FilePath
-import com.example.ytdown.core.domain.MediaMetadata
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 

@@ -1,6 +1,5 @@
 package com.example.ytdown.services
 
-import com.example.ytdown.core.domain.DownloadItemEntity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import javax.inject.Inject

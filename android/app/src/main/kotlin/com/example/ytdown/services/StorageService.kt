@@ -3,8 +3,6 @@ package com.example.ytdown.services
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
-import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment

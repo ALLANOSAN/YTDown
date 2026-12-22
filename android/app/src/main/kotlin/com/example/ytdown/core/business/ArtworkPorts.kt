@@ -8,7 +8,6 @@ import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.services.CoverArtArchiveService
 import com.example.ytdown.services.DatabaseService
 import com.example.ytdown.services.LastfmService
-import com.example.ytdown.services.MusicBrainzService
 import com.example.ytdown.utils.LocalLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

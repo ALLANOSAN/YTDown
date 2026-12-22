@@ -6,7 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 /**
  * Visto no aparelho (21/12/2026): editar o album das 10 faixas da Rez Band

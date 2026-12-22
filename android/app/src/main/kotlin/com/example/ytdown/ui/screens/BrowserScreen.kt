@@ -30,7 +30,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.compose.BackHandler
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ytdown.core.domain.DownloadType
 import com.example.ytdown.core.domain.VideoUrl
 import com.example.ytdown.providers.EnderecoDoNavegador
 import com.example.ytdown.providers.browserProvider

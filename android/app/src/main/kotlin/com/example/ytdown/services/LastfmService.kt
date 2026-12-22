@@ -2,7 +2,6 @@ package com.example.ytdown.services
 
 import com.example.ytdown.services.ObservabilityService
 import com.google.gson.Gson
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers

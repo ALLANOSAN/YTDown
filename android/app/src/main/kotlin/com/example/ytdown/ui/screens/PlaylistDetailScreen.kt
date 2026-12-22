@@ -30,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.business.AgrupamentoDaBiblioteca
-import com.example.ytdown.core.infrastructure.persistence.PlaylistWithCount
 import com.example.ytdown.ui.CorrecaoDeFaixaViewModel
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.PlaybackViewModel

@@ -1,6 +1,5 @@
 package com.example.ytdown.core.domain
 
-import java.io.File
 
 @JvmInline
 value class VideoInfoJson(val value: String)

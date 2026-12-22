@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.chaquo.python.Python
-import com.chaquo.python.android.AndroidPlatform
 import com.example.ytdown.services.SharingIntentService
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.RootApp

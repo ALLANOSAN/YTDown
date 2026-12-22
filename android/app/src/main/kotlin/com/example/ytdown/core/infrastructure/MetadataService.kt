@@ -10,7 +10,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
-import java.util.regex.Pattern
 
 @Singleton
 class MetadataService @Inject constructor() {

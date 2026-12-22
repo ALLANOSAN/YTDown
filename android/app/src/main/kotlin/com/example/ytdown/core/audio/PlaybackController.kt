@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.apply
 import kotlin.collections.map
 import com.example.ytdown.utils.LocalLogger
 

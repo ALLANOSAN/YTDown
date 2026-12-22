@@ -5,7 +5,6 @@ import com.example.ytdown.core.infrastructure.work.ManutencaoWorker
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
-import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.DownloadMetadataManager
 import com.example.ytdown.core.business.ArtworkEnricher
 import com.example.ytdown.core.business.LibraryExporter
@@ -14,7 +13,6 @@ import com.example.ytdown.core.business.MetadataRepairer
 import com.example.ytdown.core.business.YtDlpWrapper
 import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.infrastructure.BinaryOrchestrator
-import com.example.ytdown.core.infrastructure.work.MetadataFixWorker
 import com.example.ytdown.services.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers

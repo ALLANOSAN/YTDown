@@ -15,24 +15,13 @@ enum class AcaoDeCapa {
 object ArtworkPolicy {
 
     /**
-     * Decide o que fazer com a capa antes de rodar o pipeline caro.
-     *
-     * A regra antiga pulava o enriquecimento quando a capa estava no cache, sem
-     * olhar se ela estava no arquivo. O SongEntity apontava para o cache e o
-     * player do app mostrava a capa, mas o arquivo ficava sem APIC — em qualquer
-     * outro player a faixa aparecia sem capa nenhuma.
-     *
-     * Cache continua servindo para velocidade: quando ele ja tem a capa, o
-     * arquivo e corrigido a partir dele, sem rede.
+     * A regra antiga pulava o enriquecimento com a capa no cache sem olhar o arquivo: o app
+     * mostrava a capa, mas o arquivo ficava sem APIC. O cache ainda serve para corrigir sem rede.
      */
-    fun decidir(
-        tagsLimpas: Boolean,
-        capaNoArquivo: Boolean,
-        capaNoCache: Boolean,
-    ): AcaoDeCapa {
-        if (!tagsLimpas) return AcaoDeCapa.ENRIQUECER
-        if (capaNoArquivo) return AcaoDeCapa.NADA
-        if (capaNoCache) return AcaoDeCapa.EMBUTIR_DO_CACHE
-        return AcaoDeCapa.ENRIQUECER
+    fun decidir(tagsLimpas: Boolean, capaNoArquivo: Boolean, capaNoCache: Boolean): AcaoDeCapa = when {
+        !tagsLimpas -> AcaoDeCapa.ENRIQUECER
+        capaNoArquivo -> AcaoDeCapa.NADA
+        capaNoCache -> AcaoDeCapa.EMBUTIR_DO_CACHE
+        else -> AcaoDeCapa.ENRIQUECER
     }
 }

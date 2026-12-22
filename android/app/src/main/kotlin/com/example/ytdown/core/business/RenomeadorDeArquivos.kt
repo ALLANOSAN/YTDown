@@ -22,22 +22,22 @@ data class RenomeacaoSummary(
     val falhas: Int,
     val semArquivo: Int,
 ) {
-    fun mensagem(): String {
+    fun mensagem(): String =
         if (renomeados == 0 && falhas == 0 && semArquivo == 0) {
-            return "Nada a renomear: os $jaCertos arquivos já seguem \"Artista - Título\""
+            "Nada a renomear: os $jaCertos arquivos já seguem \"Artista - Título\""
+        } else {
+            listOfNotNull(
+                "$renomeados arquivo(s) renomeado(s)",
+                "$jaCertos já estavam certos".takeIf { jaCertos > 0 },
+                "$falhas falha(s)".takeIf { falhas > 0 },
+                "$semArquivo sem arquivo".takeIf { semArquivo > 0 },
+            ).joinToString(" · ")
         }
-        val partes = mutableListOf("$renomeados arquivo(s) renomeado(s)")
-        if (jaCertos > 0) partes += "$jaCertos já estavam certos"
-        if (falhas > 0) partes += "$falhas falha(s)"
-        if (semArquivo > 0) partes += "$semArquivo sem arquivo"
-        return partes.joinToString(" · ")
-    }
 }
 
 /**
- * Botao "Renomear arquivos" — o nome no disco passa a seguir as tags ja
- * corrigidas ("Artista - Titulo.ext"). So roda quando o usuario pede: mexer
- * no nome de toda a biblioteca sem aviso quebraria playlists de outros apps.
+ * Botao "Renomear arquivos": o nome no disco passa a seguir as tags ("Artista - Titulo.ext"). So roda
+ * quando o usuario pede: mexer no nome da biblioteca sem aviso quebraria playlists de outros apps.
  */
 @Singleton
 class RenomeadorDeArquivos @Inject constructor(
@@ -54,22 +54,17 @@ class RenomeadorDeArquivos @Inject constructor(
         itens.forEachIndexed { i, item ->
             onProgress((i + 1) / itens.size.toFloat(), "Renomeando: ${item.title}")
 
-            // exportedPath primeiro: e o arquivo que o usuario ouve; o
-            // outputPath de download exportado e so a pasta de destino.
-            val candidatos = listOfNotNull(item.exportedPath, item.outputPath).filter { it.isNotBlank() }
-            val alvo = candidatos.firstOrNull { arquivos.nomeAtual(it) != null }
-            if (alvo == null) {
-                semArquivo++
-                return@forEachIndexed
-            }
-            val atual = arquivos.nomeAtual(alvo)!!
+            // exportedPath primeiro: e o arquivo que o usuario ouve; o outputPath exportado e so a pasta.
+            val (alvo, atual) = listOfNotNull(item.exportedPath, item.outputPath)
+                .filter { it.isNotBlank() }
+                .firstNotNullOfOrNull { caminho -> arquivos.nomeAtual(caminho)?.let { caminho to it } }
+                ?: run {
+                    semArquivo++
+                    return@forEachIndexed
+                }
             val base = NomeDeArquivo.canonico(item.artist, item.title)
-            if (base.isEmpty()) {
-                jaCertos++
-                return@forEachIndexed
-            }
             val ext = atual.substringAfterLast('.', "")
-            if (NomeDeArquivo.livre(base, ext, emptySet()) == atual) {
+            if (base.isEmpty() || NomeDeArquivo.livre(base, ext, emptySet()) == atual) {
                 jaCertos++
                 return@forEachIndexed
             }
@@ -87,8 +82,7 @@ class RenomeadorDeArquivos @Inject constructor(
             }
 
             biblioteca.atualizar(
-                if (alvo == item.exportedPath) item.copy(exportedPath = novoCaminho)
-                else item.copy(outputPath = novoCaminho)
+                if (alvo == item.exportedPath) item.copy(exportedPath = novoCaminho) else item.copy(outputPath = novoCaminho),
             )
             renomeados++
         }

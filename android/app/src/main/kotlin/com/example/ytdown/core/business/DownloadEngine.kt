@@ -1,18 +1,23 @@
 package com.example.ytdown.core.business
 
 import com.example.ytdown.DownloadMetadataManager
-import com.example.ytdown.core.domain.*
+import com.example.ytdown.core.domain.ArtistName
+import com.example.ytdown.core.domain.DownloadOptions
+import com.example.ytdown.core.domain.ExitCode
+import com.example.ytdown.core.domain.FilePath
+import com.example.ytdown.core.domain.MediaMetadata
+import com.example.ytdown.core.domain.MediaTitle
+import com.example.ytdown.core.domain.VideoUrl
+import com.example.ytdown.services.ObservabilityService
 import com.example.ytdown.utils.MetadataUtils
-import java.io.File
-
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.example.ytdown.services.ObservabilityService
+import java.io.File
 
 class DownloadEngine(
     private val ytDlp: YtDlpWrapper,
     private val metadataManager: DownloadMetadataManager,
-    private val observabilityService: ObservabilityService
+    private val observabilityService: ObservabilityService,
 ) {
     suspend fun downloadAndTag(
         url: VideoUrl,
@@ -20,37 +25,21 @@ class DownloadEngine(
         metadata: MediaMetadata,
         options: DownloadOptions,
         artworkUrl: String? = null,
-        onProgress: ((Int) -> Unit)? = null
+        onProgress: ((Int) -> Unit)? = null,
     ): DownloadResult = withContext(Dispatchers.IO) {
         try {
-            val finalTitle = MetadataUtils.normalizeMetadataText(metadata.title.value)
-            var finalArtist = metadata.artist.value
-            if (MetadataUtils.isUnknownMetadata(metadata.artist.value)) {
-                finalArtist = MetadataUtils.guessArtistFromTitle(metadata.title.value) ?: "Desconhecido"
-            }
-
+            val finalArtist = metadata.artist.value.takeUnless { MetadataUtils.isUnknownMetadata(it) }
+                ?: MetadataUtils.guessArtistFromTitle(metadata.title.value)
+                ?: "Desconhecido"
             val cleanedMeta = metadata.copy(
-                title = MediaTitle(finalTitle),
-                artist = ArtistName(finalArtist)
+                title = MediaTitle(MetadataUtils.normalizeMetadataText(metadata.title.value)),
+                artist = ArtistName(finalArtist),
             )
-
-            val result = ytDlp.downloadVideo(
-                url = url,
-                outputDir = outputDir,
-                options = options,
-                metadata = cleanedMeta,
-                artworkUrl = artworkUrl,
-                onProgress = onProgress
-            )
-
-            if (result.exitCode.isSuccess() && result.outputPath != null) {
-                metadataManager.rewriteMetadata(
-                    FilePath(result.outputPath),
-                    cleanedMeta,
-                    artworkUrl = artworkUrl
-                )
+            ytDlp.downloadVideo(url, outputDir, options, cleanedMeta, artworkUrl, onProgress).also { result ->
+                if (result.exitCode.isSuccess() && result.outputPath != null) {
+                    metadataManager.rewriteMetadata(FilePath(result.outputPath), cleanedMeta, artworkUrl = artworkUrl)
+                }
             }
-            result
         } catch (e: Exception) {
             observabilityService.trackError("DownloadEngine", "Falha catastrófica no download de ${url.value}", e)
             DownloadResult(ExitCode(1))

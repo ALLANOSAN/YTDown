@@ -1,11 +1,13 @@
 package com.example.ytdown.core.business
 
 import com.example.ytdown.DownloadMetadataManager
-import com.example.ytdown.core.infrastructure.persistence.LibraryDao
-import com.example.ytdown.core.infrastructure.persistence.DownloadDao
-import com.example.ytdown.core.infrastructure.persistence.entities.*
-import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.domain.DownloadItemEntity
+import com.example.ytdown.core.infrastructure.persistence.DownloadDao
+import com.example.ytdown.core.infrastructure.persistence.LibraryDao
+import com.example.ytdown.core.infrastructure.persistence.entities.FavoriteEntity
+import com.example.ytdown.core.infrastructure.persistence.entities.PlaylistEntity
+import com.example.ytdown.core.infrastructure.persistence.entities.PlaylistTrackEntity
+import com.example.ytdown.core.infrastructure.persistence.entities.SearchHistoryEntity
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -14,59 +16,46 @@ import javax.inject.Singleton
 class LibraryRepository @Inject constructor(
     private val libraryDao: LibraryDao,
     private val downloadDao: DownloadDao,
-    private val metadataManager: DownloadMetadataManager
+    private val metadataManager: DownloadMetadataManager,
 ) {
-    // --- Favoritos ---
+    // Favoritos
     fun getFavorites(): Flow<List<FavoriteEntity>> = libraryDao.getAllFavorites()
-    
+
     suspend fun toggleFavorite(favorite: FavoriteEntity) {
-        val isFavorite = libraryDao.isFavorite(favorite.id)
-        if (isFavorite) {
+        if (libraryDao.isFavorite(favorite.id)) {
             libraryDao.deleteFavorite(favorite)
-        }
-        if (!isFavorite) {
+        } else {
             libraryDao.insertFavorite(favorite)
         }
     }
 
     suspend fun isFavorite(id: String): Boolean = libraryDao.isFavorite(id)
 
-    // --- Histórico ---
+    // Histórico
     fun getRecentSearches(): Flow<List<String>> = libraryDao.getRecentSearches()
-    
+
     suspend fun saveSearch(query: String) {
-        if (query.isBlank()) return
-        libraryDao.insertSearchQuery(SearchHistoryEntity(query = query.trim()))
+        if (query.isNotBlank()) libraryDao.insertSearchQuery(SearchHistoryEntity(query = query.trim()))
     }
 
     suspend fun deleteSearch(query: String) = libraryDao.deleteSearchQuery(query)
 
-    // --- Playlists ---
+    // Playlists
     fun getPlaylists() = libraryDao.getPlaylistsWithCount()
-    
-    suspend fun createPlaylist(name: String, description: String? = null) {
-        val id = System.currentTimeMillis().toString()
-        libraryDao.insertPlaylist(PlaylistEntity(id, name, description, null))
-    }
 
-    suspend fun deletePlaylist(id: String) {
-        libraryDao.deletePlaylist(id)
-    }
+    suspend fun createPlaylist(name: String, description: String? = null) =
+        libraryDao.insertPlaylist(PlaylistEntity(System.currentTimeMillis().toString(), name, description, null))
 
-    suspend fun addTrackToPlaylist(playlistId: String, trackId: String) {
-        val track = PlaylistTrackEntity(playlistId, trackId, 0) 
-        libraryDao.addTrackToPlaylist(track)
-    }
+    suspend fun deletePlaylist(id: String) = libraryDao.deletePlaylist(id)
 
-    suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+    suspend fun addTrackToPlaylist(playlistId: String, trackId: String) =
+        libraryDao.addTrackToPlaylist(PlaylistTrackEntity(playlistId, trackId, 0))
+
+    suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) =
         libraryDao.removeTrackFromPlaylist(playlistId, trackId)
-    }
 
-    fun getPlaylistTracks(playlistId: String): Flow<List<DownloadItemEntity>> = 
-        libraryDao.getPlaylistTracks(playlistId)
+    fun getPlaylistTracks(playlistId: String): Flow<List<DownloadItemEntity>> = libraryDao.getPlaylistTracks(playlistId)
 
-    // --- Smart Playlists ---
-    fun getRecentlyAdded(): Flow<List<DownloadItemEntity>> = 
-        downloadDao.getRecentlyAdded(limit = 50)
-
+    // Playlists inteligentes
+    fun getRecentlyAdded(): Flow<List<DownloadItemEntity>> = downloadDao.getRecentlyAdded(limit = 50)
 }

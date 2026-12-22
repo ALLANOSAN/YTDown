@@ -20,28 +20,15 @@ enum class AcaoDeReparo {
 object ReparoDeCapaPolicy {
 
     /**
-     * Decide o que fazer com a capa de um item durante a varredura de reparo.
-     *
-     * Ter capa nao significa ter a capa certa: o codigo antigo escolhia
-     * `releases[0]` e gravava coletanea, entao a biblioteca carrega capas de
-     * album errado sob nome de album errado. Quando o MusicBrainz aponta um
-     * album diferente do gravado, a capa atual e de outro lancamento e precisa
-     * ser trocada — nao da para decidir isso sem a rede.
+     * Ter capa nao e ter a certa: o codigo antigo gravava `releases[0]` (coletanea). Album do
+     * MusicBrainz diferente do gravado quer dizer capa de outro lancamento, a trocar.
      */
-    fun decidir(
-        albumAtual: String?,
-        albumDoMusicBrainz: String?,
-        temCapa: Boolean,
-    ): AcaoDeReparo {
-        // Silencio da API nao e informacao: sob rate limit parte da varredura
-        // volta vazia, e decidir a partir disso mexeria em item desconhecido.
-        if (albumDoMusicBrainz.isNullOrBlank()) return AcaoDeReparo.SEM_FONTE
-        if (MetadataUtils.normalizeForMatch(albumDoMusicBrainz) !=
-            MetadataUtils.normalizeForMatch(albumAtual.orEmpty())
-        ) {
-            return AcaoDeReparo.REESCREVER
-        }
-        if (temCapa) return AcaoDeReparo.NADA
-        return AcaoDeReparo.BUSCAR
+    fun decidir(albumAtual: String?, albumDoMusicBrainz: String?, temCapa: Boolean): AcaoDeReparo = when {
+        // Silencio da API (rate limit) nao e informacao: decidir com ele mexeria em item desconhecido.
+        albumDoMusicBrainz.isNullOrBlank() -> AcaoDeReparo.SEM_FONTE
+        MetadataUtils.normalizeForMatch(albumDoMusicBrainz) != MetadataUtils.normalizeForMatch(albumAtual.orEmpty()) ->
+            AcaoDeReparo.REESCREVER
+        temCapa -> AcaoDeReparo.NADA
+        else -> AcaoDeReparo.BUSCAR
     }
 }

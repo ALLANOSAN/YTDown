@@ -1,25 +1,30 @@
 package com.example.ytdown.core.media
 
+import java.io.InputStream
+
 /**
- * Formato de um arquivo de audio lido do CONTEUDO, nao do nome.
- *
- * O metadata.py escolhe o gravador pela extensao, e a copia de um `content://`
- * do MediaStore nao tem extensao confiavel: o chute "mp3" colou tag ID3 na
- * frente de m4a e quebrou 19 arquivos no aparelho. O MediaStore, por sua vez,
- * passa a dizer `audio/mpeg` para esses arquivos — o tipo dele tambem mente.
+ * Formato de um arquivo de audio lido do CONTEUDO, nao do nome. A copia de um `content://` nao tem
+ * extensao confiavel: o chute "mp3" colou ID3 em m4a e quebrou 19 arquivos. O `audio/mpeg` do
+ * MediaStore para esses arquivos tambem mente.
  */
 object CabecalhoDeAudio {
 
     /** Bytes a ler do inicio do arquivo para decidir — cobre tag ID3 com capa. */
     const val BYTES_PARA_LER = 512 * 1024
 
-    /**
-     * Onde comeca o MP4 escondido atras de uma tag ID3, ou nulo se o arquivo
-     * nao tem esse estrago. O corte em si e de quem chama.
-     */
-    fun inicioDoMp4(cabecalho: ByteArray): Int? {
-        val fimDaTag = fimDaTagId3(cabecalho) ?: return null
-        return fimDaTag.takeIf { ehMp4(cabecalho, it) }
+    /** Onde comeca o MP4 escondido atras de uma tag ID3, ou nulo sem esse estrago. Quem chama corta. */
+    fun inicioDoMp4(cabecalho: ByteArray): Int? = fimDaTagId3(cabecalho)?.takeIf { ehMp4(cabecalho, it) }
+
+    /** Ate [bytes] do inicio do [stream] (readNBytes so existe a partir do Android 13; minSdk e 26). */
+    fun lerInicio(stream: InputStream, bytes: Int = BYTES_PARA_LER): ByteArray {
+        val buffer = ByteArray(bytes)
+        var lidos = 0
+        while (lidos < bytes) {
+            val n = stream.read(buffer, lidos, bytes - lidos)
+            if (n < 0) break
+            lidos += n
+        }
+        return buffer.copyOf(lidos)
     }
 
     /** "m4a", "mp3" ou nulo — so os formatos que o metadata.py grava. */

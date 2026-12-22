@@ -7,12 +7,8 @@ import com.example.ytdown.utils.MetadataUtils
 object ReparoDeTagsPolicy {
 
     /**
-     * Decide se um item da biblioteca precisa passar pelo enriquecimento.
-     *
-     * A regra antiga olhava so as strings: sem sentinela, sem cara de nome de
-     * arquivo e com capa, o item era dado como pronto. Mas "Heavy Righteous
-     * Metal" e uma string limpa — e uma coletanea. Nao da para descobrir isso
-     * sem perguntar ao MusicBrainz qual e o album de origem e comparar.
+     * Se o item precisa de enriquecimento. So as strings nao bastam: "Heavy Righteous Metal" e limpa e
+     * e coletanea, o que so se descobre comparando com o album de origem do MusicBrainz.
      */
     fun decidir(
         title: String?,
@@ -20,10 +16,10 @@ object ReparoDeTagsPolicy {
         album: String?,
         temCapa: Boolean,
         albumDoMusicBrainz: String?,
-    ): AcaoDeReparo {
+    ): AcaoDeReparo =
         if (MetadataUtils.needsMetadataRepair(title, artist, album, temCapa)) {
-            return AcaoDeReparo.REESCREVER
+            AcaoDeReparo.REESCREVER
+        } else {
+            ReparoDeCapaPolicyDelegado.decidir(album, albumDoMusicBrainz, temCapa)
         }
-        return ReparoDeCapaPolicyDelegado.decidir(album, albumDoMusicBrainz, temCapa)
-    }
 }

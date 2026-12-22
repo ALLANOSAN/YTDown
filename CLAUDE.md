@@ -66,7 +66,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 330 tests across 58 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 356 tests across 65 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -146,6 +146,7 @@ number, year, or cover-art IDs.
 every call), so it was removed on 2026-12-21 along with `LASTFM_API_KEY`. The class keeps its name but
 only queries iTunes and Deezer (album/track cover, artist photo); `MetadataService` gets the artist photo
 from Deezer too. Both only accept results from the same artist — textual search returns look-alikes.
+TheAudioDB (free key `123`, 30 req/min, exact album name only) is the last cover/photo source.
 
 - Callers: `core/business/YtDlpWrapper.kt`, `PythonBridge.kt`, `core/artwork/PythonMetadataBridge.kt`
   (`Python.getInstance().getModule("ytdown")`).
@@ -231,6 +232,16 @@ live probe: 9/10 right on the library's problem tracks, including ones MusicBrai
 
 `MusicBrainzService.pickOriginalRecording` picks the oldest non-compilation release, not
 `recordings[0].releases[0]`; the latter wrote greatest-hits albums and their covers into the library.
+File duration separates *versions* (live, re-recording), not releases of one recording: when only
+compilations/singles fall inside the tolerance, it takes the original album with the closest length
+("Is There Anybody There": 238 s video vs 247 s Lovedrive reissue). `SeletorDoDiscogs` ignores a leading
+"The" only when no exact-name artist is present — "The Scorpions" (1965) is another band.
+
+Titles: `cleanFilenameTitle` strips video-only groups ("(HQ)", "(Official Video)"); `tituloSemPrefixos`
+also strips other names of the band (`NomesDoArtista` → Discogs `namevariations`, "Rez Band").
+
+Deleting a track (long-press menu → Excluir) goes through `ExclusaoDeMusica`: file first
+(`DocumentsContract.deleteDocument` for SAF, MediaStore delete, or `File.delete`), DB row only after.
 `parseSearchResponse` distinguishes a throttled response (`{"error": ...}`, sometimes with HTTP 200)
 from a genuine miss, and `searchRecording` retries with backoff instead of reporting "not found".
 
@@ -314,7 +325,7 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 448: 330 Kotlin +
+that **contradict the current code** — TESTING.md claims no tests exist (there are 474: 356 Kotlin +
 118 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.

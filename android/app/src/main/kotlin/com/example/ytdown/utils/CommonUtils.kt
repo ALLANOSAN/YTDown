@@ -1,7 +1,6 @@
 package com.example.ytdown.utils
 
 import android.net.Uri
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.pow
@@ -45,15 +44,5 @@ object CommonUtils {
             return String.format(Locale.US, "%d:%02d:%02d", h, m, s)
         }
         return String.format(Locale.US, "%02d:%02d", m, s)
-    }
-}
-
-object AppDateUtils {
-    fun toDayKey(date: java.util.Date): String {
-        val calendar = Calendar.getInstance().apply { time = date }
-        val year = calendar.get(Calendar.YEAR)
-        val month = calendar.get(Calendar.MONTH) + 1
-        val day = calendar.get(Calendar.DAY_OF_MONTH)
-        return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
     }
 }

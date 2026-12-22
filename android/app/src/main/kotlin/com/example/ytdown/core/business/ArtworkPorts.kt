@@ -49,6 +49,35 @@ interface NomesDoArtista {
     suspend fun outrosNomes(artista: String): List<String>
 }
 
+/**
+ * Faixas ja conferidas numa rodada do reparo que pausou. Gravada no aparelho:
+ * so na memoria, o app fechado pelo Android (ou reinstalado) fazia o reparo
+ * seguinte recomecar da faixa 1 — 2,5 h para voltar ao mesmo ponto.
+ */
+interface MemoriaDoReparo {
+    fun conferidos(): Set<String>
+    fun marcar(id: String)
+    fun esquecer()
+}
+
+class MemoriaDoReparoEmMemoria : MemoriaDoReparo {
+    private val ids = mutableSetOf<String>()
+    override fun conferidos(): Set<String> = ids.toSet()
+    override fun marcar(id: String) {
+        ids.add(id)
+    }
+    override fun esquecer() = ids.clear()
+}
+
+/** O celular tem internet agora? Sem ela o reparo pausa na hora, sem esperar tempo-limite. */
+interface Conectividade {
+    fun temInternet(): Boolean
+}
+
+object SempreConectado : Conectividade {
+    override fun temInternet() = true
+}
+
 /** De onde vem imagem: Cover Art Archive, Last.fm/iTunes/Deezer e FanArt.tv. */
 interface CoverSource {
     suspend fun capaDoRelease(releaseGroupId: String?, releaseId: String?): ByteArray?

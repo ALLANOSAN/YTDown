@@ -25,14 +25,14 @@ class MetadataRepairer @Inject constructor(
     private val lookup: RecordingLookup,
     private val enriquecedor: EnriquecedorDeItem,
     private val nomes: NomesDoArtista? = null,
-) {
     /**
      * Faixas ja conferidas numa rodada que pausou. O MusicBrainz caiu duas
-     * vezes perto da faixa 458 de 722 e cada novo toque recomecava do zero —
-     * meia hora so para voltar ao mesmo ponto. Vive enquanto o app vive
-     * (singleton) e e esquecido quando uma rodada chega ao fim sem pausa.
+     * vezes perto da faixa 458 de 722 e cada novo toque recomecava do zero.
+     * Esquecida quando uma rodada chega ao fim sem pausa.
      */
-    private val conferidos = mutableSetOf<String>()
+    private val memoria: MemoriaDoReparo = MemoriaDoReparoEmMemoria(),
+    private val conectividade: Conectividade = SempreConectado,
+) {
 
     suspend fun repairAll(
         onProgress: (Float, String) -> Unit
@@ -51,6 +51,7 @@ class MetadataRepairer @Inject constructor(
         var pendentes = 0
         var processed = 0
         val disjuntor = DisjuntorDoMusicBrainz()
+        val conferidos = memoria.conferidos()
 
         for (item in items) {
             processed++
@@ -58,6 +59,13 @@ class MetadataRepairer @Inject constructor(
             if (item.id in conferidos) {
                 skipped++
                 continue
+            }
+            // Sem internet no celular: pausa ja. Esperar o disjuntor gastava
+            // ~17 s de tempo-limite por faixa, tres faixas, para nada.
+            if (!conectividade.temInternet()) {
+                pendentes = items.size - processed + 1
+                LocalLogger.warning("Sem internet — reparo pausado, $pendentes pendentes", tag = "MetadataRepairer")
+                break
             }
 
             // SAF agora e suportado: o MediaImportProcessor copia para temp,
@@ -195,7 +203,7 @@ class MetadataRepairer @Inject constructor(
                 // O MusicBrainz respondeu e nao conhece a faixa: nada a comparar.
                 LocalLogger.debug("Nao encontrada no MusicBrainz: ${item.title}", tag = "MetadataRepairer")
                 naoEncontradas++
-                conferidos.add(item.id)
+                memoria.marcar(item.id)
                 continue
             }
             if (acao == AcaoDeReparo.NADA) {
@@ -212,7 +220,7 @@ class MetadataRepairer @Inject constructor(
                     LocalLogger.error("Falha ao completar artista do album: ${item.title}", e, "MetadataRepairer")
                 }
                 skipped++
-                conferidos.add(item.id)
+                memoria.marcar(item.id)
                 continue
             }
 
@@ -242,13 +250,13 @@ class MetadataRepairer @Inject constructor(
                     )
                 }
                 repaired++
-                conferidos.add(item.id)
+                memoria.marcar(item.id)
             } catch (e: Exception) {
                 LocalLogger.error("Falha ao reparar ${item.title}", e, "MetadataRepairer")
                 failed++
             }
         }
-        if (pendentes == 0) conferidos.clear()
+        if (pendentes == 0) memoria.esquecer()
         return RepairSummary(
             repaired, failed, skipped, semArquivo, semResposta, naoEncontradas, pendentes,
             recusadasPeloMusicBrainz = recusadasPeloMusicBrainz,

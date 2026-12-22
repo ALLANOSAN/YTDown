@@ -32,6 +32,7 @@ class CapasWorker @AssistedInject constructor(
     override suspend fun executar(progresso: (Float, String) -> Unit): String {
         val total = databaseService.getLibraryAudios().size
         val r = enriquecedor.enrichAll(progresso)
+        pendentes = r.pendentes
         return MaintenanceFeedback.reparo(
             total, r.atualizados, r.pulados, r.falhas,
             semResposta = r.semResposta, pendentes = r.pendentes, semCapa = r.semCapa,

@@ -282,11 +282,11 @@ class SystemViewModel @Inject constructor(
     fun recuperarArquivos() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RecuperacaoWorker>("Iniciando recuperação…")
 
     /** "Renomear arquivos": so quando o usuario pede — nunca automatico. */
-    fun renomearArquivos() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RenomeacaoWorker>("Iniciando renomeação…")
+    fun renomearArquivos() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RenomeacaoWorker>("Iniciando renomeação…", precisaDeRede = false)
 
-    private inline fun <reified W : ManutencaoWorker> iniciarManutencao(mensagem: String) {
+    private inline fun <reified W : ManutencaoWorker> iniciarManutencao(mensagem: String, precisaDeRede: Boolean = true) {
         _state.update { it.copy(isRepairing = true, repairProgress = 0f, lastMessage = mensagem) }
-        ManutencaoWorker.enfileirar(workManager, OneTimeWorkRequestBuilder<W>())
+        ManutencaoWorker.enfileirar(workManager, OneTimeWorkRequestBuilder<W>(), precisaDeRede)
     }
 
     /** Reflete na tela a fila de manutencao, inclusive uma tarefa que seguiu rodando com o app fechado. */

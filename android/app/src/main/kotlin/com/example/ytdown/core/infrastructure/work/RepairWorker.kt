@@ -29,6 +29,7 @@ class RepairWorker @AssistedInject constructor(
     override suspend fun executar(progresso: (Float, String) -> Unit): String {
         val total = databaseService.getLibraryAudios().size
         val r = repairer.repairAll(progresso)
+        pendentes = r.pendentes
         return MaintenanceFeedback.reparo(
             total, r.repaired, r.skipped, r.failed, r.semArquivo, r.semResposta,
             pendentes = r.pendentes, naoEncontradas = r.naoEncontradas,

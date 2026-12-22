@@ -52,6 +52,7 @@ class EnriquecimentoWorker @AssistedInject constructor(
             ManutencaoWorker.enfileirar(
                 workManager,
                 OneTimeWorkRequestBuilder<EnriquecimentoWorker>().setInputData(pedido.dados()),
+                precisaDeRede = true,
             )
         }
     }

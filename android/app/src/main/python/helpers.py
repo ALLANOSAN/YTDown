@@ -8,132 +8,80 @@ from urllib.request import Request, urlopen
 
 _MAX_THUMBNAIL_BYTES = 6 * 1024 * 1024
 
+
 def _failure_payload(error, stage, retryable=False, **extra):
     """
-    Cria um payload de erro padronizado para retorno JSON.
-    IMPORTANTE: retorna dict — quem chama deve usar json.dumps() no resultado final.
-    Não serializar aqui evita double-encoding (JSON dentro de JSON string).
+    Payload de erro padronizado. Devolve dict — quem chama faz o json.dumps()
+    final; serializar aqui gerava JSON dentro de string JSON.
     """
-    payload = {
-        "success": False,
-        "error": str(error),
-        "stage": stage,
-        "retryable": retryable,
-    }
-    payload.update(extra)
-    return payload
+    return {"success": False, "error": str(error), "stage": stage, "retryable": retryable, **extra}
 
 
+_RETRY_TOKENS = (
+    "timeout",
+    "timed out",
+    "temporarily unavailable",
+    "temporary failure",
+    "connection reset",
+    "connection aborted",
+    "connection refused",
+    "remote end closed",
+    "network is unreachable",
+    "name or service not known",
+    "too many requests",
+    "429",
+    "503",
+)
 
-# Configuração de logs persistentes
 
 def _is_retryable_network_error(error):
     if isinstance(error, HTTPError):
         return error.code in {408, 429} or error.code >= 500
-
     if isinstance(error, (URLError, TimeoutError)):
         return True
-
     text = str(error).lower()
-    retry_tokens = (
-        "timeout",
-        "timed out",
-        "temporarily unavailable",
-        "temporary failure",
-        "connection reset",
-        "connection aborted",
-        "connection refused",
-        "remote end closed",
-        "network is unreachable",
-        "name or service not known",
-        "too many requests",
-        "429",
-        "503",
-    )
-    return any(token in text for token in retry_tokens)
+    return any(token in text for token in _RETRY_TOKENS)
 
 
 def _retry_backoff_seconds(attempt_index, base_seconds):
     return max(0.0, float(base_seconds)) * (2 ** max(0, attempt_index - 1))
 
 
-def _download_url_bytes(
-    url,
-    *,
-    timeout,
-    attempts=3,
-    backoff_seconds=0.6,
-    max_bytes=None,
-    label="request",
-):
-    last_error = None
+def _com_novas_tentativas(acao, attempts, backoff_seconds, aviso):
+    """Roda `acao` de novo, com backoff exponencial, só enquanto o erro for de rede transitório."""
     total_attempts = max(1, int(attempts))
-
     for attempt in range(1, total_attempts + 1):
         try:
-            request = Request(url, headers={"User-Agent": "YTDown/1.0"})
-            with urlopen(request, timeout=timeout) as response:
-                chunks = []
-                total = 0
-                while True:
-                    chunk = response.read(8192)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if max_bytes and total > int(max_bytes):
-                        raise Exception(
-                            f"Resposta excedeu limite permitido ({max_bytes} bytes)"
-                        )
-                    chunks.append(chunk)
-                return b"".join(chunks)
+            return acao()
         except Exception as e:
-            last_error = e
-            retryable = _is_retryable_network_error(e)
-            if attempt >= total_attempts or not retryable:
-                break
-
+            if attempt >= total_attempts or not _is_retryable_network_error(e):
+                raise
             delay = _retry_backoff_seconds(attempt, backoff_seconds)
-            print(
-                f"⚠️ Falha de rede ({label}), tentativa {attempt}/{total_attempts}: {str(e)}"
-            )
+            print(f"⚠️ {aviso}, tentativa {attempt}/{total_attempts}: {str(e)}")
             if delay > 0:
                 time.sleep(delay)
 
-    if last_error is not None:
-        raise last_error
-    raise Exception(f"Falha de rede em {label}")
+
+def _download_url_bytes(url, *, timeout, attempts=3, backoff_seconds=0.6, max_bytes=None, label="request"):
+    def baixar():
+        request = Request(url, headers={"User-Agent": "YTDown/1.0"})
+        with urlopen(request, timeout=timeout) as response:
+            chunks, total = [], 0
+            while chunk := response.read(8192):
+                total += len(chunk)
+                if max_bytes and total > int(max_bytes):
+                    raise Exception(f"Resposta excedeu limite permitido ({max_bytes} bytes)")
+                chunks.append(chunk)
+            return b"".join(chunks)
+
+    return _com_novas_tentativas(baixar, attempts, backoff_seconds, f"Falha de rede ({label})")
 
 
-def _extract_info_with_retry(
-    ydl,
-    url,
-    *,
-    download,
-    attempts=2,
-    backoff_seconds=0.6,
-):
-    last_error = None
-    total_attempts = max(1, int(attempts))
-
-    for attempt in range(1, total_attempts + 1):
-        try:
-            return ydl.extract_info(url, download=download)
-        except Exception as e:
-            last_error = e
-            retryable = _is_retryable_network_error(e)
-            if attempt >= total_attempts or not retryable:
-                break
-
-            delay = _retry_backoff_seconds(attempt, backoff_seconds)
-            print(
-                f"⚠️ Falha transitória ao extrair info, tentativa {attempt}/{total_attempts}: {str(e)}"
-            )
-            if delay > 0:
-                time.sleep(delay)
-
-    if last_error is not None:
-        raise last_error
-    raise Exception("Falha ao extrair info do yt-dlp")
+def _extract_info_with_retry(ydl, url, *, download, attempts=2, backoff_seconds=0.6):
+    return _com_novas_tentativas(
+        lambda: ydl.extract_info(url, download=download),
+        attempts, backoff_seconds, "Falha transitória ao extrair info",
+    )
 
 
 def _parse_iso_datetime(value):
@@ -146,59 +94,47 @@ def _parse_iso_datetime(value):
 
 
 def _normalize_text(value):
-    if value is None:
-        return ""
-    text = str(value).strip()
-    text = re.sub(r"\s+", " ", text)
-    return text
+    return "" if value is None else re.sub(r"\s+", " ", str(value).strip())
 
 
 def _strip_generated_suffix(value):
     text = _normalize_text(value)
     if not text:
         return ""
-
     # UUID antes do hex genérico: o genérico casa os 12 hex finais do UUID e
     # deixa o resto do UUID no título, sem o padrão de UUID nunca mais casar.
     text = re.sub(
-        r"[_-][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-        "",
-        text,
-        flags=re.IGNORECASE,
+        r"[_-][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "", text, flags=re.IGNORECASE
     )
     text = re.sub(r"[_-][0-9a-f]{6,}$", "", text, flags=re.IGNORECASE)
+    return _normalize_text(text.replace("_", " "))
 
-    text = text.replace("_", " ")
-    return _normalize_text(text)
+
+_ROTULOS_DESCONHECIDOS = {
+    "",
+    "unknown",
+    "unknown artist",
+    "desconhecido",
+    "artista desconhecido",
+    "sem artista",
+    "sem título",
+    "sem titulo",
+    "videoplayback",
+    "n/a",
+}
 
 
 def _is_unknown_label(value):
-    normalized = _normalize_text(value).lower()
-    return normalized in {
-        "",
-        "unknown",
-        "unknown artist",
-        "desconhecido",
-        "artista desconhecido",
-        "sem artista",
-        "sem título",
-        "sem titulo",
-        "videoplayback",
-        "n/a",
-    }
+    return _normalize_text(value).lower() in _ROTULOS_DESCONHECIDOS
 
 
 def _guess_artist_from_title(title):
     normalized = _strip_generated_suffix(title)
-    if not normalized:
-        return ""
-
-    for separator in [" - ", " – ", " — ", " | ", " by ", " / "]:
+    for separator in (" - ", " – ", " — ", " | ", " by ", " / "):
         if separator in normalized:
             candidate = _normalize_text(normalized.split(separator, 1)[0])
-            if candidate and len(candidate) >= 2 and not _is_unknown_label(candidate):
+            if len(candidate) >= 2 and not _is_unknown_label(candidate):
                 return candidate
-
     return ""
 
 
@@ -210,41 +146,29 @@ def _first_resolved_metadata_value(candidates):
     return ""
 
 
+def _conhecido(value):
+    return value if value and not _is_unknown_label(value) else ""
+
+
 def _resolve_metadata(title, artist, album, info):
-    resolved_title = _strip_generated_suffix(title or info.get("title") or "Sem título")
-    if not resolved_title or _is_unknown_label(resolved_title):
-        resolved_title = "Sem título"
-
-    artist_candidates = [
-        artist,
-        info.get("artist"),
-        info.get("uploader"),
-        info.get("channel"),
-        info.get("creator"),
-        info.get("playlist_uploader"),
-        info.get("uploader_id"),
-        _guess_artist_from_title(resolved_title),
-    ]
-    resolved_artist = _first_resolved_metadata_value(artist_candidates)
-
-    if not resolved_artist:
-        title_artist_fallback = _guess_artist_from_title(resolved_title)
-        if title_artist_fallback and not _is_unknown_label(title_artist_fallback):
-            resolved_artist = title_artist_fallback
-    if not resolved_artist and resolved_title and not _is_unknown_label(resolved_title):
-        resolved_artist = resolved_title
-    if not resolved_artist:
-        resolved_artist = "YTDown"
-
-    album_candidates = [
-        album,
-        info.get("album"),
-        info.get("playlist_title"),
-    ]
-    resolved_album = _first_resolved_metadata_value(album_candidates)
-    if not resolved_album:
-        resolved_album = "YTDown"
-
+    resolved_title = _conhecido(_strip_generated_suffix(title or info.get("title") or "Sem título")) or "Sem título"
+    artista_do_titulo = _guess_artist_from_title(resolved_title)
+    resolved_artist = (
+        _first_resolved_metadata_value([
+            artist,
+            info.get("artist"),
+            info.get("uploader"),
+            info.get("channel"),
+            info.get("creator"),
+            info.get("playlist_uploader"),
+            info.get("uploader_id"),
+            artista_do_titulo,
+        ])
+        or _conhecido(artista_do_titulo)
+        or _conhecido(resolved_title)
+        or "YTDown"
+    )
+    resolved_album = _first_resolved_metadata_value([album, info.get("album"), info.get("playlist_title")]) or "YTDown"
     return resolved_title, resolved_artist, resolved_album
 
 
@@ -261,73 +185,38 @@ def _extrair_id_da_playlist(url):
         query = parse_qs(urlparse(url).query)
     except ValueError:
         return None
-    valores = query.get("list") or []
-    for valor in valores:
-        if valor:
-            return valor
-    return None
+    return next((valor for valor in query.get("list") or [] if valor), None)
 
 
 def _is_pure_playlist_url(url):
     """
-    True para URL que aponta só para a playlist (/playlist?list=X), sem vídeo.
-
-    Esse formato ignora noplaylist=True: o yt-dlp expande as N faixas de
-    qualquer jeito. Como o download grava num output_path único, isso faria
-    as faixas se sobrescreverem em silêncio.
+    True para /playlist?list=X, sem vídeo. Esse formato ignora noplaylist=True e
+    o yt-dlp expande as N faixas, que se sobrescreveriam no output_path único.
     """
     if not _extrair_id_da_playlist(url):
         return False
-    try:
-        query = parse_qs(urlparse(url).query)
-    except ValueError:
-        return False
-    return not any(query.get("v") or [])
+    return not any(parse_qs(urlparse(url).query).get("v") or [])
 
 
 def _should_expand_playlist(url):
     """
-    Decide se a URL deve baixar a playlist inteira ou só o vídeo.
-
-    Link compartilhado de álbum/playlist (watch?v=X&list=OLAK5uy_... ou &list=PL...)
-    expande para todas as faixas. Mix/rádio (list=RD...) não — o YouTube gera
-    entradas indefinidamente a partir do vídeo clicado.
+    Link de álbum/playlist (watch?v=X&list=OLAK5uy_... ou PL...) expande para
+    todas as faixas; Mix/rádio (list=RD...) não — o YouTube gera entradas sem fim.
     """
     playlist_id = _extrair_id_da_playlist(url)
-    if not playlist_id:
-        return False
-    return not playlist_id.upper().startswith(_PREFIXOS_DE_RADIO)
+    return bool(playlist_id) and not playlist_id.upper().startswith(_PREFIXOS_DE_RADIO)
+
+
+_MENSAGENS_DE_ERRO_DO_FETCH = (
+    ("Sign in to confirm", "YouTube bloqueou a requisição (Bot check)"),
+    ("Video unavailable", "Vídeo indisponível"),
+    ("confirm your age", "Vídeo com restrição de idade"),
+)
 
 
 def _map_fetch_video_info_error_message(error_msg):
     normalized = str(error_msg)
-    if "Sign in to confirm" in normalized:
-        return "YouTube bloqueou a requisição (Bot check)"
-    if "Video unavailable" in normalized:
-        return "Vídeo indisponível"
-    if "confirm your age" in normalized:
-        return "Vídeo com restrição de idade"
-    return normalized
-
-
-def _resolve_explicit_title_for_rewrite(value, fallback_title):
-    normalized = _strip_generated_suffix(value)
-    if normalized:
-        return normalized
-    return fallback_title
-
-
-def _resolve_explicit_metadata_for_rewrite(value):
-    normalized = _strip_generated_suffix(value)
-    if normalized:
-        return normalized
-    return str(value).strip()
-
-
-def _resolve_rewrite_metadata_value(explicit_value, fallback_value, resolver):
-    if explicit_value is None:
-        return fallback_value
-    return resolver(explicit_value)
+    return next((msg for trecho, msg in _MENSAGENS_DE_ERRO_DO_FETCH if trecho in normalized), normalized)
 
 
 def _guess_image_mime(url, data):
@@ -336,9 +225,8 @@ def _guess_image_mime(url, data):
         return "image/png"
     if lowered.endswith(".webp"):
         return "image/webp"
-    if lowered.endswith(".jpg") or lowered.endswith(".jpeg"):
+    if lowered.endswith((".jpg", ".jpeg")):
         return "image/jpeg"
-
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
@@ -348,99 +236,70 @@ def _guess_image_mime(url, data):
 
 def _looks_like_image(data):
     """
-    Confere a assinatura binária do conteúdo.
-
-    A capa chega como uma string só, que tanto pode ser um caminho do cache do
-    app quanto uma URL vinda de metadado remoto — a função não distingue as
-    duas. A garantia então é sobre o CONTEÚDO: sem isso, qualquer caminho local
-    (cookies.txt, banco) virava "capa" embutida no arquivo do usuário, e uma
-    página de erro HTTP entrava como image/jpeg.
+    Confere a assinatura binária. A capa chega como string que pode ser caminho
+    do cache ou URL de metadado remoto: sem isso, qualquer arquivo local
+    (cookies.txt, banco) ou página de erro HTTP virava "capa" embutida.
     """
     if not data or len(data) < 12:
         return False
-    if data.startswith(b"\xff\xd8\xff"):  # JPEG
-        return True
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):  # PNG
-        return True
-    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":  # WebP
-        return True
-    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):  # GIF
-        return True
-    if data.startswith(b"BM"):  # BMP
-        return True
-    return False
+    return (
+        data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a", b"BM"))  # JPEG, PNG, GIF, BMP
+        or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")
+    )
+
+
+def _read_local_bytes(local_path):
+    if not os.path.isfile(local_path):
+        print(f"⚠️ Arquivo de capa não encontrado: {local_path}")
+        return None
+    try:
+        file_size = os.path.getsize(local_path)
+        if file_size > _MAX_THUMBNAIL_BYTES:
+            print(f"⚠️ Capa local excede limite ({file_size} bytes > {_MAX_THUMBNAIL_BYTES})")
+            return None
+        with open(local_path, "rb") as f:
+            data = f.read(_MAX_THUMBNAIL_BYTES + 1)
+        if len(data) > _MAX_THUMBNAIL_BYTES:
+            print("⚠️ Capa local excede limite ao ler bytes")
+            return None
+        return data or None
+    except Exception as e:
+        print(f"⚠️ Falha ao ler capa local: {str(e)}")
+        return None
 
 
 def _download_thumbnail_bytes(thumbnail_url):
     if not thumbnail_url:
         return None
-
     source = str(thumbnail_url).strip()
-
-    def _read_local_bytes(local_path):
-        if not local_path:
-            return None
-        if not os.path.isfile(local_path):
-            print(f"⚠️ Arquivo de capa não encontrado: {local_path}")
-            return None
-
-        try:
-            file_size = os.path.getsize(local_path)
-            if file_size > _MAX_THUMBNAIL_BYTES:
-                print(
-                    f"⚠️ Capa local excede limite ({file_size} bytes > {_MAX_THUMBNAIL_BYTES})"
-                )
-                return None
-
-            with open(local_path, "rb") as f:
-                data = f.read(_MAX_THUMBNAIL_BYTES + 1)
-            if len(data) > _MAX_THUMBNAIL_BYTES:
-                print("⚠️ Capa local excede limite ao ler bytes")
-                return None
-            if not data:
-                return None
-            return data
-        except Exception as e:
-            print(f"⚠️ Falha ao ler capa local: {str(e)}")
-            return None
-
     try:
-        parsed = urlparse(source)
-        scheme = (parsed.scheme or "").lower()
+        scheme = (urlparse(source).scheme or "").lower()
     except Exception as e:
         print(f"⚠️ Falha ao interpretar origem da capa: {str(e)}")
         return None
 
     # Caminho absoluto sem esquema = arquivo do cache de capas do app.
     if not scheme and os.path.isabs(source):
-        local_data = _read_local_bytes(source)
-        if not _looks_like_image(local_data):
-            print("⚠️ Arquivo de capa local não é imagem — ignorado")
-            return None
-        return local_data
-
-    # Só http(s) vai para a rede. urllib resolve file://, data: e ftp://
-    # nativamente, o que transformaria esta função em leitor de arquivo
-    # arbitrário caso a origem viesse de metadado remoto.
-    if scheme not in ("http", "https"):
+        data = _read_local_bytes(source)
+        aviso = "⚠️ Arquivo de capa local não é imagem — ignorado"
+    # Só http(s) vai para a rede: urllib resolve file://, data: e ftp:// e viraria
+    # leitor de arquivo arbitrário se a origem viesse de metadado remoto.
+    elif scheme not in ("http", "https"):
         print(f"⚠️ Origem de capa com esquema não suportado: {scheme or '(nenhum)'}")
         return None
-
-    try:
-        data = _download_url_bytes(
-            source,
-            timeout=8,
-            attempts=2,
-            backoff_seconds=0.5,
-            max_bytes=_MAX_THUMBNAIL_BYTES,
-            label="thumbnail_download",
-        )
-    except Exception as e:
-        print(f"⚠️ Não foi possível baixar thumbnail para APIC: {str(e)}")
-        return None
+    else:
+        try:
+            data = _download_url_bytes(
+                source, timeout=8, attempts=2, backoff_seconds=0.5,
+                max_bytes=_MAX_THUMBNAIL_BYTES, label="thumbnail_download",
+            )
+        except Exception as e:
+            print(f"⚠️ Não foi possível baixar thumbnail para APIC: {str(e)}")
+            return None
+        aviso = "⚠️ Resposta da capa não é imagem — ignorada"
 
     if not _looks_like_image(data):
-        print("⚠️ Resposta da capa não é imagem — ignorada")
+        print(aviso)
         return None
     return data
 
@@ -449,28 +308,19 @@ def _normalize_tag_value(value):
     if value is None:
         return ""
     if isinstance(value, (list, tuple)):
-        if not value:
-            return ""
-        return _normalize_tag_value(value[0])
+        return _normalize_tag_value(value[0]) if value else ""
     if isinstance(value, bytes):
-        try:
-            value = value.decode("utf-8", errors="ignore")
-        except Exception:
-            value = str(value)
-    text = str(value).strip()
-    return text.casefold()
+        value = value.decode("utf-8", errors="ignore")
+    return str(value).strip().casefold()
 
 
 def _apply_cookies_file(ydl_opts, app_files_dir):
-    """Aponta o yt-dlp para cookies.txt da conta logada, se existir.
+    """
+    Aponta o yt-dlp para o cookies.txt da conta logada, se existir: com ele o
+    YouTube deixa de esconder vídeos que nega ao acesso anônimo.
 
-    O yt-dlp suporta `cookiefile` nativamente; com cookies do usuário o
-    YouTube deixa de esconder videos que nega a acesso anonimo
-    ("Video unavailable" em playlists).
-
-    So aplica se o arquivo for formato Netscape valido: arquivo corrompido/
-    truncado (import quebrado) faz o yt-dlp FALHAR TODA a playlist com
-    "does not look like a Netscape format cookies file".
+    Só aplica se for Netscape válido: arquivo truncado (import quebrado) faz o
+    yt-dlp FALHAR TODA a playlist com "does not look like a Netscape format".
     """
     if not app_files_dir:
         return
@@ -482,8 +332,6 @@ def _apply_cookies_file(ydl_opts, app_files_dir):
             head = f.read(1024)
     except OSError:
         return
-    # Formato Netscape: primeira linha nao-vazia deve ser o header oficial.
-    # yt-dlp exige exatamente "# Netscape HTTP Cookie File" como 1a linha.
-    if not head.startswith(b"# Netscape HTTP Cookie File"):
-        return
-    ydl_opts["cookiefile"] = cookies_path
+    # O yt-dlp exige exatamente "# Netscape HTTP Cookie File" como primeira linha.
+    if head.startswith(b"# Netscape HTTP Cookie File"):
+        ydl_opts["cookiefile"] = cookies_path

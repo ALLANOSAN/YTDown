@@ -33,6 +33,12 @@ abstract class ArtworkModule {
 
     @Binds
     @Singleton
+    abstract fun nomesDoArtista(
+        impl: com.example.ytdown.services.DiscogsService
+    ): com.example.ytdown.core.business.NomesDoArtista
+
+    @Binds
+    @Singleton
     abstract fun bibliotecaDeAudio(impl: BibliotecaDeAudioRoom): BibliotecaDeAudio
 
     @Binds

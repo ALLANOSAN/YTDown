@@ -41,6 +41,14 @@ interface RecordingLookup {
         consultar(title, artist)
 }
 
+/**
+ * Outros nomes de um artista ("Rez Band" e a Resurrection Band): limpam o
+ * prefixo "X - " que o YouTube poe no titulo. Vazio quando nao se sabe.
+ */
+interface NomesDoArtista {
+    suspend fun outrosNomes(artista: String): List<String>
+}
+
 /** De onde vem imagem: Cover Art Archive, Last.fm/iTunes/Deezer e FanArt.tv. */
 interface CoverSource {
     suspend fun capaDoRelease(releaseGroupId: String?, releaseId: String?): ByteArray?

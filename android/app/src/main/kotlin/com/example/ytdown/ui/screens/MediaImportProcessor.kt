@@ -35,7 +35,8 @@ class MediaImportProcessor @Inject constructor(
     private val downloadDao: DownloadDao,
     private val lastfmService: LastfmService,
     private val buscadorDeGravacao: BuscadorDeGravacao,
-    private val tagsPeloDescritor: com.example.ytdown.core.media.TagsPeloDescritor
+    private val tagsPeloDescritor: com.example.ytdown.core.media.TagsPeloDescritor,
+    private val nomesDoArtista: com.example.ytdown.core.business.NomesDoArtista,
 ) {
     /**
      * Processa qualquer arquivo de audio adicionado ao app (Download ou Local).
@@ -202,6 +203,17 @@ class MediaImportProcessor @Inject constructor(
                     android.util.Log.d("ImportProcessor",
                         "Titulo continha prefixo do artista: \"$resolvedTitle\" -> \"$stripped\"")
                     resolvedTitle = stripped
+                }
+                // "Rez Band - The Main Event": o video usa outro nome da banda.
+                if (" - " in resolvedTitle) {
+                    val semOutroNome = MetadataUtils.tituloSemPrefixos(
+                        resolvedTitle, resolvedArtist, null, nomesDoArtista.outrosNomes(resolvedArtist)
+                    )
+                    if (semOutroNome != resolvedTitle) {
+                        android.util.Log.d("ImportProcessor",
+                            "Titulo com outro nome do artista: \"$resolvedTitle\" -> \"$semOutroNome\"")
+                        resolvedTitle = semOutroNome
+                    }
                 }
             }
 

@@ -23,7 +23,7 @@ import javax.inject.Singleton
 class DiscogsService internal constructor(
     private val http: MusicBrainzHttpClient,
     private val chaveConfigurada: Boolean,
-) : FonteDeGravacao {
+) : FonteDeGravacao, com.example.ytdown.core.business.NomesDoArtista {
 
     @Inject
     constructor() : this(
@@ -82,6 +82,44 @@ class DiscogsService internal constructor(
             if (achados.isNotEmpty()) return achados
         }
         return emptyList()
+    }
+
+    private val variacoes = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /**
+     * Outros nomes do artista no Discogs ("namevariations"): a Resurrection
+     * Band aparece no YouTube como "Rez Band - The Main Event". Serve para
+     * limpar esse prefixo do titulo. Guardado por artista (2 pedidos por
+     * banda); falha de rede devolve vazio e nao fica guardada.
+     */
+    override suspend fun outrosNomes(artista: String): List<String> {
+        if (!chaveConfigurada || artista.isBlank()) return emptyList()
+        val chave = com.example.ytdown.utils.MetadataUtils.chaveDeArtista(artista)
+        variacoes[chave]?.let { return it }
+
+        delay(INTERVALO_MS)
+        val busca = runCatching {
+            http.get("$BASE/database/search?type=artist&q=${URLEncoder.encode(artista, "UTF-8")}")
+        }.getOrNull()?.takeIf { it.code in 200..299 } ?: return emptyList()
+        val resultados = runCatching { JSONObject(busca.body.orEmpty()).optJSONArray("results") }.getOrNull()
+            ?: return emptyList()
+        // So o artista de mesmo nome: a busca textual traz "Resurrection (2)".
+        val id = (0 until resultados.length()).map { resultados.getJSONObject(it) }
+            .firstOrNull { com.example.ytdown.utils.MetadataUtils.chaveDeArtista(it.optString("title")) == chave }
+            ?.optLong("id")
+        if (id == null) {
+            variacoes[chave] = emptyList()
+            return emptyList()
+        }
+
+        delay(INTERVALO_MS)
+        val pagina = runCatching { http.get("$BASE/artists/$id") }.getOrNull()
+            ?.takeIf { it.code in 200..299 } ?: return emptyList()
+        val nomes = runCatching { JSONObject(pagina.body.orEmpty()).optJSONArray("namevariations") }.getOrNull()
+            ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+            .orEmpty()
+        variacoes[chave] = nomes
+        return nomes
     }
 
     private companion object {

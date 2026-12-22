@@ -110,7 +110,8 @@ object MetadataUtils {
             val isJunk = tokens.isNotEmpty() &&
                 tokens.all { junkTokenPattern.matches(it) } &&
                 tokens.any { strongJunkTokenPattern.matches(it) }
-            if (isJunk) "" else match.value
+            val ehMarcacaoDeVideo = tokens.isNotEmpty() && tokens.all { it.lowercase() in palavrasDeVideo }
+            if (isJunk || ehMarcacaoDeVideo) "" else match.value
         }
 
         val withoutTrack = withoutJunk
@@ -121,6 +122,17 @@ object MetadataUtils {
         val cleaned = withoutTrack.replace(Regex("\\s+"), " ").trim()
         return cleaned.ifBlank { normalized }
     }
+
+    /**
+     * Marcacao do video, nao da musica: "(HQ)", "[HD]", "(Official Music
+     * Video)", "(Lyric Video)". So o grupo inteiro feito dessas palavras —
+     * "(Live)", "(Remastered 2011)" e "(Album Version)" dizem qual gravacao e,
+     * e ficam. Visto no aparelho: 10 faixas salvas como "... (HQ)".
+     */
+    private val palavrasDeVideo = setOf(
+        "official", "oficial", "music", "video", "vídeo", "videoclipe", "clipe", "lyric", "lyrics",
+        "letra", "legendado", "legendada", "audio", "áudio", "visualizer", "hd", "hq", "4k", "1080p", "720p",
+    )
 
     /**
      * Tenta adivinhar o artista a partir do título do vídeo.
@@ -290,14 +302,20 @@ object MetadataUtils {
      * assim, o MusicBrainz nao acha nada. Pedaco que nao bate fica: "Love -
      * Pt. 2" e nome de musica.
      */
-    fun tituloSemPrefixos(title: String, artist: String?, album: String?): String {
+    fun tituloSemPrefixos(
+        title: String,
+        artist: String?,
+        album: String?,
+        outrosNomes: Collection<String> = emptyList(),
+    ): String {
         // "\"Coming Home\" - Album \"High Gear\" - Artist \"Whitecross\"": video rotulado.
         tituloRotulado.matchEntire(title.trim())?.let { return it.groupValues[1].trim() }
 
         val doArtista = artist?.let { chaveDePrefixo(it) }.orEmpty()
-        val conhecidos = listOfNotNull(artist, album)
-            .map { chaveDePrefixo(it) }
-            .filter { it.isNotEmpty() }
+        // outrosNomes: variacoes do artista ("Rez Band" e a Resurrection Band).
+        // Generica ("Band", "The Band") nao conta: "Band - Of Gold" e musica.
+        val conhecidos = listOfNotNull(artist, album).map { chaveDePrefixo(it) }.filter { it.isNotEmpty() } +
+            outrosNomes.map { chaveDePrefixo(it) }.filter { it.length >= 3 && it !in nomesGenericos }
         // "Racionais - ..." com o artista "Racionais Mc": o nome curto tambem e a
         // banda. So nessa direcao — "Queen of Hearts" nao e o Queen.
         fun ehConhecido(parte: String): Boolean {
@@ -315,6 +333,8 @@ object MetadataUtils {
         }
         return partes.joinToString(" - ").trim()
     }
+
+    private val nomesGenericos = setOf("band", "banda", "group", "grupo")
 
     private val separadorDeTitulo = Regex("""\s*-\s+""")
     private val tituloRotulado = Regex(

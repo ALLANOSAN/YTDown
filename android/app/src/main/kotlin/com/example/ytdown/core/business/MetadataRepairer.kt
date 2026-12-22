@@ -24,6 +24,7 @@ class MetadataRepairer @Inject constructor(
     private val biblioteca: BibliotecaDeAudio,
     private val lookup: RecordingLookup,
     private val enriquecedor: EnriquecedorDeItem,
+    private val nomes: NomesDoArtista? = null,
 ) {
     /**
      * Faixas ja conferidas numa rodada que pausou. O MusicBrainz caiu duas
@@ -89,6 +90,13 @@ class MetadataRepairer @Inject constructor(
             var titulo = MetadataUtils.tituloSemPrefixos(
                 MetadataUtils.cleanFilenameTitle(item.title), item.artist, item.album
             )
+            // "Rez Band - The Main Event": prefixo com outro nome da banda. So
+            // consulta (Discogs, guardado por artista) quando ainda sobra " - ".
+            if (nomes != null && " - " in titulo && !item.artist.isNullOrBlank()) {
+                titulo = MetadataUtils.tituloSemPrefixos(
+                    titulo, item.artist, item.album, nomes.outrosNomes(item.artist!!)
+                )
+            }
             var artista = MetadataUtils.sanitizeArtist(item.artist)
             // Duracao e marca de ao vivo separam versoes de mesmo titulo. O
             // titulo salvo perdeu o "(MTV Unplugged)" em 19 faixas, mas o nome

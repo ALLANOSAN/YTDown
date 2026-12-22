@@ -38,6 +38,4 @@ object PythonBridge {
         }
     }
 
-    private fun ytdownModule(): PyObject = Python.getInstance().getModule("ytdown")
-
 }

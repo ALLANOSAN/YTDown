@@ -56,8 +56,6 @@ value class ExitCode(val value: Int) {
     fun isSuccess(): Boolean = value == 0
 }
 
-data class ProcessOutput(val stdOut: String, val stdErr: String)
-
 fun FilePath.toMimeType(): MimeType {
     val ext = value.substringAfterLast('.', "").lowercase()
     val mime = android.webkit.MimeTypeMap.getSingleton()

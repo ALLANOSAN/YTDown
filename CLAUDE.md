@@ -285,8 +285,9 @@ on 2026-09-01 after its tab and route were deleted. Don't reintroduce references
 ### UI layering
 
 Compose + Hilt. `MainActivity` → `RootApp` → `MainNavigation` (routes in `ui/navigation/Screen.kt`).
-ViewModels in `ui/` own `StateFlow` state; `providers/` holds smaller injected state holders shared
-between screens (`DownloadProvider`, `LibraryProvider`, `PlayerProvider`, …). `services/` is a flat bag
+ViewModels in `ui/` own `StateFlow` state; `providers/` keeps only `BrowserProvider` (its lowercase
+`browserProvider` accessor is what `BrowserScreen` uses), `DownloadDiagnosticsProvider` and the pure
+`EnderecoDoNavegador`. The other providers and `PlayerViewModel` were dead code, removed 2026-12-22. `services/` is a flat bag
 of app services (storage, scanning, MusicBrainz, iTunes/Deezer covers, artwork, observability).
 
 The **Navegador** tab's `WebView` lives in `NavegadorRetido` (`ui/screens/`), remembered in

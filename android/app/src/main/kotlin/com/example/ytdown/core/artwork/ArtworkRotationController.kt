@@ -20,39 +20,27 @@ class ArtworkRotationController @Inject constructor() {
     private val _artworkMode = MutableStateFlow(ArtworkMode.ALBUM)
     val artworkMode: StateFlow<ArtworkMode> = _artworkMode.asStateFlow()
 
-    // Caminhos das artwork atuais (setados pelo player)
+    // Caminhos das artes da faixa atual (setados pelo player).
     private val _albumArtPath = MutableStateFlow<String?>(null)
     private val _artistArtPath = MutableStateFlow<String?>(null)
 
     init {
-        startRotation()
-    }
-
-    /**
-     * Atualiza os caminhos das artwork. Chamado pelo player quando a track muda.
-     */
-    fun updateArtworkPaths(albumPath: String?, artistPath: String?) {
-        _albumArtPath.value = albumPath
-        _artistArtPath.value = artistPath
-    }
-
-    private fun startRotation() {
         scope.launch {
             while (isActive) {
                 delay(10_000)
-                val currentMode = _artworkMode.value
-
-                if (currentMode == ArtworkMode.ALBUM) {
-                    // Só muda para ARTIST se a foto da banda existir
-                    if (!_artistArtPath.value.isNullOrBlank()) {
-                        _artworkMode.value = ArtworkMode.ARTIST
-                    }
-                    // Se não tem foto da banda, fica no ALBUM (não alterna)
-                } else {
-                    // Volta para ALBUM sempre (capa do álbum sempre deve existir)
-                    _artworkMode.value = ArtworkMode.ALBUM
+                // Só vai para ARTIST se houver foto da banda; de ARTIST sempre volta para a capa.
+                _artworkMode.value = when {
+                    _artworkMode.value == ArtworkMode.ARTIST -> ArtworkMode.ALBUM
+                    !_artistArtPath.value.isNullOrBlank() -> ArtworkMode.ARTIST
+                    else -> ArtworkMode.ALBUM
                 }
             }
         }
+    }
+
+    /** Chamado pelo player quando a faixa muda. */
+    fun updateArtworkPaths(albumPath: String?, artistPath: String?) {
+        _albumArtPath.value = albumPath
+        _artistArtPath.value = artistPath
     }
 }

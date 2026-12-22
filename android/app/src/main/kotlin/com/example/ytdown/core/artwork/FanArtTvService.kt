@@ -1,9 +1,11 @@
 package com.example.ytdown.core.artwork
 
+import com.example.ytdown.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -14,86 +16,33 @@ class FanArtTvService @Inject constructor() {
     private val client = OkHttpClient()
 
     companion object {
-        // Chave vem do .secrets.json (git-ignored) via buildConfigField, igual
-        // as do Discogs. Literal no fonte ia parar no git e no DEX do APK.
-        private val API_KEY = com.example.ytdown.BuildConfig.FANARTTV_API_KEY
+        // Chave do .secrets.json (git-ignored) via buildConfigField: literal no fonte ia para o git e o DEX.
+        private val API_KEY = BuildConfig.FANARTTV_API_KEY
         private const val BASE_URL = "https://webservice.fanart.tv/v3"
     }
 
-    suspend fun fetchArtistImageUrl(
-        musicBrainzId: String
-    ): String? = withContext(Dispatchers.IO) {
-
-        return@withContext try {
-
-            val request = Request.Builder()
-                .url(
-                    "$BASE_URL/music/$musicBrainzId?api_key=$API_KEY"
-                )
-                .build()
-
-            val response = client.newCall(request).execute()
-
-            if (!response.isSuccessful) {
-                return@withContext null
-            }
-
-            val body = response.body?.string()
-                ?: return@withContext null
-
-            val json = JSONObject(body)
-            val artists = json.optJSONArray("artistthumb")
-
-            if (artists != null && artists.length() > 0) {
-                val list = mutableListOf<JSONObject>()
-                for (i in 0 until artists.length()) {
-                    list.add(artists.getJSONObject(i))
-                }
-                
-                // Ordenar por likes decrescente e pegar o primeiro
-                val best = list.sortedByDescending { 
-                    val likesStr = it.optString("likes", "0")
-                    likesStr.toIntOrNull() ?: 0
-                }.firstOrNull()
-
-                best?.optString("url")
-            } else {
-                null
-            }
-
+    /** GET que devolve null em resposta sem sucesso ou em qualquer exceção. */
+    private suspend fun <T> get(url: String, ler: (Response) -> T?): T? = withContext(Dispatchers.IO) {
+        try {
+            client.newCall(Request.Builder().url(url).build()).execute().use { if (it.isSuccessful) ler(it) else null }
         } catch (e: Exception) {
             e.printStackTrace()
             null
         }
     }
 
-    suspend fun downloadArtistImage(
-        artistId: String
-    ): ByteArray? = withContext(Dispatchers.IO) {
-
-        return@withContext try {
-
-            val imageUrl =
-                fetchArtistImageUrl(artistId)
-                    ?: return@withContext null
-
-            val request =
-                Request.Builder()
-                    .url(imageUrl)
-                    .build()
-
-            val response =
-                client.newCall(request).execute()
-
-            if (!response.isSuccessful) {
-                return@withContext null
-            }
-
-            response.body?.bytes()
-
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
+    /** URL da foto do artista com mais likes. */
+    suspend fun fetchArtistImageUrl(musicBrainzId: String): String? =
+        get("$BASE_URL/music/$musicBrainzId?api_key=$API_KEY") { response ->
+            val artists = JSONObject(response.body?.string() ?: return@get null).optJSONArray("artistthumb")
+                ?: return@get null
+            (0 until artists.length()).map { artists.getJSONObject(it) }
+                .maxByOrNull { it.optString("likes", "0").toIntOrNull() ?: 0 }
+                ?.optString("url")
         }
+
+    suspend fun downloadArtistImage(artistId: String): ByteArray? {
+        val imageUrl = fetchArtistImageUrl(artistId) ?: return null
+        return get(imageUrl) { it.body?.bytes() }
     }
 }

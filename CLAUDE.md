@@ -66,7 +66,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 356 tests across 65 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 362 tests across 67 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -224,6 +224,14 @@ queue** (`ManutencaoWorker.FILA`, `APPEND_OR_REPLACE`) so two never touch the sa
 screen follows that queue through the pure `AcompanhamentoDaManutencao`. Verified on the device: after
 Home + `am kill` the process stayed up and the repair kept advancing.
 
+Network: `ManutencaoWorker.enfileirar(..., precisaDeRede)` adds `NetworkType.CONNECTED` (all but Renomear),
+so WorkManager stops the task when the network drops and restarts it when it returns. The repair also
+asks `Conectividade` before each track and pauses at once offline. Tracks already checked live in
+`MemoriaDoReparo` (SharedPreferences), so a restart — process death, reinstall, reboot — resumes instead
+of starting over. A pause with `pendentes > 0` (MusicBrainz down) returns `Result.retry()` with
+exponential backoff, up to `DecisaoDaManutencao.MAX_TENTATIVAS`. Verified on the device: Wi-Fi off stopped
+the repair at once; Wi-Fi on resumed it 8 s later without a tap.
+
 Recording lookup goes through `BuscadorDeGravacao`: MusicBrainz first, **Discogs only when MusicBrainz
 answers `NaoEncontrada`** (`DiscogsService` + the pure `SeletorDoDiscogs`). `SemResposta` is never masked
 by Discogs — the repair's `DisjuntorDoMusicBrainz` must still see the outage. Discogs gives album and year
@@ -325,7 +333,7 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 474: 356 Kotlin +
+that **contradict the current code** — TESTING.md claims no tests exist (there are 480: 362 Kotlin +
 118 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.

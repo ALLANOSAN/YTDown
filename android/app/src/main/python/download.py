@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from logger import ChaquopyLogger, log_failure
 from runtime import _get_yt_dlp_module
 from helpers import (
@@ -111,6 +112,9 @@ _FORMATO_PRONTO = {
     "aac": "bestaudio[ext=m4a]",
     "opus": "bestaudio[acodec=opus]",
 }
+
+
+_TENTATIVAS_DE_DOWNLOAD = 3
 
 
 def _formato_de_audio(desired_codec):
@@ -388,7 +392,23 @@ def download_video(
         yt_dlp_module = _get_yt_dlp_module(app_files_dir)
         with yt_dlp_module.YoutubeDL(ydl_opts) as ydl:
             ChaquopyLogger.info("Extraindo informações e iniciando download...", category="FLOW")
-            downloaded_info = ydl.extract_info(url, download=True)
+            # O YouTube recusa o audio as vezes (HTTP 403) e aceita em seguida.
+            # Com ignoreerrors o yt-dlp devolve o video sem ter gravado o
+            # arquivo; pedir de novo gera outro endereco do servidor. Video
+            # indisponivel volta None e nao e repetido.
+            for tentativa in range(1, _TENTATIVAS_DE_DOWNLOAD + 1):
+                downloaded_info = ydl.extract_info(url, download=True)
+                if not downloaded_info or downloaded_info.get("_type") == "playlist":
+                    break
+                achado = _find_downloaded_file(ydl.prepare_filename(downloaded_info), format_type)
+                if achado and os.path.exists(achado):
+                    break
+                if tentativa < _TENTATIVAS_DE_DOWNLOAD:
+                    ChaquopyLogger.info(
+                        f"Arquivo nao veio (YouTube recusou?); tentativa {tentativa + 1} de {_TENTATIVAS_DE_DOWNLOAD}",
+                        category="FLOW",
+                    )
+                    time.sleep(tentativa)
             # ponytail: com ignoreerrors=True, video unico que falha retorna
             # None em vez de lancar — tratar antes de chamar .get()
             if not downloaded_info:

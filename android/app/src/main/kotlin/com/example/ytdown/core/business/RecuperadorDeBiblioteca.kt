@@ -1,5 +1,7 @@
 package com.example.ytdown.core.business
 
+import android.content.Context
+import android.net.Uri
 import com.example.ytdown.core.artwork.ArtworkCacheManager
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.media.CabecalhoDeAudio
@@ -18,26 +20,16 @@ interface LeitorDeCabecalho {
 }
 
 class LeitorDeCabecalhoAndroid @Inject constructor(
-    @param:ApplicationContext private val context: android.content.Context,
+    @param:ApplicationContext private val context: Context,
 ) : LeitorDeCabecalho {
     override suspend fun ler(caminho: String, bytes: Int): ByteArray? = withContext(Dispatchers.IO) {
         try {
             val entrada = if (caminho.startsWith("content://")) {
-                context.contentResolver.openInputStream(android.net.Uri.parse(caminho))
+                context.contentResolver.openInputStream(Uri.parse(caminho))
             } else {
                 File(caminho).takeIf { it.isFile }?.inputStream()
             }
-            // readNBytes so existe a partir do Android 13; minSdk e 26.
-            entrada?.use { stream ->
-                val buffer = ByteArray(bytes)
-                var lidos = 0
-                while (lidos < bytes) {
-                    val n = stream.read(buffer, lidos, bytes - lidos)
-                    if (n < 0) break
-                    lidos += n
-                }
-                buffer.copyOf(lidos)
-            }
+            entrada?.use { CabecalhoDeAudio.lerInicio(it, bytes) }
         } catch (e: Exception) {
             LocalLogger.debug("Cabecalho ilegivel: $caminho (${e.message})", tag = "LeitorDeCabecalho")
             null
@@ -46,13 +38,9 @@ class LeitorDeCabecalhoAndroid @Inject constructor(
 }
 
 /**
- * Botao "Recuperar arquivos" — conserta o que bugs antigos deixaram na
- * biblioteca e que o "Reparar Tags" nao enxerga, porque titulo, artista e
- * album parecem limpos:
- *  - m4a com tag ID3 colada na frente (o chute ".mp3" do SAF): o
- *    enriquecimento corta o prefixo e regrava as tags;
- *  - capa sob a chave "artista sem album", compartilhada por toda faixa do
- *    artista sem album: e descartada e buscada de novo, por faixa.
+ * Botao "Recuperar arquivos": conserta o que bugs antigos deixaram e o "Reparar Tags" nao enxerga:
+ *  - m4a com ID3 colada na frente (o chute ".mp3" do SAF): o enriquecimento corta e regrava;
+ *  - capa sob a chave "artista sem album", de toda faixa do artista: descartada e buscada por faixa.
  */
 @Singleton
 class RecuperadorDeBiblioteca @Inject constructor(
@@ -71,22 +59,19 @@ class RecuperadorDeBiblioteca @Inject constructor(
         itens.forEachIndexed { i, item ->
             onProgress((i + 1) / itens.size.toFloat(), "Verificando: ${item.title}")
 
-            // content:// primeiro: e o arquivo que o usuario ouve; o outputPath
-            // de download exportado e so a pasta de destino.
+            // content:// primeiro: e o arquivo que o usuario ouve; o outputPath exportado e so a pasta.
             val alvo = listOfNotNull(item.exportedPath, item.outputPath)
                 .filter { it.isNotBlank() }
                 .firstNotNullOfOrNull { caminho ->
                     leitor.ler(caminho, CabecalhoDeAudio.BYTES_PARA_LER)?.let { caminho to it }
                 } ?: return@forEachIndexed
-
             val estragado = CabecalhoDeAudio.inicioDoMp4(alvo.second) != null
             val contaminada = capaContaminada(item)
             if (!estragado && !contaminada) return@forEachIndexed
 
             try {
                 if (contaminada) {
-                    // Sem isto o merge do enriquecimento manteria a capa errada
-                    // quando nenhuma fonte devolve capa nova.
+                    // Sem isto o merge manteria a capa errada quando nenhuma fonte devolve capa nova.
                     biblioteca.atualizar(item.copy(albumArtPath = null))
                     capas++
                 }
@@ -106,15 +91,11 @@ class RecuperadorDeBiblioteca @Inject constructor(
         return RecuperacaoSummary(arquivos, capas, falhas)
     }
 
-    /**
-     * Capa do cache de albuns (nome md5) num item sem album conhecido, mas que
-     * nao e a chave por faixa dele: veio da chave antiga "artista sem album".
-     */
+    /** Capa do cache (nome md5) em item sem album que nao e a chave por faixa: veio de "artista sem album". */
     private fun capaContaminada(item: DownloadItemEntity): Boolean {
         val capa = item.albumArtPath?.let { File(it).nameWithoutExtension } ?: return false
-        if (!capa.matches(MD5)) return false
-        if (!MetadataUtils.isUnknownMetadata(item.album)) return false
-        return capa != cache.chaveDaCapa(item.artist.orEmpty(), item.album.orEmpty(), item.title)
+        return capa.matches(MD5) && MetadataUtils.isUnknownMetadata(item.album) &&
+            capa != cache.chaveDaCapa(item.artist.orEmpty(), item.album.orEmpty(), item.title)
     }
 
     private companion object {

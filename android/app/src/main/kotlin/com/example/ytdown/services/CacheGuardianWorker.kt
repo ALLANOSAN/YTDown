@@ -9,6 +9,7 @@ import dagger.assisted.AssistedInject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+/** Apaga do cache de capas os arquivos com mais de 30 dias. */
 @HiltWorker
 class CacheGuardianWorker @AssistedInject constructor(
     @Assisted context: Context,
@@ -16,20 +17,10 @@ class CacheGuardianWorker @AssistedInject constructor(
 ) : Worker(context, workerParams) {
 
     override fun doWork(): Result {
-        val cacheDir = applicationContext.cacheDir
-        val artworkDir = File(cacheDir, "artwork_cache")
-        
-        if (!artworkDir.exists()) return Result.success()
-
-        val now = System.currentTimeMillis()
-        val thirtyDaysInMillis = TimeUnit.DAYS.toMillis(30)
-
-        artworkDir.listFiles()?.forEach { file ->
-            if (now - file.lastModified() > thirtyDaysInMillis) {
-                file.delete()
-            }
-        }
-
+        val limite = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)
+        File(applicationContext.cacheDir, "artwork_cache").listFiles()
+            ?.filter { it.lastModified() < limite }
+            ?.forEach { it.delete() }
         return Result.success()
     }
 }

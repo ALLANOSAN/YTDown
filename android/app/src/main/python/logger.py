@@ -1,31 +1,28 @@
 import traceback
 
+from helpers import _failure_payload
+
+
 class ChaquopyLogger:
-    """
-    Logger centralizado para o aplicativo YTDown.
-    Redireciona logs para o Logcat com as tags solicitadas.
-    Compatível com o protocolo de logger do yt-dlp.
-    """
-    
+    """Logger do YTDown para o Logcat, com as tags filtradas no adb. Segue o protocolo de logger do yt-dlp."""
+
     TAGS = {
         "DEBUG": "CHAQUOPY_DEBUG",
         "DOWNLOAD": "PYTHON_DOWNLOAD",
         "FLOW": "DOWNLOAD_FLOW",
         "STORAGE": "STORAGE_DEBUG",
         "NETWORK": "NETWORK_DEBUG",
-        "ERROR": "PYTHON_ERROR"
+        "ERROR": "PYTHON_ERROR",
     }
 
     @staticmethod
     def _log(level_tag, message, category="DEBUG"):
-        tag = ChaquopyLogger.TAGS.get(category, "CHAQUOPY_DEBUG")
-        # No Chaquopy, o que for impresso no stdout vai para o Logcat com tag 'python.stdout'
-        # Mas para facilitar o filtro adb -s, usamos o prefixo que o usuário está filtrando.
-        print(f"{tag}: [{level_tag}] {message}")
+        # O stdout do Chaquopy vai para o Logcat como 'python.stdout'; o prefixo é a tag filtrada no adb.
+        print(f"{ChaquopyLogger.TAGS.get(category, 'CHAQUOPY_DEBUG')}: [{level_tag}] {message}")
 
     @staticmethod
     def debug(message, category="DOWNLOAD"):
-        # yt-dlp envia mensagens de progresso via debug
+        # O yt-dlp manda o progresso por debug.
         ChaquopyLogger._log("D", message, category)
 
     @staticmethod
@@ -54,9 +51,8 @@ class ChaquopyLogger:
     def download(message):
         ChaquopyLogger._log("D", message, "DOWNLOAD")
 
+
 def log_failure(error, stage, **extra):
     """Gera o payload de falha e loga o erro."""
-    from helpers import _failure_payload
-    err_msg = str(error)
-    ChaquopyLogger.error(f"Falha na etapa {stage}: {err_msg}", category="FLOW", exc_info=True)
+    ChaquopyLogger.error(f"Falha na etapa {stage}: {error}", category="FLOW", exc_info=True)
     return _failure_payload(error, stage, **extra)

@@ -49,6 +49,18 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
+            <!-- "Abrir com YTDown" em arquivo de audio (gerenciador de arquivos,
+                 WhatsApp, Telegram...). Toca sem por na biblioteca. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/ogg"/>
+            </intent-filter>
+
             <!-- Recebe texto compartilhado (link do YouTube) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>

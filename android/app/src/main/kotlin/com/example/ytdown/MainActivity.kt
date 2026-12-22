@@ -27,6 +27,8 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.ytdown.utils.LocalLogger
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -35,6 +37,12 @@ class MainActivity : ComponentActivity() {
     
     @Inject
     lateinit var sharingIntentService: SharingIntentService
+
+    @Inject
+    lateinit var playbackController: com.example.ytdown.core.audio.PlaybackController
+
+    @Inject
+    lateinit var metadataExtractor: com.example.ytdown.core.metadata.MetadataExtractor
     
     private var isRuntimeReady by mutableStateOf(false)
 
@@ -111,10 +119,37 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
+        val dados = intent.data
+        val tipo = intent.type ?: dados?.let { contentResolver.getType(it) }
+        if (dados != null && com.example.ytdown.core.media.MusicaDeFora.ehAudio(intent.action, tipo, dados.toString())) {
+            tocarDeFora(dados)
+            return
+        }
         sharingIntentService.handleIntent(intent)?.let { cleanedUrl ->
             // Coloca a URL no campo E busca automaticamente
             viewModel.onUrlInputChanged(cleanedUrl)
             viewModel.fetchVideoDetails(this, com.example.ytdown.core.domain.VideoUrl(cleanedUrl))
+        }
+    }
+
+    /**
+     * "Abrir com YTDown" num arquivo de audio (gerenciador de arquivos,
+     * WhatsApp...): toca sem copiar nem por na biblioteca. A permissao de
+     * leitura que o outro app concede vale para o app inteiro enquanto esta
+     * tela existir, entao o servico do player consegue abrir o arquivo.
+     */
+    private fun tocarDeFora(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val musica = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val nome = runCatching {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull()
+                val tags = metadataExtractor.extract(uri.toString())
+                com.example.ytdown.core.media.MusicaDeFora.de(uri.toString(), nome, tags.title, tags.artist, tags.album)
+            }
+            playbackController.playPlaylist(listOf(musica), 0)
+            com.example.ytdown.ui.navigation.AberturaDoPlayer.pedir()
         }
     }
 

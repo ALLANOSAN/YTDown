@@ -28,6 +28,12 @@ fun MainNavigation(
     // Vive enquanto a Activity vive: trocar de aba nao pode apagar a pagina
     // nem o historico do navegador.
     val navegador = com.example.ytdown.ui.screens.rememberNavegadorRetido()
+    // "Abrir com YTDown" num arquivo de audio: a musica ja comecou, mostra o player.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        AberturaDoPlayer.fluxo.collect {
+            navController.navigate(Screen.Player.route) { launchSingleTop = true }
+        }
+    }
     NavHost(
         navController = navController,
         startDestination = Screen.Home.route,

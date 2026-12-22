@@ -62,7 +62,7 @@ fun HomeScreen(
         }
     }
 
-    // Navegar automaticamente para seleção de playlist se detectado
+    // Playlist detectada: vai direto para a selecao de faixas.
     LaunchedEffect(state.isPlaylist, state.showDialog, state.fetchedItems) {
         if (state.isPlaylist && state.showDialog && state.fetchedItems.isNotEmpty()) {
             keyboardController?.hide()
@@ -70,66 +70,28 @@ fun HomeScreen(
         }
     }
 
-    // Exibir Opções de Download em BottomSheet
     if (state.showDialog && !state.isPlaylist) {
-        SideEffect {
-            keyboardController?.hide()
-        }
-        DownloadOptionsBottomSheet(
-            viewModel = viewModel,
-            onDismiss = { viewModel.onDismissDialog() }
-        )
+        SideEffect { keyboardController?.hide() }
+        DownloadOptionsBottomSheet(viewModel = viewModel, onDismiss = { viewModel.onDismissDialog() })
     }
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = Color.Black
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 24.dp)
-        ) {
-            // Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 32.dp)
-            ) {
+    Surface(modifier = modifier.fillMaxSize(), color = Color.Black) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 32.dp)) {
                 Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(YTDownPurple),
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(YTDownPurple),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
-                    )
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
                 }
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
-                    Text(
-                        text = "YTDown",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Baixe vídeos do YouTube",
-                        fontSize = 14.sp,
-                        color = TextSecondary
-                    )
+                    Text(text = "YTDown", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(text = "Baixe vídeos do YouTube", fontSize = 14.sp, color = TextSecondary)
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 IconButton(onClick = onNavigateToSettings) {
-                    Icon(
-                        Icons.Default.Settings,
-                        contentDescription = "Configurações",
-                        tint = Color.White
-                    )
+                    Icon(Icons.Default.Settings, contentDescription = "Configurações", tint = Color.White)
                 }
             }
 
@@ -141,18 +103,12 @@ fun HomeScreen(
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
-            // Search Bar
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 TextField(
                     value = state.urlInput,
                     onValueChange = viewModel::onUrlInputChanged,
                     placeholder = { Text("https://youtube.com...", color = TextSecondary) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp)),
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)),
                     textStyle = LocalTextStyle.current.copy(color = Color.White),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = SurfaceDark,
@@ -163,52 +119,33 @@ fun HomeScreen(
                         focusedLabelColor = Color.White,
                         unfocusedLabelColor = Color.White
                     ),
-                    leadingIcon = {
-                        Icon(Icons.Filled.Link, contentDescription = null, tint = TextSecondary)
-                    },
+                    leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null, tint = TextSecondary) },
                     trailingIcon = {
                         if (state.urlInput.isEmpty()) {
                             IconButton(onClick = {
                                 scope.launch {
-                                    val clipEntry = clipboard.getClipEntry()
-                                    val clipText = clipEntry?.clipData?.getItemAt(0)?.text?.toString()
-
+                                    val clipText = clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.toString()
                                     if (!clipText.isNullOrBlank()) {
                                         viewModel.onUrlInputChanged(clipText)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 }
                             }) {
-                                Icon(
-                                    Icons.Filled.ContentPaste,
-                                    contentDescription = "Colar",
-                                    tint = TextSecondary
-                                )
+                                Icon(Icons.Filled.ContentPaste, contentDescription = "Colar", tint = TextSecondary)
                             }
                         } else {
                             IconButton(onClick = { viewModel.onUrlInputChanged("") }) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = "Limpar",
-                                    tint = TextSecondary
-                                )
+                                Icon(Icons.Filled.Close, contentDescription = "Limpar", tint = TextSecondary)
                             }
                         }
                     },
-                    keyboardOptions = KeyboardOptions(
-                        imeAction = ImeAction.Search
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSearch = { onSearchAction() }
-                    )
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearchAction() })
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 IconButton(
                     onClick = onSearchAction,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(YTDownPurple)
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(YTDownPurple)
                 ) {
                     Icon(Icons.Filled.Search, contentDescription = "Buscar", tint = Color.White)
                 }
@@ -223,19 +160,11 @@ fun HomeScreen(
                 }
             }
 
-            // Exibe erro de fetch (URL inválida, sem internet, etc.)
-            if (!state.fetchError.isNullOrBlank()) {
+            // Erro da busca (URL invalida, sem internet, etc.)
+            state.fetchError?.takeIf { it.isNotBlank() }?.let { erro ->
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp)),
-                    color = Color(0xFF3D1A1A)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Surface(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), color = Color(0xFF3D1A1A)) {
+                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Default.ErrorOutline,
                             contentDescription = null,
@@ -243,53 +172,21 @@ fun HomeScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        val errorText = state.fetchError ?: ""
-                        Text(
-                            text = errorText,
-                            color = Color(0xFFFF6B6B),
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { viewModel.clearFetchError() },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = null,
-                                tint = TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        Text(text = erro, color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        BotaoFechar(contentDescription = null) { viewModel.clearFetchError() }
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
             if (recentSearches.isNotEmpty()) {
-                // Recent Searches Header
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = null,
-                        tint = YTDownPurple,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = YTDownPurple, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Buscas Recentes",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Text(text = "Buscas Recentes", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
-
                 Spacer(modifier = Modifier.height(16.dp))
-
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
                     items(recentSearches) { query ->
                         RecentSearchItem(
                             text = query,
@@ -311,47 +208,24 @@ fun HomeScreen(
 }
 
 @Composable
-private fun RecentSearchItem(
-    text: String,
-    onClick: () -> Unit,
-    onDelete: () -> Unit
-) {
+private fun RecentSearchItem(text: String, onClick: () -> Unit, onDelete: () -> Unit) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
         color = SurfaceDark
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Default.Search,
-                contentDescription = null,
-                tint = TextSecondary,
-                modifier = Modifier.size(18.dp)
-            )
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = text,
-                color = Color.White,
-                fontSize = 14.sp,
-                modifier = Modifier.weight(1f),
-                maxLines = 1
-            )
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(24.dp)
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "Remover",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            Text(text = text, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1)
+            BotaoFechar(contentDescription = "Remover", onClick = onDelete)
         }
+    }
+}
+
+/** X pequeno (24dp, icone de 16dp) das linhas de erro e de busca recente. */
+@Composable
+private fun BotaoFechar(contentDescription: String?, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(24.dp)) {
+        Icon(Icons.Default.Close, contentDescription = contentDescription, tint = TextSecondary, modifier = Modifier.size(16.dp))
     }
 }

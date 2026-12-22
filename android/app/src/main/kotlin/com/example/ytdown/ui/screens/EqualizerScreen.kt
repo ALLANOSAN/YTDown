@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -33,6 +34,30 @@ import com.example.ytdown.core.audio.EqualizerPreset
 
 private val frequencies = listOf("31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K")
 
+private const val MIN_GAIN = -15f
+private const val MAX_GAIN = 15f
+
+private val presets = listOf(
+    PresetData("flat", "Flat", FloatArray(10) { 0f }),
+    PresetData("rock", "Rock", floatArrayOf(4f, 3f, 0f, -1f, -2f, 0f, 2f, 3f, 4f, 3f)),
+    PresetData("pop", "Pop", floatArrayOf(-2f, -1f, 0f, 2f, 4f, 4f, 2f, 0f, -1f, -2f)),
+    PresetData("jazz", "Jazz", floatArrayOf(3f, 2f, 0f, 2f, -2f, -2f, 0f, 2f, 3f, 4f)),
+    PresetData("classical", "Classical", floatArrayOf(4f, 3f, 2f, 0f, -1f, -1f, 0f, 2f, 3f, 4f)),
+    PresetData("bass_boost", "Bass Boost", floatArrayOf(8f, 6f, 4f, 2f, 0f, 0f, 0f, 0f, 0f, 0f)),
+    PresetData("treble_boost", "Treble Boost", floatArrayOf(0f, 0f, 0f, 0f, 0f, 2f, 4f, 6f, 8f, 10f))
+)
+
+private data class PresetData(val id: String, val name: String, val gains: FloatArray)
+
+/** Verde para reforco, vermelho/laranja para corte, roxo no plano. */
+private fun corDoGanho(gain: Float): Color = when {
+    gain > 6f -> Color(0xFF4CAF50)
+    gain > 0f -> Color(0xFF8BC34A)
+    gain < -6f -> Color(0xFFE53935)
+    gain < 0f -> Color(0xFFFF7043)
+    else -> YTDownPurple
+}
+
 @Composable
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit = {}) {
     val uiState by viewModel.uiState.collectAsState()
@@ -40,135 +65,71 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit = {}) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF1A1A2E),
-                        Color(0xFF16213E),
-                        Color(0xFF0F3460)
-                    )
-                )
-            )
+            .background(Brush.verticalGradient(colors = listOf(Color(0xFF1A1A2E), Color(0xFF16213E), Color(0xFF0F3460))))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 24.dp) // Reduzido padding superior de 24dp para 8dp
-        ) {
-            // Header Compacto
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Voltar",
-                        tint = Color.White
-                    )
+                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = Color.White)
                 }
-                
                 Column(modifier = Modifier.padding(start = 8.dp)) {
                     Text(
                         text = "Equalizador",
-                        style = MaterialTheme.typography.headlineSmall, // Menor para economizar espaço
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                 }
             }
 
-            // Spectrum Visualizer mais fino
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(80.dp) // Reduzido de 120dp para 80dp
+                    .height(80.dp)
                     .padding(horizontal = 20.dp)
-                    .background(
-                        color = Color.Black.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(16.dp)
-                    )
+                    .background(color = Color.Black.copy(alpha = 0.2f), shape = RoundedCornerShape(16.dp))
             ) {
-                RealtimeSpectrum(
-                    data = uiState.spectrumData,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(12.dp)
-                )
+                RealtimeSpectrum(data = uiState.spectrumData, modifier = Modifier.fillMaxSize().padding(12.dp))
             }
 
-            Spacer(modifier = Modifier.height(16.dp)) // Reduzido de 32dp para 16dp
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Equalizer Bands
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp)
             ) {
                 itemsIndexed(frequencies) { index, freq ->
-                    ModernVerticalSlider(
-                        label = freq,
-                        gain = uiState.bandGains[index],
-                        onGainChange = { viewModel.setBandGain(index, it) }
-                    )
+                    ModernVerticalSlider(label = freq, gain = uiState.bandGains[index], onGainChange = { viewModel.setBandGain(index, it) })
                 }
             }
 
             Spacer(modifier = Modifier.height(32.dp))
-
-            // Preamp Card
-            ModernPreampCard(
-                preamp = uiState.preamp,
-                onPreampChange = { viewModel.updatePreamp(it) }
-            )
-
-            // Presets Section
+            ModernPreampCard(preamp = uiState.preamp, onPreampChange = { viewModel.updatePreamp(it) })
             ModernPresetsSection(
                 currentPresetId = uiState.currentPresetId,
-                onPresetSelected = { presetId, gains ->
-                    viewModel.applyPreset(EqualizerPreset(presetId, "", gains))
-                }
+                onPresetSelected = { presetId, gains -> viewModel.applyPreset(EqualizerPreset(presetId, "", gains)) }
             )
-
             Spacer(modifier = Modifier.height(100.dp))
         }
     }
 }
 
 @Composable
-fun ModernVerticalSlider(label: String, gain: Float, onGainChange: (Float) -> Unit) {
+private fun ModernVerticalSlider(label: String, gain: Float, onGainChange: (Float) -> Unit) {
     val animatedGain by animateFloatAsState(
         targetValue = gain,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "gain"
     )
+    val gainColor = corDoGanho(gain)
 
-    // Cor baseada no ganho
-    val gainColor = when {
-        gain > 6f -> Color(0xFF4CAF50) // Verde para boost alto
-        gain > 0f -> Color(0xFF8BC34A)   // Verde claro
-        gain < -6f -> Color(0xFFE53935) // Vermelho para corte alto
-        gain < 0f -> Color(0xFFFF7043)  // Laranja
-        else -> YTDownPurple           // Roxo para flat
-    }
-
-    val minGain = -15f
-    val maxGain = 15f
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(70.dp) // Largura um pouco maior para respiro
-    ) {
-        // Valor atual com destaque maior
-        Surface(
-            color = gainColor.copy(alpha = 0.2f),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.padding(bottom = 8.dp)
-        ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(70.dp)) {
+        Surface(color = gainColor.copy(alpha = 0.2f), shape = RoundedCornerShape(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
             Text(
                 text = "${animatedGain.toInt()}dB",
                 color = gainColor,
@@ -178,26 +139,19 @@ fun ModernVerticalSlider(label: String, gain: Float, onGainChange: (Float) -> Un
             )
         }
 
-        // Slider Container.
-        // Trilha e thumb são desenhados no MESMO Canvas, e o arraste é lido no
-        // mesmo espaço de pixels dessa Box (0..size.height). Sem Slider() rotacionado
-        // e sem "número mágico" de largura para compensar o padding interno do thumb
-        // do Material3 — por isso o valor máximo (15dB) agora sempre corresponde
-        // exatamente ao topo, e o mínimo (-15dB) exatamente à base.
+        // Trilha, thumb e arraste no MESMO espaco de pixels (0..size.height), sem Slider rotacionado
+        // nem numero magico para o padding do thumb do Material3: 15dB e o topo, -15dB a base.
         Box(
             modifier = Modifier
-                .height(320.dp) // Aumentado de 200dp para 320dp
+                .height(320.dp)
                 .width(50.dp)
                 .pointerInput(Unit) {
                     fun updateFromY(y: Float) {
                         val fraction = (1f - y / size.height).coerceIn(0f, 1f)
-                        onGainChange(
-                            (minGain + fraction * (maxGain - minGain)).coerceIn(minGain, maxGain)
-                        )
+                        onGainChange((MIN_GAIN + fraction * (MAX_GAIN - MIN_GAIN)).coerceIn(MIN_GAIN, MAX_GAIN))
                     }
                     awaitEachGesture {
-                        // awaitFirstDown + drag (sem exigir touch slop) => o fader
-                        // responde já no toque inicial, igual a um Slider comum.
+                        // awaitFirstDown + drag (sem touch slop): o fader responde ja no toque inicial.
                         val down = awaitFirstDown(requireUnconsumed = false)
                         updateFromY(down.position.y)
                         drag(down.id) { change ->
@@ -208,43 +162,35 @@ fun ModernVerticalSlider(label: String, gain: Float, onGainChange: (Float) -> Un
                 },
             contentAlignment = Alignment.Center
         ) {
-            // Track de fundo estilizada (estilo fader profissional) + thumb
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val trackWidth = 12f
-                val corner = 6f
-                
-                // Barra de fundo (sulco do fader)
+                // Sulco do fader.
                 drawRoundRect(
                     color = Color.Black.copy(alpha = 0.4f),
                     topLeft = Offset((size.width - trackWidth) / 2, 0f),
                     size = Size(trackWidth, size.height),
-                    cornerRadius = CornerRadius(corner, corner)
+                    cornerRadius = CornerRadius(6f, 6f)
                 )
-
-                // Linha central de referência
+                // Linha central de referencia.
                 drawLine(
                     color = Color.White.copy(alpha = 0.1f),
                     start = Offset(0f, size.height / 2),
                     end = Offset(size.width, size.height / 2),
                     strokeWidth = 2f
                 )
-                
-                // Marcas de escala
+                // Marcas de escala.
                 for (i in 0..10) {
                     val y = (size.height / 10) * i
                     val lineWidth = if (i == 5) 20f else 10f
-                    val alpha = if (i == 5) 0.5f else 0.2f
                     drawLine(
-                        color = Color.White.copy(alpha = alpha),
+                        color = Color.White.copy(alpha = if (i == 5) 0.5f else 0.2f),
                         start = Offset((size.width - lineWidth) / 2, y),
                         end = Offset((size.width + lineWidth) / 2, y),
                         strokeWidth = 2f
                     )
                 }
-
-                // Thumb: posição calculada a partir do MESMO gain e do MESMO
-                // size.height usados acima, então ele sempre alcança as duas pontas.
-                val fraction = ((animatedGain - minGain) / (maxGain - minGain)).coerceIn(0f, 1f)
+                // Thumb: mesmo gain e mesmo size.height, entao sempre alcanca as duas pontas.
+                val fraction = ((animatedGain - MIN_GAIN) / (MAX_GAIN - MIN_GAIN)).coerceIn(0f, 1f)
                 val thumbY = (size.height * (1f - fraction)).coerceIn(0f, size.height)
                 val thumbHalfWidth = 22f
                 val thumbHeight = 8f
@@ -258,67 +204,33 @@ fun ModernVerticalSlider(label: String, gain: Float, onGainChange: (Float) -> Un
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-
-        // Label da frequência
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Text(text = label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-fun ModernPreampCard(preamp: Float, onPreampChange: (Float) -> Unit) {
-    val preampColor = when {
-        preamp > 6f -> Color(0xFF4CAF50)
-        preamp > 0f -> Color(0xFF8BC34A)
-        preamp < -6f -> Color(0xFFE53935)
-        preamp < 0f -> Color(0xFFFF7043)
-        else -> YTDownPurple
-    }
-
+private fun ModernPreampCard(preamp: Float, onPreampChange: (Float) -> Unit) {
+    val preampColor = corDoGanho(preamp)
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.05f)
-        )
+        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.05f))
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp)
-        ) {
+        Column(modifier = Modifier.padding(20.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Preamp",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
-                    )
+                    Text(text = "Preamp", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Ganho global",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.5f)
-                    )
+                    Text(text = "Ganho global", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.5f))
                 }
-                Text(
-                    text = "${preamp.toInt()} dB",
-                    color = preampColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
+                Text(text = "${preamp.toInt()} dB", color = preampColor, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-
             Slider(
                 value = preamp,
                 onValueChange = onPreampChange,
@@ -329,62 +241,31 @@ fun ModernPreampCard(preamp: Float, onPreampChange: (Float) -> Unit) {
                     inactiveTrackColor = Color.White.copy(alpha = 0.2f)
                 )
             )
-
-            // Indicadores
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("-15", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
-                Text("0", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
-                Text("+15", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf("-15", "0", "+15").forEach { Text(it, color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp) }
             }
         }
     }
 }
 
 @Composable
-fun ModernPresetsSection(
-    currentPresetId: String,
-    onPresetSelected: (String, FloatArray) -> Unit
-) {
-    val presets = listOf(
-        PresetData("flat", "Flat", FloatArray(10) { 0f }),
-        PresetData("rock", "Rock", floatArrayOf(4f, 3f, 0f, -1f, -2f, 0f, 2f, 3f, 4f, 3f)),
-        PresetData("pop", "Pop", floatArrayOf(-2f, -1f, 0f, 2f, 4f, 4f, 2f, 0f, -1f, -2f)),
-        PresetData("jazz", "Jazz", floatArrayOf(3f, 2f, 0f, 2f, -2f, -2f, 0f, 2f, 3f, 4f)),
-        PresetData("classical", "Classical", floatArrayOf(4f, 3f, 2f, 0f, -1f, -1f, 0f, 2f, 3f, 4f)),
-        PresetData("bass_boost", "Bass Boost", floatArrayOf(8f, 6f, 4f, 2f, 0f, 0f, 0f, 0f, 0f, 0f)),
-        PresetData("treble_boost", "Treble Boost", floatArrayOf(0f, 0f, 0f, 0f, 0f, 2f, 4f, 6f, 8f, 10f))
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-    ) {
-        Text(
-            text = "Presets",
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-            fontWeight = FontWeight.SemiBold
-        )
-
+private fun ModernPresetsSection(currentPresetId: String, onPresetSelected: (String, FloatArray) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Text(text = "Presets", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
         Spacer(modifier = Modifier.height(12.dp))
-
-        // Usar LazyRow para que os presets sejam roláveis e não quebrem o layout
+        // LazyRow: os presets rolam em vez de quebrar o layout.
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
-            itemsIndexed(presets) { _, preset ->
+            items(presets) { preset ->
                 PresetChip(
                     name = preset.name,
                     isSelected = currentPresetId == preset.id,
-                    onClick = { 
+                    onClick = {
                         android.util.Log.d("EQ", "Preset clicado: ${preset.id}")
-                        onPresetSelected(preset.id, preset.gains) 
+                        onPresetSelected(preset.id, preset.gains)
                     }
                 )
             }
@@ -392,14 +273,10 @@ fun ModernPresetsSection(
     }
 }
 
-data class PresetData(val id: String, val name: String, val gains: FloatArray)
-
 @Composable
-fun PresetChip(name: String, isSelected: Boolean = false, onClick: () -> Unit) {
+private fun PresetChip(name: String, isSelected: Boolean = false, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .clickable(onClick = onClick),
+        modifier = Modifier.padding(end = 4.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
         color = if (isSelected) YTDownPurple else Color.White.copy(alpha = 0.1f)
     ) {
@@ -414,35 +291,24 @@ fun PresetChip(name: String, isSelected: Boolean = false, onClick: () -> Unit) {
 }
 
 @Composable
-fun RealtimeSpectrum(data: FloatArray, modifier: Modifier = Modifier) {
+private fun RealtimeSpectrum(data: FloatArray, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val barCount = data.size.coerceAtLeast(10)
         val totalGap = 4f
         val barWidth = (size.width - (barCount - 1) * totalGap) / barCount
         val maxHeight = size.height
-
-        // Gradiente vertical
-        val gradient = Brush.verticalGradient(
-            colors = listOf(
-                YTDownPurple,
-                Color(0xFF00D9FF),
-                Color(0xFF4CAF50)
-            )
-        )
+        val gradient = Brush.verticalGradient(colors = listOf(YTDownPurple, Color(0xFF00D9FF), Color(0xFF4CAF50)))
 
         data.forEachIndexed { i, value ->
             val x = i * (barWidth + totalGap)
             val barHeight = (value * maxHeight).coerceIn(4f, maxHeight)
-
-            // Barra com gradiente
             drawRoundRect(
                 brush = gradient,
                 topLeft = Offset(x, maxHeight - barHeight),
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(barWidth / 2, barWidth / 2)
             )
-
-            // Brilho
+            // Brilho no topo da barra.
             drawRoundRect(
                 color = Color.White.copy(alpha = 0.3f),
                 topLeft = Offset(x + 1, maxHeight - barHeight + 4),

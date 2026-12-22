@@ -187,10 +187,10 @@ class ArtworkEnricher @Inject constructor(
                 // podem divergir.
                 biblioteca.atualizar(
                     item.copy(
-                        title = if (albumArtPath != null) finalTitle else item.title,
+                        title = finalTitle,
                         artist = artist,
                         album = album.ifBlank { item.album.orEmpty() },
-                        albumArtPath = albumArtPath ?: item.albumArtPath,
+                        albumArtPath = albumArtPath,
                         artistArtPath = artistArtPath ?: item.artistArtPath,
                     )
                 )

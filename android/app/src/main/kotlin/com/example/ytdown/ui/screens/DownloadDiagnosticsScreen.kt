@@ -37,9 +37,9 @@ fun DownloadDiagnosticsScreen(
     val failedDownloads by viewModel.failedDownloads.collectAsState()
     val diagnosticsStats by viewModel.diagnosticsStats.collectAsState()
 
-    val totalDownloads = (diagnosticsStats["total"] as? Int) ?: 0
-    val completedDownloads = (diagnosticsStats["completed"] as? Int) ?: 0
-    val failedCount = (diagnosticsStats["failed"] as? Int) ?: 0
+    val totalDownloads = diagnosticsStats["total"] ?: 0
+    val completedDownloads = diagnosticsStats["completed"] ?: 0
+    val failedCount = diagnosticsStats["failed"] ?: 0
 
     Scaffold(
         // Scaffold aninhado: o de RootApp.kt ja consome os insets das barras

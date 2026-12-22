@@ -69,14 +69,14 @@ class BatchMetadataFixWorker @AssistedInject constructor(
                     if (cached != null) {
                         albumArtPath = cached.absolutePath
                     } else {
-                        val bytes = if (mbResult?.releaseGroupId != null) {
+                        val bytes = if (mbResult.releaseGroupId != null) {
                             coverArtService.downloadAlbumArt(mbResult.releaseGroupId, mbResult.releaseId)
                         } else {
-                            coverArtService.downloadAlbumArt(mbResult?.releaseId!!)
+                            coverArtService.downloadAlbumArt(mbResult.releaseId!!)
                         }
                         if (bytes != null) {
                             val saved = artworkCacheManager.saveToAlbumCache(cacheKey, bytes)
-                            albumArtPath = saved?.absolutePath
+                            albumArtPath = saved.absolutePath
                         }
                     }
                 }

@@ -8,7 +8,7 @@ import javax.inject.Inject
 
 /** [MemoriaDoReparo] em SharedPreferences: sobrevive ao app fechado e ao celular reiniciado. */
 class MemoriaDoReparoPrefs @Inject constructor(
-    @param:ApplicationContext context: Context,
+    @ApplicationContext context: Context,
 ) : MemoriaDoReparo {
     private val prefs = context.getSharedPreferences("manutencao", Context.MODE_PRIVATE)
 

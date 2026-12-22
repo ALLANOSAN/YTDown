@@ -290,12 +290,12 @@ class MediaImportProcessor @Inject constructor(
                         coverService.downloadAlbumArt(mbResult.releaseGroupId, mbResult.releaseId)
                     } else if (mbResult.releaseId != null) {
                         // Fallback: se so tem releaseId, usa o endpoint de release direto
-                        coverService.downloadAlbumArt(mbResult.releaseId!!)
+                        coverService.downloadAlbumArt(mbResult.releaseId)
                     } else null
 
                     if (bytes != null) {
                         val savedFile = artworkCacheManager.saveToAlbumCache(albumCacheKey, bytes)
-                        albumArtPath = savedFile?.absolutePath
+                        albumArtPath = savedFile.absolutePath
                     }
                 }
             }
@@ -336,7 +336,7 @@ class MediaImportProcessor @Inject constructor(
                             val bytes = conn.inputStream.readBytes()
                             if (bytes.isNotEmpty()) {
                                 val savedFile = artworkCacheManager.saveToAlbumCache(albumCacheKey, bytes)
-                                albumArtPath = savedFile?.absolutePath
+                                albumArtPath = savedFile.absolutePath
                                 android.util.Log.d("ImportProcessor",
                                     "Capa salva do Last.fm/fallback: ${bytes.size} bytes")
                             }
@@ -363,7 +363,7 @@ class MediaImportProcessor @Inject constructor(
                     val bytes = fanArtTvService.downloadArtistImage(mbResult.artistId)
                     if (bytes != null) {
                         val savedArtistFile = artworkCacheManager.saveToArtistCache(artistCacheKey, bytes)
-                        artistArtPath = savedArtistFile?.absolutePath
+                        artistArtPath = savedArtistFile.absolutePath
                     }
                 }
             }

@@ -102,7 +102,7 @@ class MetadataRepairer @Inject constructor(
             // consulta (Discogs, guardado por artista) quando ainda sobra " - ".
             if (nomes != null && " - " in titulo && !item.artist.isNullOrBlank()) {
                 titulo = MetadataUtils.tituloSemPrefixos(
-                    titulo, item.artist, item.album, nomes.outrosNomes(item.artist!!)
+                    titulo, item.artist, item.album, nomes.outrosNomes(item.artist)
                 )
             }
             var artista = MetadataUtils.sanitizeArtist(item.artist)

@@ -15,11 +15,9 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 abstract class CorrecaoDeFaixaModule {
 
-    @Binds
-    @Singleton
+    @Binds @Singleton
     abstract fun fonteDeCandidatos(impl: FonteDeCandidatosMusicBrainz): FonteDeCandidatos
 
-    @Binds
-    @Singleton
+    @Binds @Singleton
     abstract fun aplicadorDeCandidato(impl: AplicadorViaImportProcessor): AplicadorDeCandidato
 }

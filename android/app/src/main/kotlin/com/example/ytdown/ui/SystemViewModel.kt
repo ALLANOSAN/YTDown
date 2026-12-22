@@ -1,23 +1,31 @@
 package com.example.ytdown.ui
 
-import com.example.ytdown.core.infrastructure.work.AcompanhamentoDaManutencao
-import com.example.ytdown.core.infrastructure.work.ManutencaoWorker
+import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
 import com.example.ytdown.DownloadMetadataManager
-import com.example.ytdown.core.business.ArtworkEnricher
+import com.example.ytdown.core.business.ExclusaoDeMusica
 import com.example.ytdown.core.business.LibraryExporter
+import com.example.ytdown.core.business.LibraryRenamer
 import com.example.ytdown.core.business.LibraryRepository
-import com.example.ytdown.core.business.MetadataRepairer
 import com.example.ytdown.core.business.YtDlpWrapper
 import com.example.ytdown.core.domain.*
-import com.example.ytdown.core.infrastructure.BinaryOrchestrator
+import com.example.ytdown.core.infrastructure.work.AcompanhamentoDaManutencao
+import com.example.ytdown.core.infrastructure.work.BatchMetadataFixWorker
+import com.example.ytdown.core.infrastructure.work.CapasWorker
+import com.example.ytdown.core.infrastructure.work.ManutencaoWorker
+import com.example.ytdown.core.infrastructure.work.RecuperacaoWorker
+import com.example.ytdown.core.infrastructure.work.RenomeacaoWorker
+import com.example.ytdown.core.infrastructure.work.RepairWorker
 import com.example.ytdown.services.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import javax.inject.Inject
 
 data class SystemScreenState(
@@ -30,28 +38,22 @@ data class SystemScreenState(
     val isUpdating: Boolean = false,
     val isCheckingUpdate: Boolean = false,
     val ytDlpVersion: String = "...",
-    val latestVersion: String = "..."
+    val latestVersion: String = "...",
 )
 
 @HiltViewModel
 class SystemViewModel @Inject constructor(
-    @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
+    @param:ApplicationContext private val context: Context,
     private val libraryRepository: LibraryRepository,
     private val folderService: MusicFolderService,
     private val scannerService: FileSystemScannerService,
     private val databaseService: DatabaseService,
     private val downloadMetadataManager: DownloadMetadataManager,
-    private val musicBrainzService: MusicBrainzService,
     private val workManager: WorkManager,
     private val libraryExporter: LibraryExporter,
-    private val libraryRenamer: com.example.ytdown.core.business.LibraryRenamer,
-    private val metadataRepairer: MetadataRepairer,
-    private val artworkEnricher: ArtworkEnricher,
-    private val recuperador: com.example.ytdown.core.business.RecuperadorDeBiblioteca,
-    private val renomeador: com.example.ytdown.core.business.RenomeadorDeArquivos,
+    private val libraryRenamer: LibraryRenamer,
     private val ytDlp: YtDlpWrapper,
-    private val orchestrator: BinaryOrchestrator,
-    private val exclusao: com.example.ytdown.core.business.ExclusaoDeMusica
+    private val exclusao: ExclusaoDeMusica,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SystemScreenState())
@@ -60,81 +62,54 @@ class SystemViewModel @Inject constructor(
     private val _isScanning = MutableStateFlow(false)
     val isScanning = _isScanning.asStateFlow()
 
-    // ✅ FIX: expõe o evento SAF para a UI registrar ActivityResultContracts.CreateDocument
+    // Evento SAF exposto para a UI registrar ActivityResultContracts.CreateDocument
     private val _safPickerRequest = MutableStateFlow<StorageService.Companion.SafPickerRequest?>(null)
     val safPickerRequest: StateFlow<StorageService.Companion.SafPickerRequest?> = _safPickerRequest.asStateFlow()
 
     val playlists = libraryRepository.getPlaylists()
 
     init {
-        viewModelScope.launch {
-            folderService.folders.collect { folders ->
-                _state.update { it.copy(folders = folders.toList()) }
-            }
-        }
-        // ✅ Coleta eventos SAF do StorageService e repassa para a UI
-        viewModelScope.launch {
-            StorageService.safPickerRequests.collect { request ->
-                _safPickerRequest.value = request
-            }
-        }
+        viewModelScope.launch { folderService.folders.collect { folders -> _state.update { it.copy(folders = folders.toList()) } } }
+        viewModelScope.launch { StorageService.safPickerRequests.collect { _safPickerRequest.value = it } }
         refreshYtDlpVersion(forceNetwork = false)
         observarManutencao()
     }
 
     fun clearSafPickerRequest() { _safPickerRequest.value = null }
 
-    // ─── Pastas ───────────────────────────────────────────────────────────────
     fun addFolder(path: String) { viewModelScope.launch { folderService.addFolder(path) } }
     fun removeFolder(path: String) { viewModelScope.launch { folderService.removeFolder(path) } }
 
     fun superFixID3(song: DownloadItemEntity? = null) {
-        val inputData = if (song != null) {
-            workDataOf("TARGET_ID" to song.id)
-        } else {
-            Data.EMPTY
-        }
-
-        val workRequest = OneTimeWorkRequestBuilder<com.example.ytdown.core.infrastructure.work.BatchMetadataFixWorker>()
-            .setInputData(inputData)
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build()
-            )
+        val workRequest = OneTimeWorkRequestBuilder<BatchMetadataFixWorker>()
+            .setInputData(song?.let { workDataOf("TARGET_ID" to it.id) } ?: Data.EMPTY)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-
-        workManager.enqueueUniqueWork(
-            "batch_fix_metadata",
-            ExistingWorkPolicy.REPLACE,
-            workRequest
-        )
+        workManager.enqueueUniqueWork("batch_fix_metadata", ExistingWorkPolicy.REPLACE, workRequest)
     }
 
-    fun updateAlbumBatch(artist: String? = null, oldAlbum: String, newAlbum: String, photo: String?) { 
-        viewModelScope.launch { libraryRenamer.updateAlbumInBatch(artist, oldAlbum, newAlbum, photo) } 
-    }
-    fun updateArtistBatch(oldName: String, newName: String, photo: String?) { 
-        viewModelScope.launch { libraryRenamer.updateArtistInBatch(oldName, newName, photo) } 
+    fun updateAlbumBatch(artist: String? = null, oldAlbum: String, newAlbum: String, photo: String?) {
+        viewModelScope.launch { libraryRenamer.updateAlbumInBatch(artist, oldAlbum, newAlbum, photo) }
     }
 
-    /** "Excluir" do menu de segurar a musica: apaga do celular e da biblioteca. */
+    fun updateArtistBatch(oldName: String, newName: String, photo: String?) {
+        viewModelScope.launch { libraryRenamer.updateArtistInBatch(oldName, newName, photo) }
+    }
+
+    /** "Excluir" do menu de segurar a música: apaga do celular e da biblioteca. */
     fun excluirMusica(song: DownloadItemEntity) {
         viewModelScope.launch {
-            val r = exclusao.excluir(song)
-            val texto = if (r == com.example.ytdown.core.business.ExclusaoDeMusica.Resultado.EXCLUIDA) {
+            val texto = if (exclusao.excluir(song) == ExclusaoDeMusica.Resultado.EXCLUIDA) {
                 "\"${song.title}\" excluída"
             } else {
                 "Não consegui apagar \"${song.title}\" do celular — continua na biblioteca"
             }
-            android.widget.Toast.makeText(context, texto, android.widget.Toast.LENGTH_LONG).show()
+            Toast.makeText(context, texto, Toast.LENGTH_LONG).show()
         }
     }
 
     fun updateTrackName(song: DownloadItemEntity, newName: String) = editarFaixa(song.copy(title = newName))
-
     fun updateTrackArtist(song: DownloadItemEntity, newArtist: String) = editarFaixa(song.copy(artist = newArtist))
-
     fun updateTrackAlbum(song: DownloadItemEntity, newAlbum: String) = editarFaixa(song.copy(album = newAlbum))
 
     /** Grava a faixa editada no banco e nas tags do arquivo. */
@@ -143,12 +118,8 @@ class SystemViewModel @Inject constructor(
             databaseService.updateDownload(song)
             downloadMetadataManager.rewriteMetadata(
                 path = FilePath(song.exportedPath?.takeIf { it.isNotBlank() } ?: song.outputPath),
-                metadata = MediaMetadata(
-                    MediaTitle(song.title),
-                    ArtistName(song.artist.orEmpty()),
-                    AlbumName(song.album.orEmpty())
-                ),
-                artworkUrl = song.albumArtPath?.takeIf { it.isNotBlank() } ?: song.artistArtPath
+                metadata = MediaMetadata(MediaTitle(song.title), ArtistName(song.artist.orEmpty()), AlbumName(song.album.orEmpty())),
+                artworkUrl = song.albumArtPath?.takeIf { it.isNotBlank() } ?: song.artistArtPath,
             )
         }
     }
@@ -160,94 +131,73 @@ class SystemViewModel @Inject constructor(
             _isScanning.value = false
         }
     }
-    
+
+    /** O Python responde {success, current_version, latest_version, update_available} ou {success: false, error}. */
     fun refreshYtDlpVersion(forceNetwork: Boolean) {
         viewModelScope.launch {
             _state.update { it.copy(isCheckingUpdate = true) }
             try {
-                val result = ytDlp.checkUpdate(
-                    appFilesDir = context.filesDir.absolutePath,
-                    forceRemote = forceNetwork
-                )
-                // Python retorna JSON: {"success": true, "current_version": "...", "latest_version": "...", "update_available": true}
-                val json = org.json.JSONObject(result)
-                val success = json.optBoolean("success", false)
-                if (success) {
+                val json = JSONObject(ytDlp.checkUpdate(appFilesDir = context.filesDir.absolutePath, forceRemote = forceNetwork))
+                if (json.optBoolean("success", false)) {
                     val current = json.optString("current_version", "?")
                     val latest = json.optString("latest_version", "?")
-                    val updateAvailable = json.optBoolean("update_available", false)
+                    val mensagem = if (json.optBoolean("update_available", false)) {
+                        "Nova versão disponível: $latest"
+                    } else {
+                        "yt-dlp está atualizado ($current)"
+                    }
                     _state.update {
-                        it.copy(
-                            ytDlpVersion = current,
-                            latestVersion = latest,
-                            isCheckingUpdate = false,
-                            lastMessage = if (updateAvailable)
-                                "Nova versão disponível: $latest" else "yt-dlp está atualizado ($current)"
-                        )
+                        it.copy(ytDlpVersion = current, latestVersion = latest, isCheckingUpdate = false, lastMessage = mensagem)
                     }
                 } else {
-                    val error = json.optString("error", "Erro desconhecido")
-                    _state.update {
-                        it.copy(isCheckingUpdate = false, lastMessage = "Erro: $error")
-                    }
+                    val erro = json.optString("error", "Erro desconhecido")
+                    _state.update { it.copy(isCheckingUpdate = false, lastMessage = "Erro: $erro") }
                 }
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(isCheckingUpdate = false, lastMessage = "Erro ao verificar: ${e.message}")
-                }
+                _state.update { it.copy(isCheckingUpdate = false, lastMessage = "Erro ao verificar: ${e.message}") }
             }
         }
     }
 
+    /** O Python responde {success, updated, current_version, message}. */
     fun updateYtDlp() {
         viewModelScope.launch {
             _state.update { it.copy(isUpdating = true) }
             try {
-                val result = ytDlp.performUpdate(context.filesDir.absolutePath)
-                // Python retorna JSON: {"success": true, "updated": true, "current_version": "...", "message": "..."}
-                val json = org.json.JSONObject(result)
+                val json = JSONObject(ytDlp.performUpdate(context.filesDir.absolutePath))
                 val success = json.optBoolean("success", false)
                 val updated = json.optBoolean("updated", false)
-                val message = json.optString("message", "")
                 val newVersion = json.optString("current_version", _state.value.ytDlpVersion)
-                _state.update {
-                    it.copy(
-                        isUpdating = false,
-                        ytDlpVersion = newVersion,
-                        lastMessage = if (success && updated) "yt-dlp atualizado para $newVersion!"
-                            else if (success && !updated) "yt-dlp já está atualizado"
-                            else "Erro: $message"
-                    )
+                val mensagem = when {
+                    success && updated -> "yt-dlp atualizado para $newVersion!"
+                    success -> "yt-dlp já está atualizado"
+                    else -> "Erro: ${json.optString("message", "")}"
                 }
+                _state.update { it.copy(isUpdating = false, ytDlpVersion = newVersion, lastMessage = mensagem) }
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(isUpdating = false, lastMessage = "Erro ao atualizar: ${e.message}")
-                }
+                _state.update { it.copy(isUpdating = false, lastMessage = "Erro ao atualizar: ${e.message}") }
             }
         }
     }
 
-    // Reparar, Capas, Recuperar e Renomear: so enfileiram. Rodam no WorkManager
-    // em primeiro plano (ManutencaoWorker) para seguir com o app fechado — no
-    // viewModelScope morriam quando o Android fechava o app em segundo plano.
-    // Fila unica: nunca duas mexendo nos mesmos arquivos ao mesmo tempo.
+    // Reparar, Capas, Recuperar e Renomear só enfileiram no ManutencaoWorker (primeiro plano): no
+    // viewModelScope morriam com o app em segundo plano. Fila única: nunca dois nos mesmos arquivos.
+    fun repairAllMetadata() = iniciarManutencao<RepairWorker>("Iniciando reparo…")
 
-    fun repairAllMetadata() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RepairWorker>("Iniciando reparo…")
+    fun enrichAllArtwork() = iniciarManutencao<CapasWorker>("Iniciando busca de capas…")
 
-    fun enrichAllArtwork() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.CapasWorker>("Iniciando busca de capas…")
+    /** Conserta m4a estragados e capas da chave "artista sem álbum". */
+    fun recuperarArquivos() = iniciarManutencao<RecuperacaoWorker>("Iniciando recuperação…")
 
-    /** Conserta m4a estragados e capas da chave "artista sem album". */
-    fun recuperarArquivos() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RecuperacaoWorker>("Iniciando recuperação…")
-
-    /** "Renomear arquivos": so quando o usuario pede — nunca automatico. */
-    fun renomearArquivos() = iniciarManutencao<com.example.ytdown.core.infrastructure.work.RenomeacaoWorker>("Iniciando renomeação…", precisaDeRede = false)
+    /** "Renomear arquivos": só quando o usuário pede, nunca automático. */
+    fun renomearArquivos() = iniciarManutencao<RenomeacaoWorker>("Iniciando renomeação…", precisaDeRede = false)
 
     private inline fun <reified W : ManutencaoWorker> iniciarManutencao(mensagem: String, precisaDeRede: Boolean = true) {
         _state.update { it.copy(isRepairing = true, repairProgress = 0f, lastMessage = mensagem) }
         ManutencaoWorker.enfileirar(workManager, OneTimeWorkRequestBuilder<W>(), precisaDeRede)
     }
 
-    /** Reflete na tela a fila de manutencao, inclusive uma tarefa que seguiu rodando com o app fechado. */
+    /** Reflete na tela a fila de manutenção, inclusive uma tarefa que seguiu rodando com o app fechado. */
     private fun observarManutencao() {
         viewModelScope.launch {
             workManager.getWorkInfosForUniqueWorkFlow(ManutencaoWorker.FILA).collect { infos ->
@@ -257,11 +207,14 @@ class SystemViewModel @Inject constructor(
                         estado = info.state,
                         progresso = info.progress.takeIf { rodando && it.keyValueMap.containsKey(ManutencaoWorker.PROGRESSO) }
                             ?.getFloat(ManutencaoWorker.PROGRESSO, 0f),
-                        mensagem = if (rodando) info.progress.getString(ManutencaoWorker.MENSAGEM) else info.outputData.getString(ManutencaoWorker.MENSAGEM),
+                        mensagem = (if (rodando) info.progress else info.outputData).getString(ManutencaoWorker.MENSAGEM),
                     )
                 }
                 _state.update { st ->
-                    val tela = AcompanhamentoDaManutencao.tela(tarefas, AcompanhamentoDaManutencao.Tela(st.isRepairing, st.repairProgress, st.lastMessage))
+                    val tela = AcompanhamentoDaManutencao.tela(
+                        tarefas,
+                        AcompanhamentoDaManutencao.Tela(st.isRepairing, st.repairProgress, st.lastMessage),
+                    )
                     st.copy(isRepairing = tela.rodando, repairProgress = tela.progresso, lastMessage = tela.mensagem)
                 }
             }
@@ -271,18 +224,21 @@ class SystemViewModel @Inject constructor(
     fun exportAllToPublicFolders() {
         viewModelScope.launch {
             _state.update { it.copy(isExporting = true) }
-            libraryExporter.exportAll { progress, message ->
-                _state.update { it.copy(exportProgress = progress, lastMessage = message) }
-            }
+            libraryExporter.exportAll { progress, message -> _state.update { it.copy(exportProgress = progress, lastMessage = message) } }
             _state.update { it.copy(isExporting = false, lastMessage = "Exportação concluída") }
         }
     }
 
     fun createPlaylist(name: String) { viewModelScope.launch { libraryRepository.createPlaylist(name) } }
     fun deletePlaylist(id: String) { viewModelScope.launch { libraryRepository.deletePlaylist(id) } }
-    fun addTrackToPlaylist(playlistId: String, trackId: String) { viewModelScope.launch { libraryRepository.addTrackToPlaylist(playlistId, trackId) } }
+
+    fun addTrackToPlaylist(playlistId: String, trackId: String) {
+        viewModelScope.launch { libraryRepository.addTrackToPlaylist(playlistId, trackId) }
+    }
+
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         viewModelScope.launch { libraryRepository.removeTrackFromPlaylist(playlistId, trackId) }
     }
+
     fun getPlaylistTracksFlow(playlistId: String) = libraryRepository.getPlaylistTracks(playlistId)
 }

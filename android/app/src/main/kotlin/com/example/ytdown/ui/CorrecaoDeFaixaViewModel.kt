@@ -25,10 +25,8 @@ sealed interface CorrecaoDeFaixaEstado {
 }
 
 /**
- * Correcao de uma faixa escolhendo o album entre as opcoes do MusicBrainz.
- *
- * O "Correcao Inteligente" so rodava o picker de novo: quando ele errava,
- * errava igual, e a saida era digitar o album a mao — sem ano, faixa e capa.
+ * Corrige uma faixa escolhendo o álbum entre as opções do MusicBrainz. O antigo "Correção
+ * Inteligente" só rodava o picker de novo: errava igual, e sobrava digitar o álbum sem ano, faixa e capa.
  */
 @HiltViewModel
 class CorrecaoDeFaixaViewModel @Inject constructor(
@@ -40,8 +38,7 @@ class CorrecaoDeFaixaViewModel @Inject constructor(
 
     fun abrir(item: DownloadItemEntity) {
         _estado.value = CorrecaoDeFaixaEstado.Buscando(item)
-        // Mesma limpeza do download: sem o prefixo "Artista - " e sem a
-        // marcacao do YouTube a frase Lucene casa.
+        // Mesma limpeza do download: sem o prefixo "Artista - " e a marcação do YouTube a frase Lucene casa
         val artista = MetadataUtils.sanitizeArtist(item.artist)
         val titulo = MetadataUtils.stripArtistPrefix(
             MetadataUtils.tituloParaBusca(MetadataUtils.cleanFilenameTitle(item.title)),
@@ -50,9 +47,7 @@ class CorrecaoDeFaixaViewModel @Inject constructor(
         viewModelScope.launch {
             _estado.value = try {
                 when (val candidatos = fonte.candidatos(titulo, artista)) {
-                    null -> CorrecaoDeFaixaEstado.Erro(
-                        "O MusicBrainz não respondeu — tente de novo em alguns minutos"
-                    )
+                    null -> CorrecaoDeFaixaEstado.Erro("O MusicBrainz não respondeu — tente de novo em alguns minutos")
                     emptyList<CandidatoDeAlbum>() -> CorrecaoDeFaixaEstado.SemOpcoes(item)
                     else -> CorrecaoDeFaixaEstado.Opcoes(item, candidatos)
                 }
@@ -64,10 +59,7 @@ class CorrecaoDeFaixaViewModel @Inject constructor(
     }
 
     fun escolher(candidato: CandidatoDeAlbum) {
-        val item = when (val atual = _estado.value) {
-            is CorrecaoDeFaixaEstado.Opcoes -> atual.item
-            else -> return
-        }
+        val item = (_estado.value as? CorrecaoDeFaixaEstado.Opcoes)?.item ?: return
         _estado.value = CorrecaoDeFaixaEstado.Gravando(item, candidato)
         viewModelScope.launch {
             _estado.value = try {
@@ -85,7 +77,5 @@ class CorrecaoDeFaixaViewModel @Inject constructor(
         }
     }
 
-    fun fechar() {
-        _estado.value = CorrecaoDeFaixaEstado.Fechado
-    }
+    fun fechar() { _estado.value = CorrecaoDeFaixaEstado.Fechado }
 }

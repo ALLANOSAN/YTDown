@@ -1,7 +1,4 @@
-"""
-YTDown - Python module for Chaquo SDK
-Entrypoint que delega a lógica para módulos auxiliares.
-"""
+"""Fachada que o Kotlin chama via Chaquopy; a lógica fica nos módulos auxiliares."""
 
 from download import download_video
 from fetch import fetch_video_info

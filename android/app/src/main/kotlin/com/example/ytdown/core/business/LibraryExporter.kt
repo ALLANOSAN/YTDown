@@ -14,57 +14,39 @@ import javax.inject.Singleton
 @Singleton
 class LibraryExporter @Inject constructor(
     private val databaseService: DatabaseService,
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
 ) {
-    suspend fun exportAll(
-        onProgress: (Float, String) -> Unit
-    ): Pair<Int, Int> {
-        val items = databaseService.getAllDownloads().filter {
-            it.status == "completed" && it.outputPath.isNotBlank()
-        }
-
+    suspend fun exportAll(onProgress: (Float, String) -> Unit): Pair<Int, Int> {
+        val items = databaseService.getAllDownloads().filter { it.status == "completed" && it.outputPath.isNotBlank() }
         if (items.isEmpty()) return 0 to 0
-
         var exported = 0
         var failed = 0
-        var processed = 0
 
-        for (item in items) {
-            processed++
-            onProgress(processed / items.size.toFloat(), "Exportando: ${item.title}")
-
+        for ((indice, item) in items.withIndex()) {
+            onProgress((indice + 1) / items.size.toFloat(), "Exportando: ${item.title}")
             val sourceFile = File(item.outputPath)
             if (!sourceFile.exists()) {
                 failed++
                 continue
             }
-
-            val isAudio = item.type == 0
-            val ext = item.outputPath.substringAfterLast('.', "").lowercase()
-
-            val mimeType = StorageMimeType(
-                when (ext) {
-                    "mp3" -> "audio/mpeg"
-                    "m4a" -> "audio/mp4"
-                    "flac" -> "audio/flac"
-                    "opus" -> "audio/opus"
-                    "ogg" -> "audio/ogg"
-                    "mp4" -> "video/mp4"
-                    "mkv" -> "video/x-matroska"
-                    else -> "application/octet-stream"
-                }
-            )
-
-            val mediaType = if (isAudio) StorageMediaType("audio") else StorageMediaType("video")
-
+            val mimeType = when (item.outputPath.substringAfterLast('.', "").lowercase()) {
+                "mp3" -> "audio/mpeg"
+                "m4a" -> "audio/mp4"
+                "flac" -> "audio/flac"
+                "opus" -> "audio/opus"
+                "ogg" -> "audio/ogg"
+                "mp4" -> "video/mp4"
+                "mkv" -> "video/x-matroska"
+                else -> "application/octet-stream"
+            }
             try {
                 StorageService.getInstance().exportToPublicCollection(
                     context = context,
                     sourcePath = StoragePath(item.outputPath),
                     displayName = item.title.ifBlank { sourceFile.name },
-                    mediaType = mediaType,
-                    mimeType = mimeType,
-                    allowUserInteractionFallback = false
+                    mediaType = StorageMediaType(if (item.type == 0) "audio" else "video"),
+                    mimeType = StorageMimeType(mimeType),
+                    allowUserInteractionFallback = false,
                 )
                 exported++
             } catch (e: Exception) {

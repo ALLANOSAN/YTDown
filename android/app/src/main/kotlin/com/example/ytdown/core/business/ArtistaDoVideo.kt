@@ -3,23 +3,17 @@ package com.example.ytdown.core.business
 import com.example.ytdown.utils.MetadataUtils
 
 /**
- * Quem e o artista de um video avulso do YouTube.
+ * Quem e o artista de um video avulso. O canal nao e: `artist ?: uploader` gravou 38 faixas do Fruto
+ * Sagrado como "David Carvalho", e o MusicBrainz nunca corrige artista errado.
  *
- * O canal que subiu o video nao e o artista: `artist ?: uploader` gravou 38
- * faixas do Fruto Sagrado como "David Carvalho", dono do canal. E o artista
- * errado nao se corrige depois — a busca `artist:"David Carvalho"` no
- * MusicBrainz volta vazia e o fallback so por titulo exige o mesmo artista.
- *
- * Ordem: campo `artist` do YouTube Music > "Artista - Musica" no titulo >
- * canal. Se o canal e um dos lados do titulo ("Musica - Artista" de canal
- * oficial), o canal e quem manda.
+ * Ordem: `artist` do YouTube Music > "Artista - Musica" no titulo > canal. Se o canal e um dos lados
+ * do titulo ("Musica - Artista" de canal oficial), o canal manda.
  */
 object ArtistaDoVideo {
 
     fun decidir(artistaDoYoutube: String?, canal: String?, titulo: String): String {
         val doYoutube = MetadataUtils.sanitizeArtist(artistaDoYoutube)
         if (doYoutube.isNotEmpty()) return doYoutube
-
         val doCanal = MetadataUtils.sanitizeArtist(canal)
         val lados = MetadataUtils.normalizeMetadataText(titulo).split(" - ", limit = 2)
         if (lados.size == 2 && doCanal.isNotEmpty() && lados.any { mesmoArtista(it, doCanal) }) {

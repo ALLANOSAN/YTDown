@@ -1,12 +1,8 @@
 package com.example.ytdown.core.business
 
 /**
- * Quando o titulo de uma playlist do YouTube e nome de album.
- *
- * So a playlist de album do YouTube Music (id `OLAK5uy_...`) e um disco. Usar
- * o titulo de qualquer playlist como album gravou "As melhores" — playlist de
- * usuario — em 19 faixas do Racionais, e o MusicBrainz nao corrige quando nao
- * acha a faixa.
+ * Quando o titulo de uma playlist e nome de album: so a de album do YouTube Music (`OLAK5uy_...`).
+ * Qualquer playlist como album gravou "As melhores" (de usuario) em 19 faixas do Racionais.
  */
 object AlbumDaPlaylist {
 

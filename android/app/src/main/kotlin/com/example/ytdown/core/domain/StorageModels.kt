@@ -22,5 +22,3 @@ data class ExportTarget(
     val relativePath: String,
     val strategy: String,
 )
-
-const val SAF_EXPORT_REQUEST_CODE = 40072

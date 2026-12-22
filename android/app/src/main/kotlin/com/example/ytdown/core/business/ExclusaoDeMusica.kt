@@ -10,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import javax.inject.Inject
 
 /** Cada tipo de endereco de arquivo se apaga de um jeito no Android. */
@@ -26,11 +27,8 @@ interface RegistroDaBiblioteca {
 }
 
 /**
- * "Excluir" do menu de segurar a musica na Biblioteca: apaga do celular e do app.
- *
- * O arquivo sai PRIMEIRO; so com ele apagado a musica sai do banco. Ao
- * contrario o "Excluir" antigo da tela Downloads deixava o arquivo no celular
- * quando a exclusao falhava, e ele voltava na proxima varredura.
+ * "Excluir" da Biblioteca: apaga do celular e do app. O arquivo sai PRIMEIRO; ao contrario, o
+ * "Excluir" antigo deixava o arquivo quando falhava, e ele voltava na proxima varredura.
  */
 class ExclusaoDeMusica @Inject constructor(
     private val apagador: ApagadorDeArquivo,
@@ -47,25 +45,18 @@ class ExclusaoDeMusica @Inject constructor(
 
     companion object {
         /**
-         * O arquivo da musica e como apaga-lo. O exportado (content://) vence;
-         * o outputPath so conta se for arquivo — no download ele guarda a PASTA
-         * de destino, que nunca pode ser apagada.
+         * O arquivo da musica e como apaga-lo. O exportado vence; o outputPath so conta se for arquivo
+         * de audio — no download ele guarda a PASTA de destino, que nunca pode ser apagada.
          */
         fun alvo(musica: DownloadItemEntity): Pair<String, ComoApagar>? {
             val exportado = musica.exportedPath?.takeIf { it.isNotBlank() }
-            if (exportado != null) {
-                return when {
-                    exportado.startsWith("content://media/") -> exportado to ComoApagar.MEDIASTORE
-                    exportado.startsWith("content://") -> exportado to ComoApagar.DOCUMENTO
-                    else -> exportado to ComoApagar.ARQUIVO
-                }
+            val caminho = exportado ?: musica.outputPath.takeIf { it.isNotBlank() } ?: return null
+            return when {
+                caminho.startsWith("content://media/") -> caminho to ComoApagar.MEDIASTORE
+                caminho.startsWith("content://") -> caminho to ComoApagar.DOCUMENTO
+                exportado != null || File(caminho).extension.isNotEmpty() -> caminho to ComoApagar.ARQUIVO
+                else -> null
             }
-            val saida = musica.outputPath.takeIf { it.isNotBlank() } ?: return null
-            if (saida.startsWith("content://")) {
-                return saida to if (saida.startsWith("content://media/")) ComoApagar.MEDIASTORE else ComoApagar.DOCUMENTO
-            }
-            // So arquivo de audio: pasta (ou caminho sem extensao) nunca.
-            return (saida to ComoApagar.ARQUIVO).takeIf { File(saida).extension.isNotEmpty() }
         }
     }
 }
@@ -80,13 +71,11 @@ class ApagadorDeArquivoAndroid @Inject constructor(
                 // Pasta escolhida pelo seletor do Android: contentResolver.delete nao
                 // apaga documento SAF, so o DocumentsContract.
                 ComoApagar.DOCUMENTO -> DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(caminho))
-                ComoApagar.MEDIASTORE -> {
-                    val uri = Uri.parse(caminho)
-                    context.contentResolver.delete(uri, null, null) > 0 || !existe(uri)
-                }
+                ComoApagar.MEDIASTORE ->
+                    Uri.parse(caminho).let { context.contentResolver.delete(it, null, null) > 0 || !existe(it) }
                 ComoApagar.ARQUIVO -> File(caminho).let { !it.exists() || it.delete() }
             }
-        } catch (e: java.io.FileNotFoundException) {
+        } catch (e: FileNotFoundException) {
             true // ja nao existia
         } catch (e: Exception) {
             LocalLogger.error("Nao consegui apagar o arquivo da musica", e, "ExclusaoDeMusica")

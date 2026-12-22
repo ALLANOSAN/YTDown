@@ -18,54 +18,41 @@ import javax.inject.Inject
 class DownloadDiagnosticsProvider @Inject constructor(
     private val repository: DownloadRepository,
     private val scheduler: DownloadScheduler,
-    private val observabilityService: ObservabilityService
+    private val observabilityService: ObservabilityService,
 ) : ViewModel() {
 
-    /**
-     * Filtra apenas downloads que falharam para exibir na tela de diagnóstico.
-     */
     val failedDownloads: StateFlow<List<DownloadItemEntity>> = repository.stream()
         .map { list -> list.filter { it.status == "failed" } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /**
-     * Estatísticas rápidas para o cabeçalho do diagnóstico.
-     */
+    /** Totais do cabeçalho do diagnóstico. */
     val diagnosticsStats = repository.stream()
         .map { list ->
             mapOf(
                 "total" to list.size,
                 "completed" to list.count { it.status == "completed" },
-                "failed" to list.count { it.status == "failed" }
+                "failed" to list.count { it.status == "failed" },
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    /**
-     * Tenta baixar novamente um item que falhou.
-     * Delega ao [DownloadScheduler.retry] para evitar duplicar a lógica de
-     * reconstrução do WorkRequest (a mesma usada pela lista principal de downloads).
-     */
+    /** Delega ao [DownloadScheduler.retry], o mesmo da lista de downloads; antes registra no Crashlytics. */
     fun retryDownload(item: DownloadItemEntity) {
         viewModelScope.launch {
-            // Envia um registro de diagnóstico ao Crashlytics antes de reprocessar.
             observabilityService.trackError(
                 "DownloadDiagnostics",
-                "retrying_failed_download: id=${item.id}, title=${item.title}, url=${item.url}, outputPath=${item.outputPath}, format=${item.format}, quality=${item.quality}, status=${item.status}"
+                "retrying_failed_download: id=${item.id}, title=${item.title}, url=${item.url}, outputPath=${item.outputPath}, format=${item.format}, quality=${item.quality}, status=${item.status}",
             )
-
             scheduler.retry(item)
         }
     }
 
-    /**
-     * Limpa todos os logs de falhas.
-     */
+    /** Apaga do banco todos os downloads que falharam. */
     fun clearFailedLogs() {
         viewModelScope.launch {
             failedDownloads.value.forEach { item ->
                 observabilityService.info(
                     "DownloadDiagnostics",
-                    "clearing_failed_download_log: id=${item.id}, title=${item.title}, url=${item.url}, status=${item.status}, outputPath=${item.outputPath}"
+                    "clearing_failed_download_log: id=${item.id}, title=${item.title}, url=${item.url}, status=${item.status}, outputPath=${item.outputPath}",
                 )
                 repository.delete(item.id)
             }

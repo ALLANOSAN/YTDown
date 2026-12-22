@@ -2,7 +2,6 @@ package com.example.ytdown.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,11 +31,13 @@ import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.business.AgrupamentoDaBiblioteca
 import com.example.ytdown.ui.CorrecaoDeFaixaViewModel
 import com.example.ytdown.ui.DownloadViewModel
+import com.example.ytdown.ui.components.EditarCampoDialog
+import com.example.ytdown.ui.components.ItemDoMenu
+import com.example.ytdown.ui.components.VermelhoDeApagar
 import com.example.ytdown.ui.PlaybackViewModel
 import com.example.ytdown.ui.SystemViewModel
 import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
-import com.example.ytdown.ui.theme.YTDownPurple
 
 /**
  * Tela de detalhe unificada — serve para:
@@ -83,9 +84,7 @@ fun PlaylistDetailScreen(
 
     var showTrackMenu by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var trackForPlaylist by remember { mutableStateOf<DownloadItemEntity?>(null) }
-    var trackToEdit by remember { mutableStateOf<DownloadItemEntity?>(null) }
-    var trackToEditArtist by remember { mutableStateOf<DownloadItemEntity?>(null) }
-    var trackToEditAlbum by remember { mutableStateOf<DownloadItemEntity?>(null) }
+    var edicao by remember { mutableStateOf<Pair<DownloadItemEntity, CampoDaFaixa>?>(null) }
     var trackToDelete by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -205,129 +204,30 @@ fun PlaylistDetailScreen(
 
     // --- Menu de long press ---
     showTrackMenu?.let { song ->
+        fun depois(acao: () -> Unit): () -> Unit = { acao(); showTrackMenu = null }
         AlertDialog(
             onDismissRequest = { showTrackMenu = null },
             containerColor = SurfaceDark,
-            title = {
-                Text(song.title, color = Color.White, fontSize = 15.sp, maxLines = 2)
-            },
+            title = { Text(song.title, color = Color.White, fontSize = 15.sp, maxLines = 2) },
             text = {
                 Column {
-                    ListItem(
-                        headlineContent = { Text("Adicionar à Playlist") },
-                        leadingContent = {
-                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, tint = YTDownPurple)
-                        },
-                        modifier = Modifier.clickable {
-                            trackForPlaylist = song
-                            showTrackMenu = null
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = Color.White
-                        )
-                    )
-                    ListItem(
-                        headlineContent = { Text("Escolher Álbum (MusicBrainz)") },
-                        leadingContent = {
-                            Icon(Icons.Default.Album, null, tint = YTDownPurple)
-                        },
-                        modifier = Modifier.clickable {
-                            correcaoViewModel.abrir(song)
-                            showTrackMenu = null
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = Color.White
-                        )
-                    )
-                    ListItem(
-                        headlineContent = { Text("Correção Inteligente (MA)") },
-                        leadingContent = {
-                            Icon(Icons.Default.AutoFixHigh, null, tint = YTDownPurple)
-                        },
-                        modifier = Modifier.clickable {
-                            systemViewModel.superFixID3(song)
-                            showTrackMenu = null
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = Color.White
-                        )
-                    )
+                    ItemDoMenu("Adicionar à Playlist", Icons.AutoMirrored.Filled.PlaylistAdd, depois { trackForPlaylist = song })
+                    ItemDoMenu("Escolher Álbum (MusicBrainz)", Icons.Default.Album, depois { correcaoViewModel.abrir(song) })
+                    ItemDoMenu("Correção Inteligente (MA)", Icons.Default.AutoFixHigh, depois { systemViewModel.superFixID3(song) })
                     if (isPlaylistId) {
-                        ListItem(
-                            headlineContent = { Text("Remover da Playlist") },
-                            leadingContent = {
-                                Icon(Icons.Default.RemoveCircleOutline, null, tint = Color(0xFFFF6B6B))
-                            },
-                            modifier = Modifier.clickable {
-                                systemViewModel.removeTrackFromPlaylist(title, song.id)
-                                showTrackMenu = null
-                            },
-                            colors = ListItemDefaults.colors(
-                                containerColor = Color.Transparent,
-                                headlineColor = Color.White
-                            )
+                        ItemDoMenu(
+                            "Remover da Playlist", Icons.Default.RemoveCircleOutline,
+                            depois { systemViewModel.removeTrackFromPlaylist(title, song.id) }, corDoIcone = VermelhoDeApagar,
                         )
                     }
-                    ListItem(
-                        headlineContent = { Text("Editar Nome") },
-                        leadingContent = {
-                            Icon(Icons.Default.Edit, null, tint = YTDownPurple)
-                        },
-                        modifier = Modifier.clickable {
-                            trackToEdit = song
-                            showTrackMenu = null
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = Color.White
-                        )
-                    )
-                    ListItem(
-                        headlineContent = { Text("Editar Artista") },
-                        leadingContent = {
-                            Icon(Icons.Default.Person, null, tint = YTDownPurple)
-                        },
-                        modifier = Modifier.clickable {
-                            trackToEditArtist = song
-                            showTrackMenu = null
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = Color.White
-                        )
-                    )
-                    ListItem(
-                        headlineContent = { Text("Editar Álbum") },
-                        leadingContent = {
-                            Icon(Icons.Default.Album, null, tint = YTDownPurple)
-                        },
-                        modifier = Modifier.clickable {
-                            trackToEditAlbum = song
-                            showTrackMenu = null
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = Color.White
-                        )
-                    )
+                    for (campo in CampoDaFaixa.entries) {
+                        ItemDoMenu(campo.titulo, campo.icone, depois { edicao = song to campo })
+                    }
                     // Separado e em vermelho: apaga o arquivo do celular.
                     HorizontalDivider(color = TextSecondary.copy(alpha = 0.3f))
-                    ListItem(
-                        headlineContent = { Text("Excluir") },
-                        leadingContent = {
-                            Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B))
-                        },
-                        modifier = Modifier.clickable {
-                            trackToDelete = song
-                            showTrackMenu = null
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = Color(0xFFFF6B6B)
-                        )
+                    ItemDoMenu(
+                        "Excluir", Icons.Default.Delete, depois { trackToDelete = song },
+                        corDoIcone = VermelhoDeApagar, corDoTexto = VermelhoDeApagar,
                     )
                 }
             },
@@ -358,39 +258,20 @@ fun PlaylistDetailScreen(
         )
     }
 
-    // --- Editar nome da música --
-    trackToEdit?.let { song ->
-        EditTrackNameDialog(
-            song = song,
-            onDismiss = { trackToEdit = null },
-            onSave = { newName ->
-                systemViewModel.updateTrackName(song, newName)
-                trackToEdit = null
-            }
-        )
-    }
-
-    // --- Editar artista da música --
-    trackToEditArtist?.let { song ->
-        EditTrackArtistDialog(
-            song = song,
-            onDismiss = { trackToEditArtist = null },
-            onSave = { newArtist ->
-                systemViewModel.updateTrackArtist(song, newArtist)
-                trackToEditArtist = null
-            }
-        )
-    }
-
-    // --- Editar album da música --
-    trackToEditAlbum?.let { song ->
-        EditTrackAlbumDialog(
-            song = song,
-            onDismiss = { trackToEditAlbum = null },
-            onSave = { newAlbum ->
-                systemViewModel.updateTrackAlbum(song, newAlbum)
-                trackToEditAlbum = null
-            }
+    edicao?.let { (song, campo) ->
+        EditarCampoDialog(
+            titulo = campo.titulo,
+            rotulo = campo.rotulo,
+            valorInicial = campo.valor(song),
+            onDismiss = { edicao = null },
+            onSave = { novo ->
+                when (campo) {
+                    CampoDaFaixa.NOME -> systemViewModel.updateTrackName(song, novo)
+                    CampoDaFaixa.ARTISTA -> systemViewModel.updateTrackArtist(song, novo)
+                    CampoDaFaixa.ALBUM -> systemViewModel.updateTrackAlbum(song, novo)
+                }
+                edicao = null
+            },
         )
     }
 
@@ -413,7 +294,7 @@ fun PlaylistDetailScreen(
                         showDeleteConfirm = false
                         onBack()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                    colors = ButtonDefaults.buttonColors(containerColor = VermelhoDeApagar)
                 ) {
                     Text("Excluir")
                 }
@@ -427,109 +308,14 @@ fun PlaylistDetailScreen(
     }
 }
 
-@Composable
-fun EditTrackNameDialog(
-    song: DownloadItemEntity,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+/** Campos da faixa editaveis pelo menu de segurar: titulo do dialogo, rotulo e icone. */
+private enum class CampoDaFaixa(
+    val titulo: String,
+    val rotulo: String,
+    val icone: androidx.compose.ui.graphics.vector.ImageVector,
+    val valor: (DownloadItemEntity) -> String,
 ) {
-    var name by remember { mutableStateOf(song.title) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Editar Nome", color = Color.White) },
-        text = {
-            TextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Nome da Música") },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedLabelColor = YTDownPurple
-                )
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(name) },
-                colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)
-            ) {
-                Text("Salvar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
-        }
-    )
-}
-
-@Composable
-fun EditTrackArtistDialog(
-    song: DownloadItemEntity,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var artist by remember { mutableStateOf(song.artist ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Editar Artista", color = Color.White) },
-        text = {
-            TextField(
-                value = artist,
-                onValueChange = { artist = it },
-                label = { Text("Artista") },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedLabelColor = YTDownPurple
-                )
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(artist) },
-                colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)
-            ) { Text("Salvar") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
-        }
-    )
-}
-
-@Composable
-fun EditTrackAlbumDialog(
-    song: DownloadItemEntity,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var album by remember { mutableStateOf(song.album ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Editar Álbum", color = Color.White) },
-        text = {
-            TextField(
-                value = album,
-                onValueChange = { album = it },
-                label = { Text("Álbum") },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedLabelColor = YTDownPurple
-                )
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(album) },
-                colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)
-            ) { Text("Salvar") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
-        }
-    )
+    NOME("Editar Nome", "Nome da Música", Icons.Default.Edit, { it.title }),
+    ARTISTA("Editar Artista", "Artista", Icons.Default.Person, { it.artist.orEmpty() }),
+    ALBUM("Editar Álbum", "Álbum", Icons.Default.Album, { it.album.orEmpty() }),
 }

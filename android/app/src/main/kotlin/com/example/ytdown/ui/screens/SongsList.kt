@@ -32,6 +32,8 @@ import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.ui.LibraryViewModel
 import com.example.ytdown.ui.PlaybackViewModel
 import com.example.ytdown.ui.components.DownloadItemRow
+import com.example.ytdown.ui.components.ItemDoMenu
+import com.example.ytdown.ui.components.VermelhoDeApagar
 import com.example.ytdown.ui.components.StaggeredVerticalEntrance
 import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
@@ -231,41 +233,21 @@ fun SongsList(
     }
 
     songMenu?.let { song ->
+        fun depois(acao: () -> Unit): () -> Unit = { acao(); songMenu = null }
         AlertDialog(
             onDismissRequest = { songMenu = null },
             containerColor = SurfaceDark,
             title = { Text(song.title, color = Color.White, fontSize = 15.sp, maxLines = 2) },
             text = {
                 Column {
-                    if (onEditName != null) {
-                        ListItem(
-                            headlineContent = { Text("Editar Nome") },
-                            leadingContent = { Icon(Icons.Default.Edit, null, tint = YTDownPurple) },
-                            modifier = Modifier.clickable { editingSong = song; songMenu = null },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = Color.White)
-                        )
-                    }
-                    ListItem(
-                        headlineContent = { Text("Adicionar à Playlist") },
-                        leadingContent = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, tint = YTDownPurple) },
-                        modifier = Modifier.clickable { onAddToPlaylist(song); songMenu = null },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = Color.White)
-                    )
-                    if (onSuperFix != null) {
-                        ListItem(
-                            headlineContent = { Text("Correção Inteligente (MA)") },
-                            leadingContent = { Icon(Icons.Default.AutoFixHigh, null, tint = YTDownPurple) },
-                            modifier = Modifier.clickable { onSuperFix(song); songMenu = null },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = Color.White)
-                        )
-                    }
+                    if (onEditName != null) ItemDoMenu("Editar Nome", Icons.Default.Edit, depois { editingSong = song })
+                    ItemDoMenu("Adicionar à Playlist", Icons.AutoMirrored.Filled.PlaylistAdd, depois { onAddToPlaylist(song) })
+                    if (onSuperFix != null) ItemDoMenu("Correção Inteligente (MA)", Icons.Default.AutoFixHigh, depois { onSuperFix(song) })
                     if (onDelete != null) {
                         HorizontalDivider(color = TextSecondary.copy(alpha = 0.3f))
-                        ListItem(
-                            headlineContent = { Text("Excluir") },
-                            leadingContent = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B)) },
-                            modifier = Modifier.clickable { paraExcluir = song; songMenu = null },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = Color(0xFFFF6B6B))
+                        ItemDoMenu(
+                            "Excluir", Icons.Default.Delete, depois { paraExcluir = song },
+                            corDoIcone = VermelhoDeApagar, corDoTexto = VermelhoDeApagar,
                         )
                     }
                 }

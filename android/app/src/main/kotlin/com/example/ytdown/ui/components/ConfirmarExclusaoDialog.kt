@@ -30,7 +30,7 @@ fun ConfirmarExclusaoDialog(
             )
         },
         confirmButton = {
-            Button(onClick = onConfirmar, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))) {
+            Button(onClick = onConfirmar, colors = ButtonDefaults.buttonColors(containerColor = VermelhoDeApagar)) {
                 Text("Excluir")
             }
         },

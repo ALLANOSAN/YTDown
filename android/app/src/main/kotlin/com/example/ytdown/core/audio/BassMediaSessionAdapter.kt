@@ -3,7 +3,6 @@ package com.example.ytdown.core.audio
 import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.annotation.OptIn
@@ -259,7 +258,7 @@ class BassMediaSessionAdapter @Inject constructor(
      */
     fun setPlaylistFromEntities(tracks: List<DownloadItemEntity>) {
         mediaItems.clear()
-        mediaItems.addAll(tracks.map { it.toMediaItem() })
+        mediaItems.addAll(tracks.map { it.paraMediaItem() })
         // A lista trocou, o índice da anterior morreu aqui: sem o reset,
         // getState() montava currentMediaItemIndex >= playlist.size() e o
         // SimpleBasePlayer lançava IllegalArgumentException no invalidate —
@@ -267,33 +266,6 @@ class BassMediaSessionAdapter @Inject constructor(
         // "Desconhecido", "The Scorpions") com outra playlist ativa antes.
         currentIndex = 0
         invalidateState()
-    }
-
-    private fun DownloadItemEntity.toMediaItem(): MediaItem {
-        val metadataBuilder = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setAlbumTitle(album)
-
-        // Adicionar artwork se disponível
-        albumArtPath?.let { path ->
-            try {
-                val uri = if (path.startsWith("http") || path.startsWith("content://")) {
-                    android.net.Uri.parse(path)
-                } else {
-                    android.net.Uri.fromFile(java.io.File(path))
-                }
-                metadataBuilder.setArtworkUri(uri)
-            } catch (e: Exception) {
-                android.util.Log.w("BassAdapter", "Failed to set artwork URI: ${e.message}")
-            }
-        }
-
-        return MediaItem.Builder()
-            .setMediaId(id)
-            .setUri(outputPath)
-            .setMediaMetadata(metadataBuilder.build())
-            .build()
     }
 
     // ── Artwork rotation (lock screen / Now Bar) ──────────────────────────

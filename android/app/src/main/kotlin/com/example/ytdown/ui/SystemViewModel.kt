@@ -133,62 +133,24 @@ class SystemViewModel @Inject constructor(
         }
     }
 
-    fun updateTrackName(song: DownloadItemEntity, newName: String) {
+    fun updateTrackName(song: DownloadItemEntity, newName: String) = editarFaixa(song.copy(title = newName))
+
+    fun updateTrackArtist(song: DownloadItemEntity, newArtist: String) = editarFaixa(song.copy(artist = newArtist))
+
+    fun updateTrackAlbum(song: DownloadItemEntity, newAlbum: String) = editarFaixa(song.copy(album = newAlbum))
+
+    /** Grava a faixa editada no banco e nas tags do arquivo. */
+    private fun editarFaixa(song: DownloadItemEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            val updatedSong = song.copy(title = newName)
-            databaseService.updateDownload(updatedSong)
-
-            val targetPath = updatedSong.exportedPath?.takeIf { it.isNotBlank() } ?: updatedSong.outputPath
-            val artworkUrl = updatedSong.albumArtPath?.takeIf { it.isNotBlank() } ?: updatedSong.artistArtPath
-
+            databaseService.updateDownload(song)
             downloadMetadataManager.rewriteMetadata(
-                path = FilePath(targetPath),
+                path = FilePath(song.exportedPath?.takeIf { it.isNotBlank() } ?: song.outputPath),
                 metadata = MediaMetadata(
-                    MediaTitle(newName),
-                    ArtistName(updatedSong.artist.orEmpty()),
-                    AlbumName(updatedSong.album.orEmpty())
+                    MediaTitle(song.title),
+                    ArtistName(song.artist.orEmpty()),
+                    AlbumName(song.album.orEmpty())
                 ),
-                artworkUrl = artworkUrl
-            )
-        }
-    }
-
-    fun updateTrackArtist(song: DownloadItemEntity, newArtist: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val updatedSong = song.copy(artist = newArtist)
-            databaseService.updateDownload(updatedSong)
-
-            val targetPath = updatedSong.exportedPath?.takeIf { it.isNotBlank() } ?: updatedSong.outputPath
-            val artworkUrl = updatedSong.albumArtPath?.takeIf { it.isNotBlank() } ?: updatedSong.artistArtPath
-
-            downloadMetadataManager.rewriteMetadata(
-                path = FilePath(targetPath),
-                metadata = MediaMetadata(
-                    MediaTitle(updatedSong.title),
-                    ArtistName(newArtist),
-                    AlbumName(updatedSong.album.orEmpty())
-                ),
-                artworkUrl = artworkUrl
-            )
-        }
-    }
-
-    fun updateTrackAlbum(song: DownloadItemEntity, newAlbum: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val updatedSong = song.copy(album = newAlbum)
-            databaseService.updateDownload(updatedSong)
-
-            val targetPath = updatedSong.exportedPath?.takeIf { it.isNotBlank() } ?: updatedSong.outputPath
-            val artworkUrl = updatedSong.albumArtPath?.takeIf { it.isNotBlank() } ?: updatedSong.artistArtPath
-
-            downloadMetadataManager.rewriteMetadata(
-                path = FilePath(targetPath),
-                metadata = MediaMetadata(
-                    MediaTitle(updatedSong.title),
-                    ArtistName(updatedSong.artist.orEmpty()),
-                    AlbumName(newAlbum)
-                ),
-                artworkUrl = artworkUrl
+                artworkUrl = song.albumArtPath?.takeIf { it.isNotBlank() } ?: song.artistArtPath
             )
         }
     }

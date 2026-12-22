@@ -3,8 +3,6 @@ package com.example.ytdown.core.audio
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.ytdown.core.domain.DownloadItemEntity
@@ -189,7 +187,7 @@ class PlaybackController @Inject constructor(
         // 3. Notificar Media3 via MediaController (para que a notificação apareça)
         val controller = mediaController
         if (controller != null && controllerConnected) {
-            val mediaItems = tracks.map { it.toMedia3Item() }
+            val mediaItems = tracks.map { it.paraMediaItem() }
             controller.setMediaItems(mediaItems, startIndex, 0L)
             controller.prepare()
             controller.play()
@@ -220,7 +218,7 @@ class PlaybackController @Inject constructor(
         // 3. Notificar Media3 via MediaController SEM autoplay
         val controller = mediaController
         if (controller != null && controllerConnected) {
-            val mediaItems = tracks.map { it.toMedia3Item() }
+            val mediaItems = tracks.map { it.paraMediaItem() }
             controller.setMediaItems(mediaItems, startIndex, positionMs)
             controller.prepare()
             // NÃO chamamos controller.play() aqui para não dar autoplay
@@ -325,35 +323,6 @@ class PlaybackController @Inject constructor(
         } else {
             engineProvider.get().seekTo(positionMs)
         }
-    }
-
-    // ========== Conversão para MediaItem do Media3 ==========
-
-    private fun DownloadItemEntity.toMedia3Item(): MediaItem {
-        val metadataBuilder = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setAlbumTitle(album)
-
-        // Adicionar artwork se disponível (mesma lógica de BassMediaSessionAdapter.toMediaItem)
-        albumArtPath?.let { path ->
-            try {
-                val uri = if (path.startsWith("http") || path.startsWith("content://")) {
-                    android.net.Uri.parse(path)
-                } else {
-                    android.net.Uri.fromFile(java.io.File(path))
-                }
-                metadataBuilder.setArtworkUri(uri)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to set artwork URI in toMedia3Item: ${e.message}")
-            }
-        }
-
-        return MediaItem.Builder()
-            .setMediaId(id)
-            .setUri(outputPath)
-            .setMediaMetadata(metadataBuilder.build())
-            .build()
     }
 
     /**

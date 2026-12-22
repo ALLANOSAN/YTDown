@@ -16,16 +16,10 @@ private val DarkColorScheme = darkColorScheme(
     onBackground = TextPrimary,
     onSurface = TextPrimary,
     onSurfaceVariant = TextSecondary,
-    error = ErrorRed
+    error = ErrorRed,
 )
 
 @Composable
-fun YTDownTheme(
-    content: @Composable () -> Unit
-) {
-    MaterialTheme(
-        colorScheme = DarkColorScheme,
-        typography = com.example.ytdown.ui.theme.Typography,
-        content = content
-    )
+fun YTDownTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = DarkColorScheme, typography = Typography, content = content)
 }

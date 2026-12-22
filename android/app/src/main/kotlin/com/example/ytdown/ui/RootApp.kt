@@ -17,49 +17,48 @@ import com.example.ytdown.ui.navigation.MainNavigation
 import com.example.ytdown.ui.navigation.Screen
 import com.example.ytdown.ui.theme.TextSecondary
 import com.example.ytdown.ui.theme.YTDownPurple
+// Ordem das abas da barra inferior
+private val abas = listOf(
+    Triple("Buscar", Screen.Home.route, Icons.Filled.Search),
+    Triple("Downloads", Screen.Downloads.route, Icons.Filled.Folder),
+    Triple("Biblioteca", Screen.Library.route, Icons.Filled.MusicNote),
+    Triple("Navegador", Screen.Browser.route, Icons.Filled.Explore),
+)
+
 @Composable
 fun RootApp(viewModel: DownloadViewModel, modifier: Modifier = Modifier) {
     val navController = rememberNavController()
     val playbackViewModel: PlaybackViewModel = hiltViewModel()
     val systemViewModel: SystemViewModel = hiltViewModel()
-
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route
+    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
 
     Scaffold(
-            modifier = modifier.fillMaxSize(),
-            bottomBar = {
-                // Oculta mini player e bottom nav em telas que precisam de espaço total
-                val hideNav = currentRoute == Screen.Player.route || 
-                              currentRoute == Screen.Equalizer.route
-                if (!hideNav) {
-                    Column {
-                        MiniPlayer(
-                                viewModel = playbackViewModel,
-                                onClick = { navController.navigate(Screen.Player.route) }
-                        )
-                        RootBottomNavigation(currentRoute) { route ->
-                            if (currentRoute != route) {
-                                navController.navigate(route) {
-                                    popUpTo(navController.graph.startDestinationId) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+        modifier = modifier.fillMaxSize(),
+        bottomBar = {
+            // Player e equalizador usam a tela toda: sem mini player nem barra inferior
+            if (currentRoute != Screen.Player.route && currentRoute != Screen.Equalizer.route) {
+                Column {
+                    MiniPlayer(viewModel = playbackViewModel, onClick = { navController.navigate(Screen.Player.route) })
+                    RootBottomNavigation(currentRoute) { route ->
+                        if (currentRoute != route) {
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
                         }
                     }
                 }
-            },
-            containerColor = Color.Black
+            }
+        },
+        containerColor = Color.Black,
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             MainNavigation(
                 navController = navController,
                 viewModel = viewModel,
                 playbackViewModel = playbackViewModel,
-                systemViewModel = systemViewModel
+                systemViewModel = systemViewModel,
             )
         }
     }
@@ -68,35 +67,20 @@ fun RootApp(viewModel: DownloadViewModel, modifier: Modifier = Modifier) {
 @Composable
 private fun RootBottomNavigation(currentRoute: String?, onNavigate: (String) -> Unit) {
     NavigationBar(containerColor = Color.Black, tonalElevation = 0.dp) {
-        val items =
-                listOf(
-                        NavigationItem("Buscar", Screen.Home.route, Icons.Filled.Search),
-                        NavigationItem("Downloads", Screen.Downloads.route, Icons.Filled.Folder),
-                        NavigationItem("Biblioteca", Screen.Library.route, Icons.Filled.MusicNote),
-                        NavigationItem("Navegador", Screen.Browser.route, Icons.Filled.Explore)
-                )
-
-        items.forEach { item ->
+        abas.forEach { (label, route, icon) ->
             NavigationBarItem(
-                    selected = currentRoute == item.route,
-                    onClick = { onNavigate(item.route) },
-                    icon = { Icon(item.icon, contentDescription = item.label) },
-                    label = { Text(item.label, fontSize = 10.sp) },
-                    colors =
-                            NavigationBarItemDefaults.colors(
-                                    selectedIconColor = YTDownPurple,
-                                    selectedTextColor = YTDownPurple,
-                                    indicatorColor = Color.Transparent,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                            )
+                selected = currentRoute == route,
+                onClick = { onNavigate(route) },
+                icon = { Icon(icon, contentDescription = label) },
+                label = { Text(label, fontSize = 10.sp) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = YTDownPurple,
+                    selectedTextColor = YTDownPurple,
+                    indicatorColor = Color.Transparent,
+                    unselectedIconColor = TextSecondary,
+                    unselectedTextColor = TextSecondary,
+                ),
             )
         }
     }
 }
-
-private data class NavigationItem(
-        val label: String,
-        val route: String,
-        val icon: androidx.compose.ui.graphics.vector.ImageVector
-)

@@ -29,6 +29,8 @@ import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
 import com.example.ytdown.ui.theme.YTDownPurple
 
+private val ABAS = listOf("Artistas", "Álbuns", "Músicas", "Playlists")
+
 @Composable
 fun LibraryScreen(
     viewModel: DownloadViewModel,
@@ -53,11 +55,44 @@ fun LibraryScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var songForPlaylist by remember { mutableStateOf<DownloadItemEntity?>(null) }
 
-    val folderPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
+    val folderPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let { libraryViewModel.addFolder(it.toString()) }
     }
+    val buscar: (String) -> Unit = {
+        searchQuery = it
+        libraryViewModel.onSearchQueryChanged(it)
+    }
+
+    @Composable
+    fun Musicas(
+        recentes: List<DownloadItemEntity>,
+        onAddFolder: (() -> Unit)? = null,
+        folders: List<String> = emptyList(),
+        onRemoveFolder: ((String) -> Unit)? = null,
+    ) = SongsList(
+        songs = completedSongs,
+        recentlyAdded = recentes,
+        playbackViewModel = playbackViewModel,
+        libraryViewModel = libraryViewModel,
+        onNavigateToPlayer = onNavigateToPlayer,
+        onAddToPlaylist = { song -> songForPlaylist = song },
+        onEditName = { song -> systemViewModel.updateTrackName(song, song.title) },
+        onSuperFix = { song -> systemViewModel.superFixID3(song) },
+        onAddFolder = onAddFolder,
+        folders = folders,
+        onRemoveFolder = onRemoveFolder,
+        onDelete = { song -> systemViewModel.excluirMusica(song) }
+    )
+
+    @Composable
+    fun Grupos(artistas: Boolean) = GroupedList(
+        groups = completedSongs.groupBy { AgrupamentoDaBiblioteca.chave(if (artistas) it.artist else it.album) },
+        icon = if (artistas) Icons.Default.Person else Icons.Default.Album,
+        onNavigate = onNavigateToDetail,
+        libraryViewModel = libraryViewModel,
+        isArtistGroup = artistas,
+        onLongClick = { name, photo -> editingItem = EditingMetadata(name, photo, artistas) }
+    )
 
     Scaffold(
         floatingActionButton = {
@@ -72,104 +107,61 @@ fun LibraryScreen(
             }
         },
         containerColor = Color.Transparent,
-        // Este Scaffold e aninhado: o de RootApp.kt ja consome os insets das
-        // barras do sistema. Sem zerar aqui, o padding entra duas vezes, a area
-        // util encolhe e a lista passa a rolar sem precisar.
+        // Aninhado: o de RootApp.kt ja consome os insets. Sem zerar, o padding entra duas
+        // vezes, a area util encolhe e a lista rola sem precisar.
         contentWindowInsets = WindowInsets(0)
     ) { pad ->
         Column(modifier = Modifier.fillMaxSize().padding(pad)) {
-            LibrarySearchBar(
-                query = searchQuery,
-                onQueryChange = {
-                    searchQuery = it
-                    libraryViewModel.onSearchQueryChanged(it)
-                },
-                onFocusChange = { isSearchFocused = it }
-            )
+            LibrarySearchBar(query = searchQuery, onQueryChange = buscar, onFocusChange = { isSearchFocused = it })
 
-            if (!isSearchFocused && searchQuery.isEmpty()) {
-                PrimaryTabRow(selectedTabIndex = selectedTab, containerColor = Color.Black) {
-                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }) { Text("Artistas", modifier = Modifier.padding(vertical = 12.dp), color = Color.White, fontSize = 12.sp) }
-                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }) { Text("Álbuns", modifier = Modifier.padding(vertical = 12.dp), color = Color.White, fontSize = 12.sp) }
-                    Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }) { Text("Músicas", modifier = Modifier.padding(vertical = 12.dp), color = Color.White, fontSize = 12.sp) }
-                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }) { Text("Playlists", modifier = Modifier.padding(vertical = 12.dp), color = Color.White, fontSize = 12.sp) }
-                }
-
-                when (selectedTab) {
-                    0 -> GroupedList(
-                        groups = completedSongs.groupBy { AgrupamentoDaBiblioteca.chave(it.artist) },
-                        icon = Icons.Default.Person,
-                        onNavigate = onNavigateToDetail,
-                        libraryViewModel = libraryViewModel,
-                        isArtistGroup = true,
-                        onLongClick = { name, photo -> editingItem = EditingMetadata(name, photo, true) }
-                    )
-                    1 -> GroupedList(
-                        groups = completedSongs.groupBy { AgrupamentoDaBiblioteca.chave(it.album) },
-                        icon = Icons.Default.Album,
-                        onNavigate = onNavigateToDetail,
-                        libraryViewModel = libraryViewModel,
-                        isArtistGroup = false,
-                        onLongClick = { name, photo -> editingItem = EditingMetadata(name, photo, false) }
-                    )
-                    2 -> Column {
-                        // Seção de Pastas Monitoradas (dentro do SongsList agora)
-                        val folders by libraryViewModel.selectedFolders.collectAsStateWithLifecycle()
-                        SongsList(
-                            songs = completedSongs,
-                            recentlyAdded = recentlyAdded,
-                            playbackViewModel = playbackViewModel,
-                            libraryViewModel = libraryViewModel,
-                            onNavigateToPlayer = onNavigateToPlayer,
-                            onAddToPlaylist = { song -> songForPlaylist = song },
-                            onEditName = { song -> systemViewModel.updateTrackName(song, song.title) },
-                            onSuperFix = { song -> systemViewModel.superFixID3(song) },
-                            onAddFolder = { folderPickerLauncher.launch(null) },
-                            onDelete = { song -> systemViewModel.excluirMusica(song) },
-                            folders = folders.toList(),
-                            onRemoveFolder = { libraryViewModel.removeFolder(it) }
+            when {
+                !isSearchFocused && searchQuery.isEmpty() -> {
+                    PrimaryTabRow(selectedTabIndex = selectedTab, containerColor = Color.Black) {
+                        ABAS.forEachIndexed { indice, nome ->
+                            Tab(selected = selectedTab == indice, onClick = { selectedTab = indice }) {
+                                Text(nome, modifier = Modifier.padding(vertical = 12.dp), color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    when (selectedTab) {
+                        0 -> Grupos(artistas = true)
+                        1 -> Grupos(artistas = false)
+                        2 -> Column {
+                            val folders by libraryViewModel.selectedFolders.collectAsStateWithLifecycle()
+                            Musicas(
+                                recentes = recentlyAdded,
+                                onAddFolder = { folderPickerLauncher.launch(null) },
+                                folders = folders.toList(),
+                                onRemoveFolder = { libraryViewModel.removeFolder(it) }
+                            )
+                        }
+                        3 -> PlaylistsTab(
+                            playlists = playlists,
+                            onNavigateToDetail = onNavigateToPlaylist,
+                            onShowCreateDialog = { showCreatePlaylistDialog = true }
                         )
                     }
-                    3 -> PlaylistsTab(
-                        playlists = playlists,
-                        libraryViewModel = libraryViewModel,
-                        onNavigateToDetail = onNavigateToPlaylist,
-                        onShowCreateDialog = { showCreatePlaylistDialog = true }
-                    )
                 }
-            } else if (isSearchFocused && searchQuery.isEmpty()) {
-                RecentSearchesList(
+                isSearchFocused && searchQuery.isEmpty() -> RecentSearchesList(
                     searches = recentSearches,
-                    onSearchClick = {
-                        searchQuery = it
-                        libraryViewModel.onSearchQueryChanged(it)
-                    },
+                    onSearchClick = buscar,
                     onDeleteSearch = { libraryViewModel.deleteSearch(it) }
                 )
-            } else {
-                SongsList(
-                    songs = completedSongs,
-                    recentlyAdded = emptyList(),
-                    playbackViewModel = playbackViewModel,
-                    libraryViewModel = libraryViewModel,
-                    onNavigateToPlayer = onNavigateToPlayer,
-                    onAddToPlaylist = { song -> songForPlaylist = song },
-                    onEditName = { song -> systemViewModel.updateTrackName(song, song.title) },
-                    onSuperFix = { song -> systemViewModel.superFixID3(song) },
-                    onDelete = { song -> systemViewModel.excluirMusica(song) }
-                )
+                else -> Musicas(recentes = emptyList())
             }
         }
     }
 
-    // Diálogos
     editingItem?.let { item ->
         EditLibraryDialog(
             item = item,
             onDismiss = { editingItem = null },
             onSave = { newName, newPhoto, isArtist ->
-                if (isArtist) systemViewModel.updateArtistBatch(item.name, newName, newPhoto)
-                else systemViewModel.updateAlbumBatch(oldAlbum = item.name, newAlbum = newName, photo = newPhoto)
+                if (isArtist) {
+                    systemViewModel.updateArtistBatch(item.name, newName, newPhoto)
+                } else {
+                    systemViewModel.updateAlbumBatch(oldAlbum = item.name, newAlbum = newName, photo = newPhoto)
+                }
                 editingItem = null
             }
         )
@@ -200,7 +192,6 @@ fun LibraryScreen(
 @Composable
 private fun PlaylistsTab(
     playlists: List<PlaylistWithCount>,
-    libraryViewModel: LibraryViewModel,
     onNavigateToDetail: (String) -> Unit,
     onShowCreateDialog: () -> Unit
 ) {
@@ -211,10 +202,7 @@ private fun PlaylistsTab(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text("Nenhuma playlist ainda", color = TextSecondary)
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = onShowCreateDialog,
-                    colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)
-                ) {
+                Button(onClick = onShowCreateDialog, colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)) {
                     Icon(Icons.Default.Add, null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Criar Playlist")
@@ -230,10 +218,7 @@ private fun PlaylistsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onShowCreateDialog) {
                     Icon(Icons.Default.Add, null, tint = YTDownPurple)
                     Spacer(modifier = Modifier.width(4.dp))
@@ -243,16 +228,11 @@ private fun PlaylistsTab(
         }
         items(playlists) { pwc ->
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onNavigateToDetail(pwc.playlist.id) },
+                modifier = Modifier.fillMaxWidth().clickable { onNavigateToDetail(pwc.playlist.id) },
                 color = SurfaceDark,
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.MusicNote, null, tint = YTDownPurple, modifier = Modifier.size(40.dp))
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {

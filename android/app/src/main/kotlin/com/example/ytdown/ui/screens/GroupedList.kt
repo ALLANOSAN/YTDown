@@ -46,9 +46,8 @@ fun GroupedList(
         itemsIndexed(items = keys, key = { _, it -> it }) { index, key ->
             StaggeredVerticalEntrance(index = index) {
                 val groupItems = groups[key] ?: emptyList()
-                var artwork = groupItems.firstOrNull { !it.albumArtPath.isNullOrEmpty() }?.albumArtPath
-                if (isArtistGroup) { artwork = groupItems.firstOrNull { !it.artistArtPath.isNullOrEmpty() }?.artistArtPath }
-                if (artwork.isNullOrEmpty()) { artwork = groupItems.firstOrNull { !it.albumArtPath.isNullOrEmpty() }?.albumArtPath }
+                val artwork = groupItems.firstNotNullOfOrNull { it.artistArtPath?.ifEmpty { null } }.takeIf { isArtistGroup }
+                    ?: groupItems.firstNotNullOfOrNull { it.albumArtPath?.ifEmpty { null } }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(

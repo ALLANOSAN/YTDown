@@ -7,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -33,105 +32,60 @@ import com.example.ytdown.ui.theme.TextSecondary
 import com.example.ytdown.ui.theme.YTDownPurple
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val Verde = Color(0xFF388E3C)
+private val Laranja = Color(0xFFF57C00)
+
 @Composable
 fun SettingsScreen(
-        viewModel: SystemViewModel,
-        onBack: () -> Unit,
-        onNavigateToDiagnostics: () -> Unit,
-        onNavigateToEqualizer: () -> Unit
+    viewModel: SystemViewModel,
+    onBack: () -> Unit,
+    onNavigateToDiagnostics: () -> Unit,
+    onNavigateToEqualizer: () -> Unit
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
 
-    // ponytail: estado local da tela — cookies só precisam de import aqui
     var cookieStatus by remember { mutableStateOf<String?>(null) }
-    val cookiesLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) {
-            cookieStatus = "Importação cancelada."
-            return@rememberLauncherForActivityResult
-        }
-        try {
-            val dest = File(context.filesDir, "cookies.txt")
-            val input = context.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Não foi possível ler o arquivo selecionado")
-            input.use { inputStream ->
-                dest.outputStream().use { out -> inputStream.copyTo(out) }
-            }
-            val size = dest.length()
-            val isNetscape = String(dest.readBytes(), Charsets.UTF_8)
-                .startsWith("# Netscape HTTP Cookie File")
-            if (size <= 0L || !isNetscape) {
-                dest.delete()
-                cookieStatus = "Arquivo inválido! Precisa ser um cookies.txt exportado pela extensão 'Get cookies.txt LOCALLY' (formato Netscape)."
-            } else {
-                cookieStatus = "Cookies importados ($size bytes)! Reinicie o download dos vídeos indisponíveis."
-            }
-        } catch (e: Exception) {
-            cookieStatus = "Falha ao importar: ${e.message}"
-        }
+    val cookiesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        cookieStatus = if (uri == null) "Importação cancelada." else importarCookies(context, uri)
     }
 
-    // ✅ FIX: registra o launcher moderno para o SAF file picker.
-    // Quando StorageService não consegue exportar via MediaStore, emite um
-    // SafPickerRequest — este launcher abre o seletor de arquivo nativo do Android.
+    // Quando o StorageService nao consegue exportar via MediaStore, emite um SafPickerRequest
+    // e este launcher abre o seletor de arquivo nativo do Android.
     val safPickerRequest: StorageService.Companion.SafPickerRequest? by viewModel.safPickerRequest.collectAsStateWithLifecycle()
     val safLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(
-            safPickerRequest?.mimeType ?: "*/*"
-        )
+        ActivityResultContracts.CreateDocument(safPickerRequest?.mimeType ?: "*/*")
     ) { uri ->
         uri?.let { StorageService.getInstance().completeSafExport(context, it) }
         viewModel.clearSafPickerRequest()
     }
-
-    // Lança o picker quando há uma solicitação pendente
     LaunchedEffect(safPickerRequest) {
-        safPickerRequest?.let { req ->
-            safLauncher.launch(req.displayName)
-        }
+        safPickerRequest?.let { safLauncher.launch(it.displayName) }
     }
 
-    // A mensagem de resultado ficava numa Surface no fim de uma tela rolavel,
-    // uns 12 elementos abaixo do botao: quem apertava "Reparar Tags" nao via
-    // nada acontecer. O Snackbar aparece por cima, perto, e some sozinho.
+    // A mensagem ficava numa Surface no fim da tela rolavel, longe do botao: quem apertava
+    // "Reparar Tags" nao via nada acontecer. O Snackbar aparece por cima e some sozinho.
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.lastMessage) {
         state.lastMessage?.let { snackbarHostState.showSnackbar(it) }
     }
+    val temNovaVersao = state.lastMessage?.contains("Nova versão disponível", ignoreCase = true) == true
 
-    Scaffold(
-            // Scaffold aninhado: o de RootApp.kt ja consome os insets das barras
-            // do sistema. Sem zerar, o padding entra duas vezes. A altura da
-            // topBar continua vindo no `padding` normalmente.
-            contentWindowInsets = WindowInsets(0),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                        title = { Text(stringResource(R.string.settings_title), color = Color.White, style = MaterialTheme.typography.titleLarge) },
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black)
-                )
-            },
-            containerColor = Color.Black
+    TelaInterna(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            BarraDeVoltar(onBack) {
+                Text(stringResource(R.string.settings_title), color = Color.White, style = MaterialTheme.typography.titleLarge)
+            }
+        },
     ) { padding ->
         Column(
-                modifier =
-                        Modifier.padding(padding)
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // --- BENTO GRID LAYOUT ---
-
-            // Row 1: Motor de Download (Destaque)
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.settings_engine_title),
@@ -152,31 +106,17 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = { 
-                            if (state.lastMessage?.contains("Nova versão disponível", ignoreCase = true) == true) {
-                                viewModel.updateYtDlp()
-                            } else {
-                                viewModel.refreshYtDlpVersion(forceNetwork = true)
-                            }
-                        },
+                    BotaoCheio(
+                        texto = if (temNovaVersao) "Instalar Atualização" else "Verificar Atualização",
+                        cor = if (temNovaVersao) Verde else YTDownPurple,
                         enabled = !state.isUpdating && !state.isCheckingUpdate,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (state.lastMessage?.contains("Nova versão disponível", ignoreCase = true) == true) Color(0xFF388E3C) else YTDownPurple
-                        )
                     ) {
-                        Text(if (state.lastMessage?.contains("Nova versão disponível", ignoreCase = true) == true) "Instalar Atualização" else "Verificar Atualização")
+                        if (temNovaVersao) viewModel.updateYtDlp() else viewModel.refreshYtDlpVersion(forceNetwork = true)
                     }
                 }
             }
 
-            // Row 2: Bento Grid (2 columns)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Manutenção
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 BentoCard(
                     modifier = Modifier.weight(1f).height(200.dp),
                     title = stringResource(R.string.settings_repair_tags),
@@ -184,16 +124,8 @@ fun SettingsScreen(
                     icon = Icons.AutoMirrored.Filled.Label,
                     onClick = { if (!state.isRepairing) viewModel.repairAllMetadata() }
                 ) {
-                    if (state.isRepairing) {
-                        LinearProgressIndicator(
-                            progress = { state.repairProgress },
-                            modifier = Modifier.fillMaxWidth().height(4.dp),
-                            color = YTDownPurple
-                        )
-                    }
+                    if (state.isRepairing) BarraDeProgresso(state.repairProgress)
                 }
-
-                // Diagnóstico
                 BentoCard(
                     modifier = Modifier.weight(1f).height(200.dp),
                     title = stringResource(R.string.settings_diagnostics),
@@ -204,68 +136,46 @@ fun SettingsScreen(
                 )
             }
 
-            // Row 3: Exportação (Full width)
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.settings_export_library),
                 subtitle = "Salvar na pasta pública",
                 icon = Icons.Default.FolderOpen,
-                color = Color(0xFF388E3C).copy(alpha = 0.1f)
+                color = Verde.copy(alpha = 0.1f)
             ) {
                 Column {
-                    Text(
-                        "Copia os arquivos concluídos para as pastas de Música e Vídeo do celular.",
-                        color = TextSecondary,
-                        fontSize = 13.sp
-                    )
+                    Text("Copia os arquivos concluídos para as pastas de Música e Vídeo do celular.", color = TextSecondary, fontSize = 13.sp)
                     if (state.isExporting) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { state.exportProgress },
-                            modifier = Modifier.fillMaxWidth().height(4.dp),
-                            color = YTDownPurple
-                        )
+                        BarraDeProgresso(state.exportProgress)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = { viewModel.exportAllToPublicFolders() },
+                    BotaoCheio(
+                        texto = if (state.isExporting) "Exportando..." else stringResource(R.string.action_export),
+                        cor = Verde,
                         enabled = !state.isExporting && !state.isRepairing,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C))
-                    ) {
-                        Text(if (state.isExporting) "Exportando..." else stringResource(R.string.action_export))
-                    }
+                    ) { viewModel.exportAllToPublicFolders() }
                 }
             }
 
-            // Row 3.5: Conta YouTube / Cookies (desbloqueia vídeos indisponíveis)
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = "Conta YouTube",
                 subtitle = "Importar cookies.txt desbloqueia vídeos que o YouTube esconde de acesso anônimo",
                 icon = Icons.Default.Cookie,
-                color = Color(0xFFF57C00).copy(alpha = 0.1f)
+                color = Laranja.copy(alpha = 0.1f)
             ) {
                 Column {
-                    if (cookieStatus != null) {
-                        Text(
-                            cookieStatus!!,
-                            color = TextSecondary,
-                            fontSize = 13.sp
-                        )
+                    cookieStatus?.let {
+                        Text(it, color = TextSecondary, fontSize = 13.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                     }
-                    Button(
-                        onClick = { cookiesLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF57C00))
-                    ) {
-                        Text("Importar cookies.txt")
+                    BotaoCheio("Importar cookies.txt", Laranja) {
+                        cookiesLauncher.launch(arrayOf("text/plain", "application/octet-stream"))
                     }
                 }
             }
 
-            // Row 4: Enriquecimento
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.settings_enrich_artwork),
@@ -273,7 +183,6 @@ fun SettingsScreen(
                 icon = Icons.Default.AutoFixHigh,
                 onClick = { if (!state.isRepairing) viewModel.enrichAllArtwork() }
             )
-
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = "Recuperar arquivos",
@@ -281,7 +190,6 @@ fun SettingsScreen(
                 icon = Icons.Default.Build,
                 onClick = { if (!state.isRepairing) viewModel.recuperarArquivos() }
             )
-
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = "Renomear arquivos",
@@ -290,25 +198,46 @@ fun SettingsScreen(
                 onClick = { if (!state.isRepairing) viewModel.renomearArquivos() }
             )
 
-            // Mensagens
             state.lastMessage?.let {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = YTDownPurple.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(
-                        it,
-                        color = YTDownPurple,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                    Text(it, color = YTDownPurple, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
                 }
             }
-            
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
+}
+
+/** Copia o cookies.txt escolhido para filesDir e devolve a mensagem de status. */
+private fun importarCookies(context: android.content.Context, uri: android.net.Uri): String = try {
+    val dest = File(context.filesDir, "cookies.txt")
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("Não foi possível ler o arquivo selecionado")
+    input.use { inputStream -> dest.outputStream().use { out -> inputStream.copyTo(out) } }
+    val size = dest.length()
+    val isNetscape = String(dest.readBytes(), Charsets.UTF_8).startsWith("# Netscape HTTP Cookie File")
+    if (size <= 0L || !isNetscape) {
+        dest.delete()
+        "Arquivo inválido! Precisa ser um cookies.txt exportado pela extensão 'Get cookies.txt LOCALLY' (formato Netscape)."
+    } else {
+        "Cookies importados ($size bytes)! Reinicie o download dos vídeos indisponíveis."
+    }
+} catch (e: Exception) {
+    "Falha ao importar: ${e.message}"
+}
+
+@Composable
+private fun BotaoCheio(texto: String, cor: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(containerColor = cor)
+    ) { Text(texto) }
 }
 
 @Composable
@@ -321,19 +250,11 @@ private fun BentoCard(
     onClick: (() -> Unit)? = null,
     content: @Composable (() -> Unit)? = null
 ) {
-    Surface(
-        modifier = modifier.clip(RoundedCornerShape(24.dp)),
-        color = SurfaceDark,
-        shape = RoundedCornerShape(24.dp)
-    ) {
+    Surface(modifier = modifier.clip(RoundedCornerShape(24.dp)), color = SurfaceDark, shape = RoundedCornerShape(24.dp)) {
         Box(
             modifier = Modifier
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(color, SurfaceDark)
-                    )
-                )
+                .background(Brush.verticalGradient(colors = listOf(color, SurfaceDark)))
                 .padding(20.dp)
         ) {
             Column {
@@ -344,18 +265,8 @@ private fun BentoCard(
                     modifier = Modifier.size(28.dp)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontSize = 18.sp
-                )
-                Text(
-                    subtitle,
-                    color = TextSecondary,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontSize = 13.sp
-                )
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp)
+                Text(subtitle, color = TextSecondary, style = MaterialTheme.typography.bodyLarge, fontSize = 13.sp)
                 if (content != null) {
                     Spacer(modifier = Modifier.height(16.dp))
                     content()

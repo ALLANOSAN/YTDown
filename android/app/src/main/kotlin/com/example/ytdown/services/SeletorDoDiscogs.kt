@@ -42,7 +42,7 @@ object SeletorDoDiscogs {
 
     private fun candidatos(masters: JSONArray, artista: String): List<AlbumDoDiscogs> {
         val buscado = MetadataUtils.chaveDeArtista(artista)
-        return (0 until masters.length())
+        val todos = (0 until masters.length())
             .mapNotNull { masters.optJSONObject(it) }
             .mapNotNull { master ->
                 // O titulo do master e "Artista - Album".
@@ -60,5 +60,11 @@ object SeletorDoDiscogs {
                 val ano = master.optString("year").takeIf { it.isNotBlank() && it != "null" }
                 AlbumDoDiscogs(album = album, artista = nome, ano = ano)
             }
+        // chaveDeArtista ignora o "The" (o YouTube escreve "Beatles"), mas "The
+        // Scorpions" de 1965 e outra banda: "Now!" foi parar no "Hello
+        // Josephine!" dela. Com o nome exato presente, o do "The" sai.
+        val exato = MetadataUtils.normalizeForMatch(artista.trim())
+        val exatos = todos.filter { MetadataUtils.normalizeForMatch(it.artista) == exato }
+        return exatos.ifEmpty { todos }
     }
 }

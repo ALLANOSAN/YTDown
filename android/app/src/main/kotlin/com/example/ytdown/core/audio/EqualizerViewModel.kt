@@ -4,12 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ytdown.core.infrastructure.MusicPlayerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
@@ -25,17 +25,12 @@ class EqualizerViewModel @Inject constructor(
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
 
     init {
-        loadSavedSettings()
-        startSpectrumAnalyzer()
-    }
-
-    private fun loadSavedSettings() {
         viewModelScope.launch {
-            val saved = settingsDataStore.loadSettings()
-            _uiState.value = saved
+            _uiState.value = settingsDataStore.loadSettings()
             fxEngine.setupEqualizer()
             applyAllGains()
         }
+        startSpectrumAnalyzer()
     }
 
     private fun startSpectrumAnalyzer() {
@@ -46,13 +41,7 @@ class EqualizerViewModel @Inject constructor(
                 if (engine.getActiveChannel() != 0) {
                     engine.getFftData(buffer)
                     buffer.rewind()
-                    
-                    val fftData = FloatArray(64)
-                    for (i in 0 until 64) {
-                        // Captura e suavização básica de amplitude
-                        val magnitude = buffer.float
-                        fftData[i] = (magnitude * 10f).coerceIn(0f, 1f)
-                    }
+                    val fftData = FloatArray(64) { (buffer.float * 10f).coerceIn(0f, 1f) }
                     _uiState.update { it.copy(spectrumData = fftData) }
                 }
                 delay(16) // ~60fps
@@ -60,23 +49,12 @@ class EqualizerViewModel @Inject constructor(
         }
     }
 
-    fun updateBand(index: Int, gain: Float) {
-        if (index !in 0 until 10) return
-        
-        val newBands = _uiState.value.bandGains.copyOf()
-        newBands[index] = gain
-        
-        _uiState.update { it.copy(bandGains = newBands, currentPresetId = "custom") }
-        
-        if (_uiState.value.isEnabled) {
-            fxEngine.setBandGain(index, gain)
-        }
-        saveSettings()
-    }
-
-    // Alias para compatibilidade com a UI
     fun setBandGain(index: Int, gain: Float) {
-        updateBand(index, gain)
+        if (index !in 0 until 10) return
+        val newBands = _uiState.value.bandGains.copyOf().also { it[index] = gain }
+        _uiState.update { it.copy(bandGains = newBands, currentPresetId = "custom") }
+        if (_uiState.value.isEnabled) fxEngine.setBandGain(index, gain)
+        saveSettings()
     }
 
     fun updatePreamp(gain: Float) {
@@ -93,15 +71,10 @@ class EqualizerViewModel @Inject constructor(
 
     private fun applyAllGains() {
         val state = _uiState.value
-        state.bandGains.forEachIndexed { index, gain ->
-            val finalGain = if (state.isEnabled) gain else 0f
-            fxEngine.setBandGain(index, finalGain)
-        }
+        state.bandGains.forEachIndexed { index, gain -> fxEngine.setBandGain(index, if (state.isEnabled) gain else 0f) }
     }
 
     private fun saveSettings() {
-        viewModelScope.launch {
-            settingsDataStore.saveSettings(_uiState.value)
-        }
+        viewModelScope.launch { settingsDataStore.saveSettings(_uiState.value) }
     }
 }

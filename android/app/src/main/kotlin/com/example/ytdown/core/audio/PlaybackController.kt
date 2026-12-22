@@ -7,20 +7,18 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.infrastructure.MediaPlaybackService
+import com.example.ytdown.utils.LocalLogger
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.Objects
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.collections.map
-import com.example.ytdown.utils.LocalLogger
 
-/**
- * PlaybackUiState - ÚNICA fonte de verdade para o estado do player.
- */
+/** ÚNICA fonte de verdade para o estado do player. */
 data class PlaybackUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
@@ -33,42 +31,26 @@ data class PlaybackUiState(
     val errorMessage: String? = null,
     val spectrumData: FloatArray = FloatArray(64)
 ) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is PlaybackUiState) return false
-        return isPlaying == other.isPlaying && isBuffering == other.isBuffering &&
-                currentTrack == other.currentTrack && positionMs == other.positionMs &&
-                durationMs == other.durationMs && volume == other.volume &&
-                repeatMode == other.repeatMode && isShuffleEnabled == other.isShuffleEnabled &&
-                errorMessage == other.errorMessage && spectrumData.contentEquals(other.spectrumData)
-    }
+    // Array compara por conteúdo; o data class padrão compararia a referência.
+    override fun equals(other: Any?): Boolean = this === other ||
+        other is PlaybackUiState && isPlaying == other.isPlaying && isBuffering == other.isBuffering &&
+        currentTrack == other.currentTrack && positionMs == other.positionMs &&
+        durationMs == other.durationMs && volume == other.volume &&
+        repeatMode == other.repeatMode && isShuffleEnabled == other.isShuffleEnabled &&
+        errorMessage == other.errorMessage && spectrumData.contentEquals(other.spectrumData)
 
-    override fun hashCode(): Int {
-        var result = isPlaying.hashCode()
-        result = 31 * result + isBuffering.hashCode()
-        result = 31 * result + (currentTrack?.hashCode() ?: 0)
-        result = 31 * result + positionMs.hashCode()
-        result = 31 * result + durationMs.hashCode()
-        result = 31 * result + volume.hashCode()
-        result = 31 * result + repeatMode.hashCode()
-        result = 31 * result + isShuffleEnabled.hashCode()
-        result = 31 * result + (errorMessage?.hashCode() ?: 0)
-        result = 31 * result + spectrumData.contentHashCode()
-        return result
-    }
+    override fun hashCode(): Int = 31 * Objects.hash(
+        isPlaying, isBuffering, currentTrack, positionMs, durationMs,
+        volume, repeatMode, isShuffleEnabled, errorMessage
+    ) + spectrumData.contentHashCode()
 }
 
 /**
- * PlaybackController - SINGLE SOURCE OF TRUTH para todo o estado de reprodução.
+ * Fonte única de verdade do estado de reprodução.
  *
- * FLUXO CORRETO DO MEDIA3:
- * 1. MediaPlaybackService.onCreate() cria MediaSession com BassMediaSessionAdapter
- * 2. PlaybackController.connectMediaController() cria MediaController que se conecta ao serviço
- * 3. playPlaylist() alimenta o adapter e usa MediaController.play()
- * 4. Media3 inicia o serviço e mostra notificação AUTOMATICAMENTE
- * 5. BassMediaSessionAdapter.play() → actionDispatcher → BASS engine
- *
- * NÃO usar startService() ou startForegroundService() manualmente!
+ * Fluxo Media3: o MediaPlaybackService cria a MediaSession com o BassMediaSessionAdapter; aqui um
+ * MediaController se conecta a ele e o Media3 inicia o serviço e a notificação sozinho.
+ * NÃO usar startService()/startForegroundService() manualmente.
  */
 @Singleton
 class PlaybackController @Inject constructor(
@@ -88,9 +70,8 @@ class PlaybackController @Inject constructor(
     private var currentIndex: Int = -1
 
     /**
-     * Contexto da playlist corrente, para quem precisa persistir a sessao.
-     * A UI toca por aqui (PlaybackViewModel -> PlaybackController), entao este e
-     * o unico ponto por onde toda troca de faixa realmente passa.
+     * Contexto da playlist corrente, para quem persiste a sessão. A UI toca por aqui, então este é
+     * o único ponto por onde toda troca de faixa realmente passa.
      */
     data class PlaylistContext(val trackIds: List<String>, val index: Int)
 
@@ -101,29 +82,24 @@ class PlaybackController @Inject constructor(
         _playlistContext.value = PlaylistContext(playlist.map { it.id }, currentIndex)
     }
 
-    // MediaController - conecta ao MediaPlaybackService via Media3
     private var mediaController: MediaController? = null
     private var controllerConnected = false
 
+    /** O MediaController só serve depois de conectado ao serviço. */
+    private val connectedController: MediaController?
+        get() = mediaController?.takeIf { controllerConnected }
+
     init {
-        LocalLogger.debug("CONTROLLER CREATED - connecting MediaController", tag = TAG)
         connectMediaController()
     }
 
-    /**
-     * Conecta ao MediaPlaybackService via MediaController (modo correto do Media3).
-     * Quando o MediaController se conecta, o Media3 inicia o serviço automaticamente.
-     */
     private fun connectMediaController() {
         try {
-            val sessionToken = SessionToken(
-                context,
-                ComponentName(context, MediaPlaybackService::class.java)
-            )
+            val sessionToken = SessionToken(context, ComponentName(context, MediaPlaybackService::class.java))
             val controllerFuture = MediaController.Builder(context, sessionToken)
                 .setListener(object : MediaController.Listener {
                     override fun onDisconnected(controller: MediaController) {
-                        Log.w(TAG, "⚠️ MediaController desconectado do service")
+                        Log.w(TAG, "MediaController desconectado do service")
                         this@PlaybackController.mediaController = null
                         controllerConnected = false
                     }
@@ -131,24 +107,18 @@ class PlaybackController @Inject constructor(
                 .buildAsync()
             controllerFuture.addListener({
                 try {
-                    val controller = controllerFuture.get()
-                    mediaController = controller
+                    mediaController = controllerFuture.get()
                     controllerConnected = true
-                    Log.d(TAG, "✅ MediaController conectado ao MediaPlaybackService")
                 } catch (e: Exception) {
-                    LocalLogger.error("❌ Falha ao obter MediaController: ${e.message}", tag = TAG)
+                    LocalLogger.error("Falha ao obter MediaController: ${e.message}", tag = TAG)
                 }
             }, MoreExecutors.directExecutor())
         } catch (e: Exception) {
-            LocalLogger.error("❌ Erro ao conectar MediaController: ${e.message}", tag = TAG)
+            LocalLogger.error("Erro ao conectar MediaController: ${e.message}", tag = TAG)
         }
     }
 
-    fun updateState(transform: (PlaybackUiState) -> PlaybackUiState) {
-        _uiState.update(transform)
-    }
-
-    // ========== Métodos de Atualização ==========
+    fun updateState(transform: (PlaybackUiState) -> PlaybackUiState) = _uiState.update(transform)
 
     fun updatePlaying(isPlaying: Boolean) = updateState { it.copy(isPlaying = isPlaying) }
     fun updateTrack(track: DownloadItemEntity?) = updateState { it.copy(currentTrack = track) }
@@ -161,73 +131,42 @@ class PlaybackController @Inject constructor(
     fun updateSpectrum(data: FloatArray) = updateState { it.copy(spectrumData = data) }
     fun setError(message: String?) = updateState { it.copy(errorMessage = message) }
 
-    // ========== Playback Commands (via MediaController) ==========
-
-    fun playTrack(track: DownloadItemEntity) {
-        playPlaylist(listOf(track), 0)
-    }
+    fun playTrack(track: DownloadItemEntity) = playPlaylist(listOf(track), 0)
 
     fun playPlaylist(tracks: List<DownloadItemEntity>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
-
-        this.playlist = tracks
-        this.currentIndex = startIndex
-        reiniciarAleatorio()
-        publishPlaylistContext()
-
-        val adapter = bassAdapterProvider.get()
-
-        // 1. Alimentar Media3 com a playlist (para notificação, metadata, etc.)
-        adapter.setPlaylistFromEntities(tracks)
-
-        // 2. Carregar e tocar no BASS engine
+        loadPlaylist(tracks, startIndex)
         engineProvider.get().play(tracks[startIndex])
-        Log.d(TAG, "▶️ playPlaylist: ${tracks[startIndex].title}")
-
-        // 3. Notificar Media3 via MediaController (para que a notificação apareça)
-        val controller = mediaController
-        if (controller != null && controllerConnected) {
-            val mediaItems = tracks.map { it.paraMediaItem() }
-            controller.setMediaItems(mediaItems, startIndex, 0L)
-            controller.prepare()
-            controller.play()
+        // Avisa o Media3 para a notificação aparecer
+        connectedController?.run {
+            setMediaItems(tracks.map { it.paraMediaItem() }, startIndex, 0L)
+            prepare()
+            play()
         }
     }
 
-    /**
-     * Restaura uma playlist e posiciona a engine para tocar, mas NÃO inicia a reprodução.
-     * Útil para restaurar o estado após o app ser reiniciado.
-     */
+    /** Restaura a playlist e posiciona a engine, SEM autoplay (estado após reiniciar o app). */
     fun restorePlaylist(tracks: List<DownloadItemEntity>, startIndex: Int = 0, positionMs: Long = 0L) {
         if (tracks.isEmpty()) return
-
-        this.playlist = tracks
-        this.currentIndex = startIndex
-        reiniciarAleatorio()
-        publishPlaylistContext()
-
-        val adapter = bassAdapterProvider.get()
-
-        // 1. Alimentar Media3 com a playlist
-        adapter.setPlaylistFromEntities(tracks)
-
-        // 2. Preparar o BASS engine na música e posição, SEM autoplay
+        loadPlaylist(tracks, startIndex)
         engineProvider.get().prepare(tracks[startIndex], positionMs)
-        Log.d(TAG, "⏸️ restorePlaylist: ${tracks[startIndex].title} at $positionMs ms")
-
-        // 3. Notificar Media3 via MediaController SEM autoplay
-        val controller = mediaController
-        if (controller != null && controllerConnected) {
-            val mediaItems = tracks.map { it.paraMediaItem() }
-            controller.setMediaItems(mediaItems, startIndex, positionMs)
-            controller.prepare()
-            // NÃO chamamos controller.play() aqui para não dar autoplay
+        connectedController?.run {
+            setMediaItems(tracks.map { it.paraMediaItem() }, startIndex, positionMs)
+            prepare() // sem play(): não dar autoplay
         }
     }
 
-    // Aleatorio: o botao so mudava o icone, nada aqui olhava o estado. Agora a
-    // proxima faixa e sorteada entre as que ainda nao tocaram nesta rodada, e
-    // o "anterior" volta pelo historico do que realmente tocou.
+    /** Troca a playlist aqui e no adapter do Media3 (notificação, metadados). */
+    private fun loadPlaylist(tracks: List<DownloadItemEntity>, startIndex: Int) {
+        playlist = tracks
+        currentIndex = startIndex
+        reiniciarAleatorio()
+        publishPlaylistContext()
+        bassAdapterProvider.get().setPlaylistFromEntities(tracks)
+    }
+
+    // Aleatório: a próxima faixa é sorteada entre as que ainda não tocaram nesta rodada, e o
+    // "anterior" volta pelo histórico do que realmente tocou (antes o botão só mudava o ícone).
     private val historico = ArrayDeque<Int>()
     private val tocadasNoAleatorio = mutableSetOf<Int>()
     private val sorteio = kotlin.random.Random.Default
@@ -238,10 +177,7 @@ class PlaybackController @Inject constructor(
         if (currentIndex >= 0) tocadasNoAleatorio.add(currentIndex)
     }
 
-    /**
-     * Indice da proxima faixa, ou null quando a lista acabou e nao e para
-     * recomecar ([recomecar] = repetir tudo ou pulo manual).
-     */
+    /** Índice da próxima faixa, ou null quando a lista acabou e não é para [recomecar] (repetir tudo ou pulo manual). */
     internal fun proximoIndice(recomecar: Boolean): Int? {
         if (playlist.isEmpty()) return null
         if (_uiState.value.isShuffleEnabled && playlist.size > 1) {
@@ -271,100 +207,64 @@ class PlaybackController @Inject constructor(
     }
 
     fun playNext() {
-        val indice = proximoIndice(recomecar = true) ?: return
-        tocarIndice(indice)
-        Log.d(TAG, "▶️ playNext: ${playlist[indice].title}")
+        tocarIndice(proximoIndice(recomecar = true) ?: return)
     }
 
     fun playPrevious() {
         if (playlist.isEmpty()) return
-        val anterior = if (_uiState.value.isShuffleEnabled && historico.isNotEmpty()) {
-            historico.removeLast()
-        } else if (currentIndex > 0) currentIndex - 1 else playlist.size - 1
-        currentIndex = anterior
+        currentIndex = when {
+            _uiState.value.isShuffleEnabled && historico.isNotEmpty() -> historico.removeLast()
+            currentIndex > 0 -> currentIndex - 1
+            else -> playlist.size - 1
+        }
         publishPlaylistContext()
-        val track = playlist[currentIndex]
-        engineProvider.get().play(track)
-        Log.d(TAG, "⏮️ playPrevious: ${track.title}")
+        engineProvider.get().play(playlist[currentIndex])
     }
 
     fun togglePlayPause() {
-        val controller = mediaController
-        if (controller != null && controllerConnected) {
+        val controller = connectedController
+        if (controller != null) {
             if (_uiState.value.isPlaying) controller.pause() else controller.play()
-        } else {
-            val engine = engineProvider.get()
-            if (_uiState.value.isPlaying) {
-                engine.pause()
-            } else {
-                val track = currentTrack
-                val savedPos = _uiState.value.positionMs
-                if (engine.hasLoadedTrack()) {
-                    if (!engine.resume()) {
-                        // Resume falhou (canal stale) — fallback recria stream e retoma na posição
-                        Log.d(TAG, "togglePlayPause(): resume failed, recreating stream")
-                        track?.let { engine.play(it, savedPos) }
-                    }
-                } else if (track != null) {
-                    // Canal perdido completamente — recriar do zero
-                    Log.d(TAG, "togglePlayPause(): no active channel, creating fresh stream")
-                    engine.play(track, savedPos)
-                } else {
-                    Log.w(TAG, "togglePlayPause(): no track available")
-                }
-            }
+            return
+        }
+        val engine = engineProvider.get()
+        if (_uiState.value.isPlaying) return engine.pause()
+        val track = currentTrack
+        val savedPos = _uiState.value.positionMs
+        when {
+            // Resume falhou (canal stale): recria o stream e retoma na posição
+            engine.hasLoadedTrack() -> if (!engine.resume()) track?.let { engine.play(it, savedPos) }
+            // Canal perdido completamente: recria do zero
+            track != null -> engine.play(track, savedPos)
+            else -> Log.w(TAG, "togglePlayPause(): no track available")
         }
     }
 
     fun seekTo(positionMs: Long) {
-        val controller = mediaController
-        if (controller != null && controllerConnected) {
-            controller.seekTo(positionMs)
-        } else {
-            engineProvider.get().seekTo(positionMs)
-        }
+        connectedController?.seekTo(positionMs) ?: engineProvider.get().seekTo(positionMs)
     }
 
     /**
-     * Chamado quando a música termina naturalmente (BASS_SYNC_END).
-     * Decide o que tocar em seguida baseado no repeatMode, SEM passar pelo MediaController
-     * (evita reentrância no adapter).
+     * Fim natural da música (BASS_SYNC_END). Decide a próxima pelo repeatMode SEM passar pelo
+     * MediaController (evita reentrância no adapter).
      */
     fun onTrackEnded() {
         if (playlist.isEmpty()) return
         val mode = uiState.value.repeatMode
-        Log.d(TAG, "onTrackEnded() called, repeatMode=$mode, currentIndex=$currentIndex, playlist.size=${playlist.size}")
-        when (mode) {
-            2 -> {
-                // Repeat ONE: toca a mesma de novo
-                engineProvider.get().play(playlist[currentIndex])
-            }
-            else -> {
-                // Repeat ALL (1) recomeca a lista; OFF (0) segue ate a ultima e
-                // para. Antes o OFF parava no fim de CADA musica.
-                val proximo = proximoIndice(recomecar = mode == 1)
-                if (proximo != null) {
-                    tocarIndice(proximo)
-                } else {
-                    Log.d(TAG, "Fim da lista — reprodução parada")
-                    // So aqui o foco de audio e devolvido: entre faixas ele fica.
-                    engineProvider.get().stop()
-                }
-            }
+        // Repeat ONE (2) repete a mesma
+        if (mode == 2) return engineProvider.get().play(playlist[currentIndex])
+        // Repeat ALL (1) recomeça a lista; OFF (0) segue até a última e para (antes parava no fim de CADA música).
+        val proximo = proximoIndice(recomecar = mode == 1)
+        if (proximo != null) {
+            tocarIndice(proximo)
+        } else {
+            // Só aqui o foco de áudio é devolvido: entre faixas ele fica.
+            engineProvider.get().stop()
         }
     }
 
-    // ========== Métodos de Acesso ==========
-
-    val currentTrack: DownloadItemEntity?
-        get() = _uiState.value.currentTrack
-
-    val isPlaying: Boolean
-        get() = _uiState.value.isPlaying
-
-    val positionMs: Long
-        get() = _uiState.value.positionMs
-
-    val durationMs: Long
-        get() = _uiState.value.durationMs
+    val currentTrack: DownloadItemEntity? get() = _uiState.value.currentTrack
+    val isPlaying: Boolean get() = _uiState.value.isPlaying
+    val positionMs: Long get() = _uiState.value.positionMs
+    val durationMs: Long get() = _uiState.value.durationMs
 }

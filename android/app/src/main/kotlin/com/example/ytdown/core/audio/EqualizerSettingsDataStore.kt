@@ -12,33 +12,26 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-// Extensão para facilitar o acesso ao DataStore
 val Context.equalizerSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "equalizer_settings")
 
-/**
- * Gerencia a persistência das configurações do Equalizador usando Jetpack Preference DataStore.
- */
+/** Persiste as configurações do equalizador no Preference DataStore (ganhos das bandas como JSON). */
 @Singleton
 class EqualizerSettingsDataStore @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val gson: Gson // Injeta Gson para serialização/deserialização de List<Float>
+    private val gson: Gson
 ) {
     private val dataStore = context.equalizerSettingsDataStore
 
     private object PreferencesKeys {
         val IS_ENABLED = booleanPreferencesKey("is_equalizer_enabled")
-        val BANDS_GAINS = stringPreferencesKey("equalizer_bands_gains") // Armazena como JSON string
+        val BANDS_GAINS = stringPreferencesKey("equalizer_bands_gains")
         val PREAMP = floatPreferencesKey("equalizer_preamp")
         val CURRENT_PRESET_NAME = stringPreferencesKey("equalizer_current_preset_name")
     }
 
-    /**
-     * Salva o estado atual do EqualizerUiState no DataStore.
-     */
     suspend fun saveSettings(state: EqualizerUiState) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.IS_ENABLED] = state.isEnabled
@@ -48,19 +41,17 @@ class EqualizerSettingsDataStore @Inject constructor(
         }
     }
 
-    /**
-     * Carrega o estado do EqualizerUiState do DataStore.
-     * Retorna um EqualizerUiState padrão se não houver configurações salvas.
-     */
+    /** Estado salvo, ou o padrão quando não há nada gravado. */
     suspend fun loadSettings(): EqualizerUiState {
-        return dataStore.data.map { preferences ->
-            val isEnabled = preferences[PreferencesKeys.IS_ENABLED] ?: true
-            val bandsJson = preferences[PreferencesKeys.BANDS_GAINS]
-            val bandsList = if (bandsJson != null) gson.fromJson<List<Float>>(bandsJson, object : TypeToken<List<Float>>() {}.type) else List(10) { 0f }
-            val preamp = preferences[PreferencesKeys.PREAMP] ?: 0f
-            val currentPresetId = preferences[PreferencesKeys.CURRENT_PRESET_NAME] ?: "flat"
-
-            EqualizerUiState(isEnabled, preamp, bandsList.toFloatArray(), currentPresetId)
-        }.first() // Obtém a primeira (e única) emissão
+        val preferences = dataStore.data.first()
+        val bandsList = preferences[PreferencesKeys.BANDS_GAINS]
+            ?.let { gson.fromJson<List<Float>>(it, object : TypeToken<List<Float>>() {}.type) }
+            ?: List(10) { 0f }
+        return EqualizerUiState(
+            preferences[PreferencesKeys.IS_ENABLED] ?: true,
+            preferences[PreferencesKeys.PREAMP] ?: 0f,
+            bandsList.toFloatArray(),
+            preferences[PreferencesKeys.CURRENT_PRESET_NAME] ?: "flat"
+        )
     }
 }

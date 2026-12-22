@@ -4,7 +4,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -18,17 +17,11 @@ import com.example.ytdown.utils.LocalLogger
 import kotlinx.coroutines.CancellationException
 
 /**
- * Tarefa de manutencao da biblioteca (Reparar Tags, Capas, Recuperar,
- * Renomear) em primeiro plano no WorkManager.
+ * Manutenção da biblioteca (Reparar Tags, Capas, Recuperar, Renomear) em primeiro plano no WorkManager:
+ * no viewModelScope morria quando o Android fechava o app. A tela acompanha pela fila ([AcompanhamentoDaManutencao]).
  *
- * No viewModelScope da tela elas morriam quando o Android fechava o app em
- * segundo plano. Aqui seguem com notificacao de progresso; a tela so
- * acompanha pela fila ([AcompanhamentoDaManutencao]).
- *
- * Todas mexem nos mesmos arquivos, entao dividem uma fila unica
- * ([FILA], APPEND_OR_REPLACE): nunca rodam juntas — renomear um arquivo
- * enquanto o reparo grava nele estragaria o arquivo — e a pedida durante
- * outra espera a vez.
+ * Todas mexem nos mesmos arquivos, então dividem a fila única ([FILA], APPEND_OR_REPLACE): renomear
+ * enquanto o reparo grava estragaria o arquivo, e a pedida durante outra espera a vez.
  */
 abstract class ManutencaoWorker(
     context: Context,
@@ -50,11 +43,7 @@ abstract class ManutencaoWorker(
     /** Faz a tarefa e devolve o texto do resultado. */
     protected abstract suspend fun executar(progresso: (Float, String) -> Unit): String
 
-    /**
-     * Faixas que ficaram para depois (sem internet ou MusicBrainz fora do ar).
-     * Quem implementa preenche em [executar]; com pendentes a tarefa volta
-     * sozinha mais tarde ([DecisaoDaManutencao]).
-     */
+    /** Faixas adiadas (sem internet ou MusicBrainz fora); com pendentes a tarefa volta sozinha ([DecisaoDaManutencao]). */
     protected var pendentes = 0
 
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -74,10 +63,8 @@ abstract class ManutencaoWorker(
                 }
             }
             if (DecisaoDaManutencao.aoTerminar(pendentes, runAttemptCount) == DecisaoDaManutencao.Fim.TENTAR_DE_NOVO) {
-                // Volta sozinha: o pedido exige internet, entao o WorkManager so
-                // retoma com rede; as faixas ja conferidas ficaram gravadas.
-                val aviso = "$texto · continua sozinho quando a internet voltar"
-                avisarFim(aviso, pausado = true)
+                // O pedido exige internet: o WorkManager só retoma com rede; o já conferido ficou gravado.
+                avisarFim("$texto · continua sozinho quando a internet voltar", pausado = true)
                 return Result.retry()
             }
             avisarFim(texto)
@@ -93,11 +80,7 @@ abstract class ManutencaoWorker(
     }
 
     private fun foregroundInfo(texto: String, progresso: Int): ForegroundInfo =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(notifId, notificacao(texto, progresso), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(notifId, notificacao(texto, progresso))
-        }
+        ForegroundInfo(notifId, notificacao(texto, progresso), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
     private fun notificacao(texto: String, progresso: Int) =
         NotificationCompat.Builder(applicationContext, CANAL)
@@ -124,7 +107,6 @@ abstract class ManutencaoWorker(
     }
 
     private fun criarCanal() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         // Mesmo id do canal do reparo: quem ja ajustou a notificacao dele nao perde o ajuste.
         manager.createNotificationChannel(
             NotificationChannel(CANAL, "Manutenção da biblioteca", NotificationManager.IMPORTANCE_LOW).apply {
@@ -140,9 +122,8 @@ abstract class ManutencaoWorker(
         private const val CANAL = "reparo_channel"
 
         /**
-         * Poe a tarefa na fila unica: roda ja ou depois da que estiver rodando.
-         * [precisaDeRede]: so roda com internet — se a rede cai no meio, o
-         * WorkManager para a tarefa e a retoma quando voltar.
+         * Põe a tarefa na fila única (roda já ou depois da atual). [precisaDeRede]: só roda com
+         * internet; se a rede cai no meio, o WorkManager para e retoma quando voltar.
          */
         fun enfileirar(workManager: WorkManager, pedido: OneTimeWorkRequest.Builder, precisaDeRede: Boolean = false) {
             if (precisaDeRede) {

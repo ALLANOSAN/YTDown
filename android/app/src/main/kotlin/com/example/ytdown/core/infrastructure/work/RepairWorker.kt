@@ -9,10 +9,7 @@ import com.example.ytdown.ui.MaintenanceFeedback
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
-/**
- * "Reparar Tags" em segundo plano. Rodava no viewModelScope da tela: sair do
- * app parava o reparo no meio. Notificacao, fila e erro: [ManutencaoWorker].
- */
+/** "Reparar Tags" em segundo plano (no viewModelScope, sair do app parava o reparo). Ver [ManutencaoWorker]. */
 @HiltWorker
 class RepairWorker @AssistedInject constructor(
     @Assisted context: Context,

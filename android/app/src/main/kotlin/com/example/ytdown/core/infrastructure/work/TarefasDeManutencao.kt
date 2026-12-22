@@ -11,9 +11,7 @@ import com.example.ytdown.ui.MaintenanceFeedback
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
-// Capas, Recuperar e Renomear rodavam no viewModelScope da tela e morriam
-// quando o Android fechava o app em segundo plano. Como o Reparar Tags, agora
-// sao trabalhos em primeiro plano na fila unica de [ManutencaoWorker].
+// No viewModelScope da tela morriam quando o Android fechava o app; agora rodam na fila única de [ManutencaoWorker].
 
 /** "Capas": busca e embute a capa certa em toda a biblioteca. */
 @HiltWorker

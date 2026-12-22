@@ -1,38 +1,38 @@
 package com.example.ytdown.core.audio
 
+import android.net.Uri
 import android.os.Looper
+import android.util.Log
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.annotation.OptIn
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import com.example.ytdown.core.artwork.ArtworkMode
+import com.example.ytdown.core.artwork.ArtworkRotationController
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
-import com.example.ytdown.core.artwork.ArtworkMode
-import com.example.ytdown.core.artwork.ArtworkRotationController
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * BassMediaSessionAdapter - Conecta o BASS engine ao Media3 Player interface.
+ * Conecta o BASS à interface Player do Media3 (MediaSession, notificação, Now Bar do Android 16).
  *
- * Usa SimpleBasePlayer (Media3 1.5+) que é a classe base recomendada para
- * players customizados. Ela gerencia thread safety, notificação de listeners
- * e state diffing automaticamente.
- *
- * Para Android 16 Live Island (Now Bar) + MediaSession + Notification.
+ * @OptIn e não @UnstableApi: o segundo marcaria a classe como instável e a exigência cascatearia
+ * para todo consumidor (AppModule etc.). Mesmo padrão do MediaPlaybackService.
  */
-// SimpleBasePlayer e boa parte da superficie do Media3 sao @UnstableApi por
-// design — esta classe existe justamente para fronteá-la.
-//
-// @OptIn e nao @UnstableApi: o segundo marcaria a propria classe como instavel
-// e a exigencia cascatearia para todo consumidor (AppModule, e dai por diante).
-// @OptIn declara a adesao so aqui. Mesmo padrao ja usado em MediaPlaybackService.
 @OptIn(UnstableApi::class)
 @Singleton
 class BassMediaSessionAdapter @Inject constructor(
@@ -46,19 +46,16 @@ class BassMediaSessionAdapter @Inject constructor(
     private var playWhenReady = false
     private var positionUpdateJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    // Cache para evitar rebuild do MediaItem a cada 50ms (progresso)
+
+    // Guardas para não reconstruir o MediaItem nem chamar invalidateState 20x/s a cada emissão de espectro
     private var lastArtworkPath: String? = null
-    // Guard para evitar invalidateState 20x/s com cada emissão de espectro
     private var lastIsPlaying = false
     private var lastTrackId: String? = null
 
     init {
-        // Observar estado + rotação de artwork para manter lock screen / Now Bar atualizados
+        // Estado + rotação de artwork mantêm a tela de bloqueio / Now Bar atualizadas
         scope.launch {
-            combine(
-                playbackController.uiState,
-                rotationController.artworkMode
-            ) { state, mode ->
+            combine(playbackController.uiState, rotationController.artworkMode) { state, mode ->
                 val artworkPath = when (mode) {
                     ArtworkMode.ARTIST -> state.currentTrack?.artistArtPath
                     ArtworkMode.ALBUM -> state.currentTrack?.albumArtPath
@@ -68,63 +65,56 @@ class BassMediaSessionAdapter @Inject constructor(
                 val trackChanged = state.currentTrack?.id != lastTrackId
                 val playingChanged = state.isPlaying != lastIsPlaying
                 val artworkChanged = artworkPath != lastArtworkPath
-
-                if (!trackChanged && !playingChanged && !artworkChanged) {
-                    return@collect  // Nada relevante mudou, ignorar (evita invalidateState 20x/s)
-                }
+                if (!trackChanged && !playingChanged && !artworkChanged) return@collect
 
                 lastTrackId = state.currentTrack?.id
                 lastIsPlaying = state.isPlaying
                 playWhenReady = state.isPlaying
-
                 if (artworkChanged) {
                     lastArtworkPath = artworkPath
                     updateCurrentArtwork(artworkPath)
                 }
-
-                // Sincronizar currentIndex com o PlaybackController
                 state.currentTrack?.let { track ->
                     val idx = mediaItems.indexOfFirst { it.mediaId == track.id }
                     if (idx >= 0) currentIndex = idx
                 }
-
                 invalidateState()
             }
         }
     }
 
-    // ── SimpleBasePlayer contract ──────────────────────────────────────────
-
     override fun getState(): State {
         val state = playbackController.uiState.value
         val duration = if (state.durationMs > 0) state.durationMs else C.TIME_UNSET
-        val position = state.positionMs
-
         val playbackState = when {
             state.isBuffering -> STATE_BUFFERING
             state.currentTrack != null -> STATE_READY
             else -> STATE_IDLE
         }
-
         return State.Builder()
             .setAvailableCommands(AVAILABLE_COMMANDS)
             .setPlaybackState(playbackState)
             .setPlayWhenReady(playWhenReady, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setCurrentMediaItemIndex(currentIndex)
-            .setContentPositionMs(position)
-            .setPlaylist(mediaItems.mapIndexed { i, item ->
-                MediaItemData.Builder(item.mediaId.ifEmpty { i.toString() })
-                    .setMediaItem(item)
-                    .setDurationUs(if (i == currentIndex && duration != C.TIME_UNSET) duration * 1000L else C.TIME_UNSET)
-                    .setIsPlaceholder(false)
-                    .build()
-            })
+            .setContentPositionMs(state.positionMs)
+            .setPlaylist(
+                mediaItems.mapIndexed { i, item ->
+                    MediaItemData.Builder(item.mediaId.ifEmpty { i.toString() })
+                        .setMediaItem(item)
+                        .setDurationUs(if (i == currentIndex && duration != C.TIME_UNSET) duration * 1000L else C.TIME_UNSET)
+                        .setIsPlaceholder(false)
+                        .build()
+                }
+            )
             .build()
     }
 
-    // ── Command handlers ───────────────────────────────────────────────────
+    private inline fun done(action: () -> Unit): ListenableFuture<*> {
+        action()
+        return Futures.immediateVoidFuture()
+    }
 
-    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> = done {
         if (playWhenReady) {
             actionDispatcher.play()
             this.playWhenReady = true
@@ -134,107 +124,74 @@ class BassMediaSessionAdapter @Inject constructor(
             this.playWhenReady = false
             stopPositionPolling()
         }
-        return Futures.immediateVoidFuture()
     }
 
     override fun handleSetMediaItems(
         mediaItems: List<MediaItem>,
         startIndex: Int,
         startPositionMs: Long
-    ): ListenableFuture<*> {
+    ): ListenableFuture<*> = done {
         this.mediaItems.clear()
         this.mediaItems.addAll(mediaItems)
-        this.currentIndex = startIndex.coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
-        return Futures.immediateVoidFuture()
+        currentIndex = startIndex.coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
     }
 
-    override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> {
+    override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> = done {
         val insertAt = index.coerceIn(0, this.mediaItems.size)
         this.mediaItems.addAll(insertAt, mediaItems)
         if (insertAt <= currentIndex) currentIndex += mediaItems.size
-        return Futures.immediateVoidFuture()
     }
 
-    override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> {
-        val range = fromIndex.coerceAtLeast(0)..toIndex.coerceAtMost(this.mediaItems.size)
-        this.mediaItems.subList(range.first, range.last).clear()
+    override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> = done {
+        mediaItems.subList(fromIndex.coerceAtLeast(0), toIndex.coerceAtMost(mediaItems.size)).clear()
         when {
-            this.mediaItems.isEmpty() -> { currentIndex = 0 }
-            currentIndex >= this.mediaItems.size -> currentIndex = this.mediaItems.size - 1
+            mediaItems.isEmpty() -> currentIndex = 0
+            currentIndex >= mediaItems.size -> currentIndex = mediaItems.size - 1
         }
-        return Futures.immediateVoidFuture()
     }
 
-    override fun handleSeek(
-        mediaItemIndex: Int,
-        positionMs: Long,
-        seekCommand: Int
-    ): ListenableFuture<*> {
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> = done {
         if (mediaItemIndex != currentIndex && mediaItemIndex in mediaItems.indices) {
             val oldIndex = currentIndex
             currentIndex = mediaItemIndex
-            if (mediaItemIndex > oldIndex) {
-                actionDispatcher.next()
-            } else {
-                actionDispatcher.previous()
-            }
+            if (mediaItemIndex > oldIndex) actionDispatcher.next() else actionDispatcher.previous()
         } else {
             actionDispatcher.seekTo(positionMs.coerceAtLeast(0L))
         }
-        return Futures.immediateVoidFuture()
     }
 
-    override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
-        actionDispatcher.toggleRepeatMode()
-        return Futures.immediateVoidFuture()
-    }
+    override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> = done { actionDispatcher.toggleRepeatMode() }
 
-    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
-        actionDispatcher.toggleShuffle()
-        return Futures.immediateVoidFuture()
-    }
+    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> =
+        done { actionDispatcher.toggleShuffle() }
 
-    override fun handleStop(): ListenableFuture<*> {
+    override fun handleStop(): ListenableFuture<*> = done {
         actionDispatcher.pause()
         playWhenReady = false
         stopPositionPolling()
-        return Futures.immediateVoidFuture()
     }
 
-    override fun handleRelease(): ListenableFuture<*> {
-        // NÃO cancelar o scope — o adapter é @Singleton e será reusado quando
-        // o MediaPlaybackService for recriado. Se o scope for cancelado,
-        // a coroutine combine morre permanentemente e o player para de funcionar.
+    // NÃO cancelar o scope: o adapter é @Singleton e volta a ser usado quando o serviço é recriado;
+    // com o scope cancelado o combine morre de vez e o player para de funcionar.
+    override fun handleRelease(): ListenableFuture<*> = done {
         stopPositionPolling()
         playWhenReady = false
         currentIndex = 0
         mediaItems.clear()
         lastArtworkPath = null
-        return Futures.immediateVoidFuture()
     }
 
-    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
-        // BASS não suporta change speed/pitch via Media3
-        return Futures.immediateVoidFuture()
-    }
+    // BASS não suporta mudar velocidade/tom via Media3
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> = done {}
 
     /**
-     * Sobrecarga com `volumeOperationType` — a de um argumento só está deprecada.
-     *
-     * O tipo é ignorado de propósito: o Media3 já resolve o float antes de
-     * chamar (mute passa 0f, unmute passa o `unmuteVolume` guardado, setVolume
-     * passa o valor pedido), e o BASS só tem volume linear. Verificado no
-     * bytecode do SimpleBasePlayer 1.11.0.
-     *
-     * Vai pelo dispatcher, não pelo controller: `updateVolume` só mexe no
-     * StateFlow e o BASS não releria isso com música tocando.
+     * Sobrecarga com `volumeOperationType` (a de um argumento está deprecada). O tipo é ignorado: o
+     * Media3 já resolve o float (mute = 0f, unmute = volume guardado) — verificado no bytecode do
+     * SimpleBasePlayer 1.11.0. Vai pelo dispatcher porque `updateVolume` só mexe no StateFlow e o
+     * BASS não o releria com música tocando.
      */
-    override fun handleSetVolume(volume: Float, volumeOperationType: Int): ListenableFuture<*> {
-        actionDispatcher.setVolume(volume)
-        return Futures.immediateVoidFuture()
-    }
-
-    // ── Position polling ───────────────────────────────────────────────────
+    override fun handleSetVolume(volume: Float, volumeOperationType: Int): ListenableFuture<*> =
+        done { actionDispatcher.setVolume(volume) }
 
     private fun startPositionPolling() {
         stopPositionPolling()
@@ -251,56 +208,32 @@ class BassMediaSessionAdapter @Inject constructor(
         positionUpdateJob = null
     }
 
-    // ── Playlist management ────────────────────────────────────────────────
-
-    /**
-     * Define a playlist a partir de DownloadItemEntity
-     */
     fun setPlaylistFromEntities(tracks: List<DownloadItemEntity>) {
         mediaItems.clear()
         mediaItems.addAll(tracks.map { it.paraMediaItem() })
-        // A lista trocou, o índice da anterior morreu aqui: sem o reset,
-        // getState() montava currentMediaItemIndex >= playlist.size() e o
-        // SimpleBasePlayer lançava IllegalArgumentException no invalidate —
-        // era o crash ao tocar a música de um grupo de 1 faixa (ex.:
-        // "Desconhecido", "The Scorpions") com outra playlist ativa antes.
+        // A lista trocou: sem zerar, getState() montava currentMediaItemIndex >= playlist.size() e o
+        // SimpleBasePlayer lançava IllegalArgumentException (crash ao tocar um grupo de 1 faixa).
         currentIndex = 0
         invalidateState()
     }
 
-    // ── Artwork rotation (lock screen / Now Bar) ──────────────────────────
-
-    /**
-     * Atualiza o URI de artwork no MediaItem atual para que a tela de bloqueio
-     * e a Now Bar do Android 16 reflitam a rotação album↔banda.
-     */
+    /** Troca o artwork do MediaItem atual para a tela de bloqueio e a Now Bar seguirem a rotação álbum↔banda. */
     private fun updateCurrentArtwork(artworkPath: String?) {
-        if (currentIndex < 0 || currentIndex >= mediaItems.size) return
+        if (currentIndex !in mediaItems.indices) return
         val currentItem = mediaItems[currentIndex]
         val newMetadata = currentItem.mediaMetadata.buildUpon()
-
         if (!artworkPath.isNullOrBlank()) {
             try {
-                val uri = if (artworkPath.startsWith("http") || artworkPath.startsWith("content://")) {
-                    android.net.Uri.parse(artworkPath)
-                } else {
-                    android.net.Uri.fromFile(java.io.File(artworkPath))
-                }
-                newMetadata.setArtworkUri(uri)
+                val isUri = artworkPath.startsWith("http") || artworkPath.startsWith("content://")
+                newMetadata.setArtworkUri(if (isUri) Uri.parse(artworkPath) else Uri.fromFile(File(artworkPath)))
             } catch (e: Exception) {
-                android.util.Log.w("BassAdapter", "Failed to update artwork URI: ${e.message}")
+                Log.w("BassAdapter", "Failed to update artwork URI: ${e.message}")
             }
         } else {
-            // Sem arte → limpa o URI
             newMetadata.setArtworkUri(null)
         }
-
-        mediaItems[currentIndex] = currentItem.buildUpon()
-            .setMediaMetadata(newMetadata.build())
-            .build()
+        mediaItems[currentIndex] = currentItem.buildUpon().setMediaMetadata(newMetadata.build()).build()
     }
-
-    // ── Available commands ─────────────────────────────────────────────────
 
     companion object {
         private val AVAILABLE_COMMANDS: Player.Commands = Player.Commands.Builder()

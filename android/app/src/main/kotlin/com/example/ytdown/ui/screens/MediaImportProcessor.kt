@@ -41,25 +41,15 @@ class MediaImportProcessor @Inject constructor(
     /**
      * Processa qualquer arquivo de audio adicionado ao app (Download ou Local).
      *
-     * Fluxo:
-     *   0. Se nao for download forcado, verifica se o arquivo ja tem tags completas
-     *   1. Extrai metadados basicos da fonte disponivel (parametros > tags do arquivo > filename)
-     *   2. MusicBrainz — fonte de verdade para titulo, artista, album, ano, faixa
-     *   3. Cover Art Archive — capa do album via MusicBrainz IDs
-     *   4. FanArt.tv — foto do artista via MusicBrainz ID
-     *   5. Mutagen — grava as tags no arquivo
-     *   6. Database — salva SongEntity
+     * Fluxo: 0) pula se as tags ja estao completas (fora de download forcado);
+     * 1) metadados basicos (parametros > tags do arquivo > filename); 2) MusicBrainz;
+     * 3) capa (Cover Art Archive, depois iTunes/Deezer); 4) foto do artista (FanArt.tv);
+     * 5) Mutagen grava as tags; 6) o item da biblioteca recebe o resultado.
      *
-     * @param audioPath Caminho do arquivo fisico
-     * @param originalTitle Titulo conhecido (do BottomSheet, do filename, etc.)
-     * @param knownArtist Artista conhecido (do BottomSheet, etc.) — evita depender do filename parser
-     * @param knownAlbum Album conhecido (do BottomSheet, etc.)
-     * @param forceEnrichment Se true, ignora tags existentes no arquivo e busca MusicBrainz
      * @param escolhido Lancamento escolhido pelo usuario na correcao de uma
      *   faixa: pula a busca no MusicBrainz e grava exatamente esse disco.
-     * @param downloadId Se informado, o item da biblioteca com esse id recebe os
-     *   metadados enriquecidos ao final (o SongEntity é chaveado por caminho, e
-     *   o caminho pode não bater com o outputPath do download — ex: arquivo temp)
+     * @param downloadId Item da biblioteca que recebe os metadados ao final (o
+     *   caminho pode nao bater com o outputPath do download — ex: arquivo temp).
      */
     suspend fun process(
         audioPath: String,
@@ -71,10 +61,8 @@ class MediaImportProcessor @Inject constructor(
         escolhido: MusicBrainzRecording? = null,
     ) {
         withContext(Dispatchers.IO) {
-            // SAF (content://) não é regravável por caminho: copia para temp,
-            // enriquece o temp e devolve. A capacidade existia presa dentro do
-            // FileSystemScannerService, então o botão "Reparar Tags" desistia de
-            // toda biblioteca adicionada pelo seletor de pastas do Android.
+            // SAF (content://) nao e regravavel por caminho: copia para temp, enriquece e devolve.
+            // Sem isso o "Reparar Tags" desistia de toda biblioteca do seletor de pastas.
             if (audioPath.startsWith("content://")) {
                 processarViaSaf(audioPath, originalTitle, knownArtist, knownAlbum, forceEnrichment, downloadId, escolhido)
                 return@withContext
@@ -83,125 +71,33 @@ class MediaImportProcessor @Inject constructor(
             val file = File(audioPath)
             if (!file.exists()) return@withContext
 
-            // -- PASSO 0: VERIFICAR SE O ARQUIVO JA TEM METADADOS COMPLETOS (Apenas para pastas locais) --
-            var existingMeta: Map<String, String?> = emptyMap()
-            var hasTitle = false
-            var hasArtist = false
-            var hasAlbum = false
-            var hasArtwork = false
+            val existingMeta = if (forceEnrichment) emptyMap() else pythonMetadataBridge.readExistingMetadata(audioPath)
+            // Tag sentinela ("Unknown", "Desconhecido", "YTDown") nao conta como metadado:
+            // senao arquivo marcado por build antigo pulava o enriquecimento pra sempre.
+            val hasTitle = !MetadataUtils.isUnknownMetadata(existingMeta["title"])
+            val hasArtist = !MetadataUtils.isUnknownMetadata(existingMeta["artist"])
+            val hasAlbum = !MetadataUtils.isUnknownMetadata(existingMeta["album"])
 
-            if (!forceEnrichment) {
-                existingMeta = pythonMetadataBridge.readExistingMetadata(audioPath)
-                // Tag sentinela ("Unknown", "Desconhecido", "YTDown") não conta
-                // como metadado: senão arquivo marcado por build antigo nunca
-                // se recupera — o PASSO 0 pula o enriquecimento pra sempre.
-                hasTitle = !MetadataUtils.isUnknownMetadata(existingMeta["title"])
-                hasArtist = !MetadataUtils.isUnknownMetadata(existingMeta["artist"])
-                hasAlbum = !MetadataUtils.isUnknownMetadata(existingMeta["album"])
-                hasArtwork = existingMeta["has_artwork"] == "true"
+            if (!forceEnrichment && pularSeJaLimpo(audioPath, existingMeta, downloadId)) return@withContext
 
-                // Mesmo criterio do botao Reparar Tags: campo preenchido nao
-                // basta. Titulo que ainda e nome de arquivo ("02 Nome(m4a 128k)")
-                // nao e sentinela e passava por aqui como "ja tem metadados".
-                val jaLimpo = !MetadataUtils.needsMetadataRepair(
-                    existingMeta["title"], existingMeta["artist"], existingMeta["album"],
-                    hasArtwork = true // a capa e checada logo abaixo, via cache
-                )
-                if (jaLimpo) {
-                    // Tag limpa nao e reescrita, entao o artista do album vazio
-                    // (gravado por escritor antigo) so se completa aqui.
-                    pythonMetadataBridge.completarArtistaDoAlbum(audioPath)
-                    val artist = existingMeta["artist"]!!
-                    val album = existingMeta["album"]!!
-                    val cacheKey = artworkCacheManager.chaveDaCapa(artist, album, existingMeta["title"].orEmpty())
-                    var cachedFile = artworkCacheManager.getCachedAlbumArt(cacheKey)
-
-                    // Extrai artwork embutida pro cache se necessario
-                    if (hasArtwork && cachedFile == null) {
-                        val tempArtFile = File(context.cacheDir, "temp_art_${System.currentTimeMillis()}.jpg")
-                        if (pythonMetadataBridge.extractEmbeddedArtwork(audioPath, tempArtFile.absolutePath)) {
-                            val bytes = tempArtFile.readBytes()
-                            cachedFile = artworkCacheManager.saveToAlbumCache(cacheKey, bytes)
-                            tempArtFile.delete()
-                        }
-                    }
-
-                    val acaoDeCapa = ArtworkPolicy.decidir(
-                        tagsLimpas = true,
-                        capaNoArquivo = hasArtwork,
-                        capaNoCache = cachedFile != null,
-                    )
-
-                    // Capa que existe so no cache precisa entrar no arquivo: sem
-                    // isso o SongEntity apontava para o cache (e o player do app
-                    // mostrava a capa) enquanto o arquivo seguia sem APIC, e em
-                    // qualquer outro player a faixa aparecia sem capa nenhuma.
-                    if (acaoDeCapa == AcaoDeCapa.EMBUTIR_DO_CACHE && cachedFile != null) {
-                        val embutiu = pythonMetadataBridge.embedAlbumArtwork(
-                            audioPath, cachedFile.absolutePath
-                        )
-                        android.util.Log.d("ImportProcessor",
-                            "Capa do cache embutida no arquivo: $embutiu — $audioPath")
-                        if (!embutiu) {
-                            LocalLogger.warning(
-                                "Capa ficou so no cache, Mutagen recusou o arquivo: $audioPath",
-                                tag = "ImportProcessor"
-                            )
-                        }
-                    }
-
-                    if (cachedFile != null && acaoDeCapa != AcaoDeCapa.ENRIQUECER) {
-                        android.util.Log.d("ImportProcessor", "Arquivo com metadados e capa: ${existingMeta["title"]} — pulando enriquecimento")
-
-                        val duration = metadataExtractor.extract(audioPath).duration
-                        val entity = SongEntity(
-                            path = audioPath,
-                            title = existingMeta["title"]!!,
-                            artist = artist,
-                            album = album,
-                            duration = duration,
-                            albumArtwork = cachedFile.absolutePath,
-                            artistArtwork = artworkCacheManager.getCachedArtistArt(artworkCacheManager.getArtistCacheKey(artist))?.absolutePath,
-                            addedAt = System.currentTimeMillis()
-                        )
-                        persistSong(entity, downloadId)
-                        return@withContext
-                    }
-                }
-            }
-
-            // -- PASSO 1: EXTRAIR METADADOS BASICOS DA FONTE DISPONIVEL --
-            // Prioridade: parametros explicitos > tags do arquivo > filename parser
-            val sourceName = originalTitle ?: file.name
-            val filenameMeta = pythonMetadataBridge.extractMetadataFromFilename(sourceName)
-
-            // title: originalTitle > existingMeta > filenameMeta > nome do arquivo
-            // Se knownArtist esta preenchido e originalTitle comeca com "Artista - ", remove o prefixo
-            // cleanFilenameTitle em TODAS as origens, inclusive na tag existente:
-            // ela pode carregar lixo de nome de arquivo ("02 Nome(m4a 128k)") e
-            // usar isso como semente da busca no MusicBrainz zera o resultado.
-            // A limpeza e idempotente — titulo ja limpo passa intacto.
+            // cleanFilenameTitle em TODAS as origens, inclusive na tag existente: lixo de nome
+            // de arquivo ("02 Nome(m4a 128k)") zera a busca no MusicBrainz. E idempotente.
+            val filenameMeta = pythonMetadataBridge.extractMetadataFromFilename(originalTitle ?: file.name)
             var resolvedTitle = MetadataUtils.cleanFilenameTitle(
                 originalTitle
-                    ?: if (!forceEnrichment && hasTitle) existingMeta["title"]!!
-                    else filenameMeta["title"] ?: file.nameWithoutExtension
+                    ?: if (hasTitle) existingMeta["title"]!! else filenameMeta["title"] ?: file.nameWithoutExtension
             )
 
-            // sanitizeArtist: "Unknown"/"Desconhecido" são sentinelas, não artista.
-            // Se vazarem, a query do MusicBrainz zera e o guard de fallback
-            // rejeita o match correto — sem álbum, ano, faixa nem capa.
+            // "Unknown"/"Desconhecido" sao sentinelas: se vazarem, a query do MusicBrainz
+            // zera e o guard de fallback rejeita o match correto.
             val resolvedArtist = MetadataUtils.sanitizeArtist(
-                knownArtist
-                    ?: if (!forceEnrichment && hasArtist) existingMeta["artist"]!!
-                    else filenameMeta["artist"]
+                knownArtist ?: if (hasArtist) existingMeta["artist"]!! else filenameMeta["artist"]
             )
 
-            // Detecta e remove prefixo "Artista - " do titulo quando knownArtist esta presente
             if (resolvedArtist.isNotBlank()) {
                 val stripped = MetadataUtils.stripArtistPrefix(resolvedTitle, resolvedArtist)
                 if (stripped != resolvedTitle) {
-                    android.util.Log.d("ImportProcessor",
-                        "Titulo continha prefixo do artista: \"$resolvedTitle\" -> \"$stripped\"")
+                    log("Titulo continha prefixo do artista: \"$resolvedTitle\" -> \"$stripped\"")
                     resolvedTitle = stripped
                 }
                 // "Rez Band - The Main Event": o video usa outro nome da banda.
@@ -210,169 +106,37 @@ class MediaImportProcessor @Inject constructor(
                         resolvedTitle, resolvedArtist, null, nomesDoArtista.outrosNomes(resolvedArtist)
                     )
                     if (semOutroNome != resolvedTitle) {
-                        android.util.Log.d("ImportProcessor",
-                            "Titulo com outro nome do artista: \"$resolvedTitle\" -> \"$semOutroNome\"")
+                        log("Titulo com outro nome do artista: \"$resolvedTitle\" -> \"$semOutroNome\"")
                         resolvedTitle = semOutroNome
                     }
                 }
             }
 
-            // album: knownAlbum > existingMeta > vazio (vem do MusicBrainz)
-            val resolvedAlbum = knownAlbum
-                ?: if (!forceEnrichment && hasAlbum) existingMeta["album"]!!
-                else ""
+            val resolvedAlbum = knownAlbum ?: if (hasAlbum) existingMeta["album"]!! else ""
 
-            android.util.Log.d("ImportProcessor",
-                "Buscando MusicBrainz para: ${resolvedArtist.ifBlank { "?" }} - $resolvedTitle")
+            log("Buscando MusicBrainz para: ${resolvedArtist.ifBlank { "?" }} - $resolvedTitle")
+            val mbResult = escolhido
+                ?: resolvedTitle.takeIf { it.isNotBlank() }?.let { buscarGravacao(audioPath, it, resolvedArtist) }
 
-            // -- PASSO 2: MUSICBRAINZ (fonte de verdade para metadados) --
-            var mbResult: MusicBrainzRecording? = escolhido
-            if (mbResult == null && resolvedTitle.isNotBlank()) {
-                // Tenta buscar com artista primeiro (mais preciso)
-                // MusicBrainz e, se ele nao tiver a faixa, o Discogs. Com a
-                // duracao do arquivo: separa original, regravacao e ao vivo.
-                val duracaoDoArquivo = duracaoMs(audioPath)
-                mbResult = (buscadorDeGravacao.consultar(resolvedTitle, resolvedArtist, duracaoDoArquivo) as? BuscaDeGravacao.Encontrada)
-                    ?.gravacao
-                android.util.Log.d("ImportProcessor",
-                    "MusicBrainz busca com artista: ${mbResult != null} -> título=\"${mbResult?.title}\" artista=\"${mbResult?.artist}\"")
-
-                // Fallback: se nao achou com artista, tenta so com o titulo
-                if (mbResult == null && resolvedArtist.isNotBlank()) {
-                    android.util.Log.d("ImportProcessor",
-                        "MusicBrainz sem resultados c/ artista. Tentando só com título: \"$resolvedTitle\"")
-                    val fallback = musicBrainzService.searchRecording(resolvedTitle, "")
-                    // Só aceita o fallback se o artista do resultado bater com o conhecido
-                    // Comparacao normalizada: o MusicBrainz mistura apostrofo U+2019
-                    // com ASCII e alterna caixa no catalogo da mesma banda.
-                    if (fallback != null && MetadataUtils.normalizeForMatch(resolvedArtist) ==
-                        MetadataUtils.normalizeForMatch(fallback.artist)
-                    ) {
-                        mbResult = fallback
-                        android.util.Log.d("ImportProcessor",
-                            "MusicBrainz fallback aceito: \"${fallback.title}\" artista=\"${fallback.artist}\"")
-                    } else if (fallback != null) {
-                        android.util.Log.d("ImportProcessor",
-                            "MusicBrainz fallback REJEITADO: artista diverge (esperado=\"$resolvedArtist\", obtido=\"${fallback.artist}\")")
-                    }
-                }
-            }
-
-            // Se MusicBrainz achou, usa os dados dele como fonte principal
-            val finalTitle = mbResult?.title
-                ?: resolvedTitle
-                .trim()
-
-            val finalArtist = mbResult?.artist
-                ?: resolvedArtist
-                .trim()
-                .ifEmpty { "" }
-
-            val finalAlbum = mbResult?.album
-                ?: resolvedAlbum
-                .trim()
-                .ifEmpty { "" }
-
+            val finalTitle = mbResult?.title ?: resolvedTitle.trim()
+            val finalArtist = mbResult?.artist ?: resolvedArtist.trim()
+            val finalAlbum = mbResult?.album ?: resolvedAlbum.trim()
             val duration = metadataExtractor.extract(audioPath).duration
 
-            // -- PASSO 3: COVER ART ARCHIVE (Album Art via MusicBrainz IDs) --
-            var albumArtPath: String? = null
-            // So tenta se tiver pelo menos um ID do MusicBrainz E artista+album nao vazios
-            if (mbResult != null && (mbResult.releaseGroupId != null || mbResult.releaseId != null)) {
-                val albumCacheKey = artworkCacheManager.chaveDaCapa(finalArtist, finalAlbum, finalTitle)
-                val cachedFile = artworkCacheManager.getCachedAlbumArt(albumCacheKey)
+            val albumArtPath = capaDoCoverArt(mbResult, finalArtist, finalAlbum, finalTitle)
+                ?: finalArtist.takeIf { it.isNotBlank() }
+                    ?.let { capaDoFallback(it, finalAlbum, finalTitle, originalTitle) }
 
-                if (cachedFile != null) {
-                    albumArtPath = cachedFile.absolutePath
-                } else {
-                    val coverService = coverArtService
-                    val bytes = if (mbResult.releaseGroupId != null) {
-                        coverService.downloadAlbumArt(mbResult.releaseGroupId, mbResult.releaseId)
-                    } else if (mbResult.releaseId != null) {
-                        // Fallback: se so tem releaseId, usa o endpoint de release direto
-                        coverService.downloadAlbumArt(mbResult.releaseId)
-                    } else null
-
-                    if (bytes != null) {
-                        val savedFile = artworkCacheManager.saveToAlbumCache(albumCacheKey, bytes)
-                        albumArtPath = savedFile.absolutePath
-                    }
-                }
-            }
-
-            // -- PASSO 3.5: LAST.FM / ITUNES / DEEZER (Fallback de capa quando CAA nao tem) --
-            if (albumArtPath == null && finalArtist.isNotBlank()) {
-                val albumCacheKey = artworkCacheManager.chaveDaCapa(finalArtist, finalAlbum, finalTitle)
-                val cachedFile = artworkCacheManager.getCachedAlbumArt(albumCacheKey)
-
-                if (cachedFile != null) {
-                    albumArtPath = cachedFile.absolutePath
-                    android.util.Log.d("ImportProcessor",
-                        "Capa encontrada no cache (Last.fm fallback): $albumCacheKey")
-                } else {
-                    // Tenta primeiro por album, depois por musica (fallback)
-                    var coverUrl: String? = null
-                    if (finalAlbum.isNotBlank()) {
-                        // "Rez Band - ..." no titulo do video: a banda pode estar
-                        // com esse nome no iTunes/Deezer e outro no MusicBrainz/Discogs.
-                        val nomeNoVideo = LastfmService.artistaDoTitulo(originalTitle)
-                        coverUrl = lastfmService.getAlbumCover(finalArtist, finalAlbum, listOfNotNull(nomeNoVideo))
-                    }
-                    if (coverUrl == null) {
-                        coverUrl = lastfmService.getTrackCover(finalArtist, finalTitle)
-                    }
-
-                    if (coverUrl != null) {
-                        android.util.Log.d("ImportProcessor",
-                            "Last.fm/fallback retornou URL: $coverUrl")
-                        try {
-                            val url = java.net.URL(coverUrl)
-                            val conn = url.openConnection() as java.net.HttpURLConnection
-                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) YTDown/1.0")
-                            conn.connectTimeout = 10000
-                            conn.readTimeout = 10000
-                            conn.doInput = true
-                            conn.connect()
-                            val bytes = conn.inputStream.readBytes()
-                            if (bytes.isNotEmpty()) {
-                                val savedFile = artworkCacheManager.saveToAlbumCache(albumCacheKey, bytes)
-                                albumArtPath = savedFile.absolutePath
-                                android.util.Log.d("ImportProcessor",
-                                    "Capa salva do Last.fm/fallback: ${bytes.size} bytes")
-                            }
-                        } catch (e: Exception) {
-                            LocalLogger.error(
-                                "Erro ao baixar capa do fallback: ${e.message}", e, "ImportProcessor")
-                        }
-                    } else {
-                        android.util.Log.d("ImportProcessor",
-                            "Last.fm/fallback: nenhuma URL encontrada para $finalArtist - $finalTitle")
-                    }
-                }
-            }
-
-            // -- PASSO 4: FANART.TV (Artist Art via MusicBrainz ID) --
-            var artistArtPath: String? = null
-            if (mbResult?.artistId != null) {
+            val artistArtPath = mbResult?.artistId?.let { artistId ->
                 val artistCacheKey = artworkCacheManager.getArtistCacheKey(finalArtist)
-                val cachedArtistFile = artworkCacheManager.getCachedArtistArt(artistCacheKey)
-
-                if (cachedArtistFile != null) {
-                    artistArtPath = cachedArtistFile.absolutePath
-                } else {
-                    val bytes = fanArtTvService.downloadArtistImage(mbResult.artistId)
-                    if (bytes != null) {
-                        val savedArtistFile = artworkCacheManager.saveToArtistCache(artistCacheKey, bytes)
-                        artistArtPath = savedArtistFile.absolutePath
-                    }
-                }
+                artworkCacheManager.getCachedArtistArt(artistCacheKey)?.absolutePath
+                    ?: fanArtTvService.downloadArtistImage(artistId)
+                        ?.let { artworkCacheManager.saveToArtistCache(artistCacheKey, it).absolutePath }
             }
 
-            // -- PASSO 5: MUTAGEN (Gravar tags no arquivo) --
             if (finalTitle.isNotBlank() || finalArtist.isNotBlank()) {
                 try {
-                    android.util.Log.d("ImportProcessor",
-                        "Gravando metadados via Mutagen: $finalArtist - $finalTitle")
+                    log("Gravando metadados via Mutagen: $finalArtist - $finalTitle")
                     pythonMetadataBridge.writeFullMetadata(
                         path = audioPath,
                         title = finalTitle,
@@ -380,19 +144,16 @@ class MediaImportProcessor @Inject constructor(
                         album = finalAlbum,
                         year = mbResult?.year,
                         albumArt = albumArtPath,
-                        // Com gravacao decidida, numero desconhecido e "" (apaga)
-                        // e nao null (mantem): a Blackout do disco de 1982 ficou
-                        // com a faixa 5 do Comeblack, de uma gravacao anterior.
-                        trackNumber = if (mbResult != null) mbResult.trackNumber ?: "" else null,
-                        discNumber = if (mbResult != null) mbResult.discNumber ?: "" else null
+                        // Com gravacao decidida, numero desconhecido e "" (apaga), nao null (mantem):
+                        // a Blackout de 1982 ficou com a faixa 5 do Comeblack, de uma gravacao anterior.
+                        trackNumber = mbResult?.let { it.trackNumber ?: "" },
+                        discNumber = mbResult?.let { it.discNumber ?: "" }
                     )
                 } catch (e: Exception) {
-                    LocalLogger.error(
-                        "Erro ao gravar metadados: ${e.message}", e, "ImportProcessor")
+                    LocalLogger.error("Erro ao gravar metadados: ${e.message}", e, TAG)
                 }
             }
 
-            // -- PASSO 6: DATABASE (SongEntity) --
             val entity = SongEntity(
                 path = audioPath,
                 title = finalTitle.ifBlank { MetadataUtils.cleanFilenameTitle(file.nameWithoutExtension) },
@@ -404,24 +165,146 @@ class MediaImportProcessor @Inject constructor(
                 addedAt = System.currentTimeMillis()
             )
             persistSong(entity, downloadId)
-            android.util.Log.d("ImportProcessor",
-                "Processamento concluido: ${finalArtist.ifBlank { "?" }} - $finalTitle | capa=${albumArtPath != null}")
+            log("Processamento concluido: ${finalArtist.ifBlank { "?" }} - $finalTitle | capa=${albumArtPath != null}")
         }
     }
 
     /**
-     * Enriquece um arquivo acessível só por `content://`.
-     *
-     * Copia para o cache, roda o pipeline normal sobre a cópia e devolve o
-     * resultado para a URI. Se a devolução falhar (permissão revogada, provedor
-     * somente-leitura), os metadados ainda ficam no banco — melhor que nada.
+     * PASSO 0: arquivo com tags limpas e capa so precisa completar o que falta. Devolve
+     * true quando o enriquecimento pode ser pulado (o item da biblioteca ja foi gravado).
      */
+    private suspend fun pularSeJaLimpo(
+        audioPath: String,
+        existingMeta: Map<String, String?>,
+        downloadId: String?,
+    ): Boolean {
+        val hasArtwork = existingMeta["has_artwork"] == "true"
+        // Mesmo criterio do Reparar Tags: titulo que ainda e nome de arquivo
+        // ("02 Nome(m4a 128k)") nao e sentinela e passava como "ja tem metadados".
+        val jaLimpo = !MetadataUtils.needsMetadataRepair(
+            existingMeta["title"], existingMeta["artist"], existingMeta["album"],
+            hasArtwork = true // a capa e checada logo abaixo, via cache
+        )
+        if (!jaLimpo) return false
+
+        // Tag limpa nao e reescrita: o artista do album vazio (escritor antigo) so se completa aqui.
+        pythonMetadataBridge.completarArtistaDoAlbum(audioPath)
+        val artist = existingMeta["artist"]!!
+        val album = existingMeta["album"]!!
+        val cacheKey = artworkCacheManager.chaveDaCapa(artist, album, existingMeta["title"].orEmpty())
+        var cachedFile = artworkCacheManager.getCachedAlbumArt(cacheKey)
+
+        if (hasArtwork && cachedFile == null) {
+            val tempArtFile = File(context.cacheDir, "temp_art_${System.currentTimeMillis()}.jpg")
+            if (pythonMetadataBridge.extractEmbeddedArtwork(audioPath, tempArtFile.absolutePath)) {
+                cachedFile = artworkCacheManager.saveToAlbumCache(cacheKey, tempArtFile.readBytes())
+                tempArtFile.delete()
+            }
+        }
+
+        val acaoDeCapa = ArtworkPolicy.decidir(
+            tagsLimpas = true,
+            capaNoArquivo = hasArtwork,
+            capaNoCache = cachedFile != null,
+        )
+
+        // Capa so no cache precisa entrar no arquivo: senao o player do app mostrava a capa
+        // e qualquer outro player via a faixa sem APIC nenhuma.
+        if (acaoDeCapa == AcaoDeCapa.EMBUTIR_DO_CACHE && cachedFile != null) {
+            val embutiu = pythonMetadataBridge.embedAlbumArtwork(audioPath, cachedFile.absolutePath)
+            log("Capa do cache embutida no arquivo: $embutiu — $audioPath")
+            if (!embutiu) {
+                LocalLogger.warning("Capa ficou so no cache, Mutagen recusou o arquivo: $audioPath", tag = TAG)
+            }
+        }
+
+        if (cachedFile == null || acaoDeCapa == AcaoDeCapa.ENRIQUECER) return false
+        log("Arquivo com metadados e capa: ${existingMeta["title"]} — pulando enriquecimento")
+        val entity = SongEntity(
+            path = audioPath,
+            title = existingMeta["title"]!!,
+            artist = artist,
+            album = album,
+            duration = metadataExtractor.extract(audioPath).duration,
+            albumArtwork = cachedFile.absolutePath,
+            artistArtwork = artworkCacheManager.getCachedArtistArt(artworkCacheManager.getArtistCacheKey(artist))?.absolutePath,
+            addedAt = System.currentTimeMillis()
+        )
+        persistSong(entity, downloadId)
+        return true
+    }
+
+    /** MusicBrainz (ou Discogs, se ele nao tiver a faixa), com a duracao para separar original, regravacao e ao vivo. */
+    private suspend fun buscarGravacao(audioPath: String, title: String, artist: String): MusicBrainzRecording? {
+        val achado = (buscadorDeGravacao.consultar(title, artist, duracaoMs(audioPath)) as? BuscaDeGravacao.Encontrada)
+            ?.gravacao
+        log("MusicBrainz busca com artista: ${achado != null} -> título=\"${achado?.title}\" artista=\"${achado?.artist}\"")
+        if (achado != null || artist.isBlank()) return achado
+
+        log("MusicBrainz sem resultados c/ artista. Tentando só com título: \"$title\"")
+        val fallback = musicBrainzService.searchRecording(title, "") ?: return null
+        // So aceita se o artista bater. Normalizado: o MusicBrainz mistura apostrofo U+2019
+        // com ASCII e alterna caixa no catalogo da mesma banda.
+        if (MetadataUtils.normalizeForMatch(artist) == MetadataUtils.normalizeForMatch(fallback.artist)) {
+            log("MusicBrainz fallback aceito: \"${fallback.title}\" artista=\"${fallback.artist}\"")
+            return fallback
+        }
+        log("MusicBrainz fallback REJEITADO: artista diverge (esperado=\"$artist\", obtido=\"${fallback.artist}\")")
+        return null
+    }
+
+    /** PASSO 3: capa do Cover Art Archive pelos IDs do MusicBrainz. */
+    private suspend fun capaDoCoverArt(mb: MusicBrainzRecording?, artist: String, album: String, title: String): String? {
+        if (mb == null || (mb.releaseGroupId == null && mb.releaseId == null)) return null
+        val albumCacheKey = artworkCacheManager.chaveDaCapa(artist, album, title)
+        artworkCacheManager.getCachedAlbumArt(albumCacheKey)?.let { return it.absolutePath }
+        val bytes = when {
+            mb.releaseGroupId != null -> coverArtService.downloadAlbumArt(mb.releaseGroupId, mb.releaseId)
+            // So tem releaseId: usa o endpoint de release direto.
+            else -> coverArtService.downloadAlbumArt(mb.releaseId!!)
+        }
+        return bytes?.let { artworkCacheManager.saveToAlbumCache(albumCacheKey, it).absolutePath }
+    }
+
+    /** PASSO 3.5: capa do iTunes/Deezer quando o Cover Art Archive nao tem. */
+    private suspend fun capaDoFallback(artist: String, album: String, title: String, originalTitle: String?): String? {
+        val albumCacheKey = artworkCacheManager.chaveDaCapa(artist, album, title)
+        artworkCacheManager.getCachedAlbumArt(albumCacheKey)?.let {
+            log("Capa encontrada no cache (Last.fm fallback): $albumCacheKey")
+            return it.absolutePath
+        }
+        // "Rez Band - ..." no titulo do video: a banda pode ter esse nome no iTunes/Deezer
+        // e outro no MusicBrainz/Discogs.
+        val coverUrl = album.takeIf { it.isNotBlank() }
+            ?.let { lastfmService.getAlbumCover(artist, it, listOfNotNull(LastfmService.artistaDoTitulo(originalTitle))) }
+            ?: lastfmService.getTrackCover(artist, title)
+        if (coverUrl == null) {
+            log("Last.fm/fallback: nenhuma URL encontrada para $artist - $title")
+            return null
+        }
+        log("Last.fm/fallback retornou URL: $coverUrl")
+        return try {
+            val conn = java.net.URL(coverUrl).openConnection() as java.net.HttpURLConnection
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) YTDown/1.0")
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            conn.doInput = true
+            conn.connect()
+            val bytes = conn.inputStream.readBytes()
+            if (bytes.isEmpty()) return null
+            artworkCacheManager.saveToAlbumCache(albumCacheKey, bytes).absolutePath
+                .also { log("Capa salva do Last.fm/fallback: ${bytes.size} bytes") }
+        } catch (e: Exception) {
+            LocalLogger.error("Erro ao baixar capa do fallback: ${e.message}", e, TAG)
+            null
+        }
+    }
+
     /**
      * Preenche so o artista do album, sem MusicBrainz nem reescrever o resto.
      *
-     * A biblioteca do aparelho e SAF: o Mutagen precisa de caminho, entao o
-     * `content://` vai para uma copia e so volta se o arquivo mudou — sem
-     * isso o reparo regravaria a biblioteca inteira a cada rodada.
+     * A biblioteca do aparelho e SAF: o `content://` vai para uma copia e so volta se o
+     * arquivo mudou — sem isso o reparo regravaria a biblioteca inteira a cada rodada.
      */
     suspend fun completarArtistaDoAlbum(
         audioPath: String,
@@ -432,8 +315,7 @@ class MediaImportProcessor @Inject constructor(
                 pythonMetadataBridge.completarArtistaDoAlbum(audioPath, campos)
         }
         val uri = android.net.Uri.parse(audioPath)
-        // m4a sadio vai pelo descritor: sem as duas copias de ~4 MB por faixa,
-        // que aqui rodavam em toda faixa pulada pelo Reparar Tags.
+        // m4a sadio vai pelo descritor: sem as duas copias de ~4 MB por faixa pulada pelo Reparar Tags.
         tagsPeloDescritor.completarArtistaDoAlbum(uri, campos)?.let { return@withContext it }
         val crua = File.createTempFile("albumartist_", ".bin", context.cacheDir)
         var temp: File? = null
@@ -464,6 +346,10 @@ class MediaImportProcessor @Inject constructor(
         metadataExtractor.extract(audioPath).duration.takeIf { it > 0L }
     }
 
+    /**
+     * Enriquece um arquivo acessivel so por `content://`: copia para o cache, roda o pipeline
+     * na copia e devolve. Se a devolucao falhar, os metadados ainda ficam no banco.
+     */
     private suspend fun processarViaSaf(
         safUri: String,
         originalTitle: String?,
@@ -477,13 +363,12 @@ class MediaImportProcessor @Inject constructor(
         val entrada = try {
             context.contentResolver.openInputStream(uri)
         } catch (e: Exception) {
-            LocalLogger.error("SAF ilegível: $safUri", e, "ImportProcessor")
+            LocalLogger.error("SAF ilegível: $safUri", e, TAG)
             null
         } ?: return@withContext
 
-        // Copia crua primeiro: o formato sai do CONTEUDO. O metadata.py escolhe
-        // o gravador pela extensao, e tanto o texto da URI (sem ponto) quanto o
-        // MediaStore (diz audio/mpeg para m4a estragado) mentem.
+        // Copia crua primeiro: o formato sai do CONTEUDO. O metadata.py escolhe o gravador pela
+        // extensao, e tanto a URI (sem ponto) quanto o MediaStore (audio/mpeg para m4a estragado) mentem.
         val crua = File.createTempFile("enrich_", ".bin", context.cacheDir)
         var temp: File? = null
         try {
@@ -492,22 +377,18 @@ class MediaImportProcessor @Inject constructor(
             val ext = CabecalhoDeAudio.extensao(cabecalho)
                 ?: extensaoDoAudio(context.contentResolver.getType(uri), safUri)
             if (ext == null) {
-                LocalLogger.warning("SAF com formato que o Mutagen nao grava: $safUri", tag = "ImportProcessor")
+                LocalLogger.warning("SAF com formato que o Mutagen nao grava: $safUri", tag = TAG)
                 return@withContext
             }
             temp = File(context.cacheDir, crua.nameWithoutExtension + ".$ext")
-            // m4a com ID3 colado na frente (bug antigo do chute ".mp3"): corta
-            // ate o `ftyp`. Sem isso o arquivo devolvido continuava ilegivel.
+            // m4a com ID3 colado na frente (bug antigo do chute ".mp3"): corta ate o `ftyp`.
             val inicio = CabecalhoDeAudio.inicioDoMp4(cabecalho)
             if (inicio != null) {
                 crua.inputStream().use { input ->
                     input.skipNBytesCompat(inicio.toLong())
                     temp.outputStream().use { input.copyTo(it) }
                 }
-                LocalLogger.warning(
-                    "m4a estragado recuperado ($inicio bytes de ID3 removidos): $safUri",
-                    tag = "ImportProcessor"
-                )
+                LocalLogger.warning("m4a estragado recuperado ($inicio bytes de ID3 removidos): $safUri", tag = TAG)
             } else {
                 crua.copyTo(temp, overwrite = true)
             }
@@ -517,12 +398,9 @@ class MediaImportProcessor @Inject constructor(
             try {
                 context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
                     temp.inputStream().use { it.copyTo(output) }
-                } ?: LocalLogger.warning("SAF sem stream de escrita: $safUri", tag = "ImportProcessor")
+                } ?: LocalLogger.warning("SAF sem stream de escrita: $safUri", tag = TAG)
             } catch (e: Exception) {
-                LocalLogger.error(
-                    "Metadados ficaram só no banco, SAF não aceitou escrita: $safUri",
-                    e, "ImportProcessor"
-                )
+                LocalLogger.error("Metadados ficaram só no banco, SAF não aceitou escrita: $safUri", e, TAG)
             }
         } finally {
             crua.delete()
@@ -556,24 +434,25 @@ class MediaImportProcessor @Inject constructor(
     }
 
     /**
-     * Propaga os metadados enriquecidos para o item da biblioteca — senão o
-     * arquivo fica enriquecido mas a lista continua mostrando "Desconhecido".
-     * Sem downloadId nao ha item a atualizar: a tabela `songs`, que guardava
-     * esse resultado, saiu porque ninguem a lia.
+     * Propaga os metadados para o item da biblioteca — senao a lista segue mostrando
+     * "Desconhecido". Sem downloadId nao ha item a atualizar.
      */
     private suspend fun persistSong(entity: SongEntity, downloadId: String?) {
-        if (downloadId == null) return
-        val download = downloadDao.getById(downloadId) ?: return
+        val download = downloadId?.let { downloadDao.getById(it) } ?: return
         downloadDao.upsert(LibrarySync.merge(download, entity))
-        android.util.Log.d("ImportProcessor",
-            "Sync biblioteca: ${entity.artist} - ${entity.title} | capa=${entity.albumArtwork != null}")
+        log("Sync biblioteca: ${entity.artist} - ${entity.title} | capa=${entity.albumArtwork != null}")
+    }
+
+    private fun log(mensagem: String) {
+        android.util.Log.d(TAG, mensagem)
     }
 
     companion object {
+        private const val TAG = "ImportProcessor"
+
         /**
-         * Extensao da copia temporaria de um `content://`: pelo tipo MIME do
-         * provedor; sem ele, pelo nome do documento. So os formatos que o
-         * metadata.py grava — fora disso devolve nulo em vez de adivinhar.
+         * Extensao da copia temporaria de um `content://`: pelo tipo MIME; sem ele, pelo nome
+         * do documento. So os formatos que o metadata.py grava — fora disso, nulo.
          */
         fun extensaoDoAudio(mimeType: String?, safUri: String): String? {
             when (mimeType?.lowercase()) {
@@ -585,5 +464,4 @@ class MediaImportProcessor @Inject constructor(
             return nome.substringAfterLast('.', "").lowercase().takeIf { it in setOf("mp3", "m4a", "mp4") }
         }
     }
-
 }

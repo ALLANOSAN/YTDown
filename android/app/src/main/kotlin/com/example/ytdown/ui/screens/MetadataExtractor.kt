@@ -14,38 +14,25 @@ data class AudioMetadata(
 )
 
 class MetadataExtractor @Inject constructor(
-    @param:ApplicationContext
-    private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
-
     fun extract(audioPath: String): AudioMetadata {
         val retriever = MediaMetadataRetriever()
-        try {
+        return try {
             if (audioPath.startsWith("content://")) {
                 retriever.setDataSource(context, Uri.parse(audioPath))
             } else {
                 retriever.setDataSource(audioPath)
             }
-
-            val title = retriever.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_TITLE
-            ) ?: "Unknown"
-
-            val artist = retriever.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_ARTIST
-            ) ?: "Unknown"
-
-            val album = retriever.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_ALBUM
-            ) ?: "Unknown"
-
-            val duration = retriever.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_DURATION
-            )?.toLongOrNull() ?: 0L
-
-            return AudioMetadata(title, artist, album, duration)
+            fun ler(chave: Int) = retriever.extractMetadata(chave) ?: "Unknown"
+            AudioMetadata(
+                title = ler(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = ler(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = ler(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            )
         } catch (e: Exception) {
-            return AudioMetadata("Unknown", "Unknown", "Unknown", 0L)
+            AudioMetadata("Unknown", "Unknown", "Unknown", 0L)
         } finally {
             retriever.release()
         }

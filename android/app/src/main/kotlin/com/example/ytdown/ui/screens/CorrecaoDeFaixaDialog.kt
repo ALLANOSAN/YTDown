@@ -2,7 +2,6 @@ package com.example.ytdown.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -82,12 +81,7 @@ private fun Carregando(texto: String) {
 
 @Composable
 private fun LinhaDeCandidato(candidato: CandidatoDeAlbum, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
         Text(
             candidato.album,
             color = Color.White,
@@ -95,19 +89,18 @@ private fun LinhaDeCandidato(candidato: CandidatoDeAlbum, onClick: () -> Unit) {
             fontSize = 14.sp,
             maxLines = 2,
         )
-        Box(modifier = Modifier.padding(top = 2.dp)) {
-            val partes = listOfNotNull(
-                candidato.ano,
-                rotulo(candidato.tipo),
-                "Discogs".takeIf { candidato.daDiscogs },
-                "sugerido".takeIf { candidato.sugerido },
-            )
-            Text(
-                partes.joinToString(" · "),
-                color = if (candidato.sugerido) YTDownPurple else TextSecondary,
-                fontSize = 12.sp,
-            )
-        }
+        val partes = listOfNotNull(
+            candidato.ano,
+            rotulo(candidato.tipo),
+            "Discogs".takeIf { candidato.daDiscogs },
+            "sugerido".takeIf { candidato.sugerido },
+        )
+        Text(
+            partes.joinToString(" · "),
+            color = if (candidato.sugerido) YTDownPurple else TextSecondary,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }
 

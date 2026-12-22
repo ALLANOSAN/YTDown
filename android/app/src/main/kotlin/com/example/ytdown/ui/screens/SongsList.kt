@@ -1,6 +1,5 @@
 package com.example.ytdown.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -31,6 +30,7 @@ import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.ui.LibraryViewModel
 import com.example.ytdown.ui.PlaybackViewModel
+import com.example.ytdown.ui.components.ConfirmarExclusaoDialog
 import com.example.ytdown.ui.components.DownloadItemRow
 import com.example.ytdown.ui.components.ItemDoMenu
 import com.example.ytdown.ui.components.VermelhoDeApagar
@@ -39,7 +39,6 @@ import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
 import com.example.ytdown.ui.theme.YTDownPurple
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongsList(
     songs: List<DownloadItemEntity>,
@@ -58,67 +57,31 @@ fun SongsList(
     var songMenu by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var paraExcluir by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var editingSong by remember { mutableStateOf<DownloadItemEntity?>(null) }
+    var showRemoveFolderDialog by remember { mutableStateOf<String?>(null) }
 
     if (songs.isEmpty()) {
         EmptyLibraryMessage()
         return
     }
 
-    var showRemoveFolderDialog by remember { mutableStateOf<String?>(null) }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // ── Seção de pastas monitoradas ──
         if (folders.isNotEmpty()) {
-            item {
-                Text(
-                    "Pastas da Biblioteca",
-                    color = YTDownPurple,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
+            item { TituloDaSecao("Pastas da Biblioteca", Modifier.padding(bottom = 4.dp)) }
             folders.forEach { folder ->
-                val displayName = if (folder.startsWith("content://")) {
-                    android.net.Uri.parse(folder).lastPathSegment
-                        ?.substringAfterLast(":")
-                        ?.substringAfterLast("/")
-                        ?: "Pasta do dispositivo"
-                } else {
-                    folder.substringAfterLast("/")
-                }
                 item(key = "folder_$folder") {
-                    Surface(
-                        color = SurfaceDark,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
+                    Surface(color = SurfaceDark, shape = RoundedCornerShape(8.dp)) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.Folder,
-                                contentDescription = null,
-                                tint = YTDownPurple,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Default.Folder, contentDescription = null, tint = YTDownPurple, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                displayName,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { showRemoveFolderDialog = folder },
-                                modifier = Modifier.size(32.dp)
-                            ) {
+                            Text(nomeDaPasta(folder), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { showRemoveFolderDialog = folder }, modifier = Modifier.size(32.dp)) {
                                 Icon(
                                     Icons.Default.FolderDelete,
                                     contentDescription = "Remover pasta",
@@ -131,15 +94,12 @@ fun SongsList(
                     Spacer(modifier = Modifier.height(6.dp))
                 }
             }
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-            }
+            item { Spacer(modifier = Modifier.height(8.dp)) }
         }
 
-        // ── Recently Added ──
         if (recentlyAdded.isNotEmpty() && songs.size > 10) {
             item {
-                Text("Adicionadas Recentemente", color = YTDownPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                TituloDaSecao("Adicionadas Recentemente")
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -153,7 +113,7 @@ fun SongsList(
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                Text("Todas as Músicas", color = YTDownPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                TituloDaSecao("Todas as Músicas")
             }
         }
 
@@ -174,7 +134,6 @@ fun SongsList(
             }
         }
 
-        // ── Botão para adicionar nova pasta ──
         if (onAddFolder != null) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -191,23 +150,14 @@ fun SongsList(
         }
     }
 
-    // ── Diálogo de confirmação de remoção de pasta ──
     showRemoveFolderDialog?.let { folder ->
-        val displayName = if (folder.startsWith("content://")) {
-            android.net.Uri.parse(folder).lastPathSegment
-                ?.substringAfterLast(":")
-                ?.substringAfterLast("/")
-                ?: "Pasta do dispositivo"
-        } else {
-            folder.substringAfterLast("/")
-        }
         AlertDialog(
             onDismissRequest = { showRemoveFolderDialog = null },
             containerColor = SurfaceDark,
             title = { Text("Remover pasta?", color = Color.White) },
             text = {
                 Column {
-                    Text("\"$displayName\" será removida da biblioteca.", color = Color.White, fontSize = 14.sp)
+                    Text("\"${nomeDaPasta(folder)}\" será removida da biblioteca.", color = Color.White, fontSize = 14.sp)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "As músicas desta pasta serão removidas da sua biblioteca, mas os arquivos NÃO serão deletados do seu celular.",
@@ -220,15 +170,9 @@ fun SongsList(
                 TextButton(onClick = {
                     onRemoveFolder?.invoke(folder)
                     showRemoveFolderDialog = null
-                }) {
-                    Text("Remover", color = Color.Red)
-                }
+                }) { Text("Remover", color = Color.Red) }
             },
-            dismissButton = {
-                TextButton(onClick = { showRemoveFolderDialog = null }) {
-                    Text("Cancelar", color = TextSecondary)
-                }
-            }
+            dismissButton = { BotaoCancelar { showRemoveFolderDialog = null } }
         )
     }
 
@@ -257,14 +201,13 @@ fun SongsList(
     }
 
     paraExcluir?.let { song ->
-        com.example.ytdown.ui.components.ConfirmarExclusaoDialog(
+        ConfirmarExclusaoDialog(
             musica = song,
             onConfirmar = { onDelete?.invoke(song); paraExcluir = null },
             onCancelar = { paraExcluir = null },
         )
     }
 
-    // Dialog inline de edição de nome
     editingSong?.let { song ->
         var newTitle by remember(song.id) { mutableStateOf(song.title) }
         AlertDialog(
@@ -300,21 +243,29 @@ fun SongsList(
                     colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)
                 ) { Text("Salvar") }
             },
-            dismissButton = {
-                TextButton(onClick = { editingSong = null }) {
-                    Text("Cancelar", color = TextSecondary)
-                }
-            }
+            dismissButton = { BotaoCancelar { editingSong = null } }
         )
     }
 }
 
+/** Nome curto de uma pasta da biblioteca (caminho ou arvore SAF). */
+private fun nomeDaPasta(folder: String): String = if (folder.startsWith("content://")) {
+    android.net.Uri.parse(folder).lastPathSegment
+        ?.substringAfterLast(":")
+        ?.substringAfterLast("/")
+        ?: "Pasta do dispositivo"
+} else {
+    folder.substringAfterLast("/")
+}
+
+@Composable
+private fun TituloDaSecao(texto: String, modifier: Modifier = Modifier.padding(bottom = 8.dp)) {
+    Text(texto, color = YTDownPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = modifier)
+}
+
 @Composable
 private fun RecentSongCard(song: DownloadItemEntity, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.width(100.dp).clickable { onClick() },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(modifier = Modifier.width(100.dp).clickable { onClick() }, horizontalAlignment = Alignment.CenterHorizontally) {
         AsyncImage(
             model = song.albumArtPath,
             contentDescription = null,

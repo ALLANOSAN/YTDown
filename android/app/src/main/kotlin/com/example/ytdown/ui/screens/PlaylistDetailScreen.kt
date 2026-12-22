@@ -5,11 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -18,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -31,6 +30,7 @@ import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.business.AgrupamentoDaBiblioteca
 import com.example.ytdown.ui.CorrecaoDeFaixaViewModel
 import com.example.ytdown.ui.DownloadViewModel
+import com.example.ytdown.ui.components.ConfirmarExclusaoDialog
 import com.example.ytdown.ui.components.EditarCampoDialog
 import com.example.ytdown.ui.components.ItemDoMenu
 import com.example.ytdown.ui.components.VermelhoDeApagar
@@ -39,13 +39,8 @@ import com.example.ytdown.ui.SystemViewModel
 import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
 
-/**
- * Tela de detalhe unificada — serve para:
- *   • Artista  (title = nome do artista)
- *   • Álbum    (title = nome do álbum)
- *   • Playlist (title = id da playlist — isPlaylistId = true)
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+/** Tela de detalhe de artista ou album (title = nome) e de playlist (title = id, isPlaylistId = true). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlaylistDetailScreen(
     title: String,
@@ -61,25 +56,17 @@ fun PlaylistDetailScreen(
     val allItems: List<DownloadItemEntity> by viewModel.allDownloads.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlists by systemViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    // Descobre o nome da playlist se estivermos no modo playlist-por-ID
-    val playlistName = if (isPlaylistId) {
-        playlists.firstOrNull { it.playlist.id == title }?.playlist?.name ?: title
-    } else title
+    val playlistName = if (isPlaylistId) playlists.firstOrNull { it.playlist.id == title }?.playlist?.name ?: title else title
 
-    // Filtra as músicas dependendo do modo
     val groupItems: List<DownloadItemEntity> = if (isPlaylistId) {
-        // Carrega as faixas da playlist via Flow reativo
-        val playlistTracks by systemViewModel.getPlaylistTracksFlow(title)
-            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val playlistTracks by systemViewModel.getPlaylistTracksFlow(title).collectAsStateWithLifecycle(initialValue = emptyList())
         playlistTracks
     } else {
         allItems.filter {
-            (AgrupamentoDaBiblioteca.pertenceAoGrupo(it.album, title) ||
-                AgrupamentoDaBiblioteca.pertenceAoGrupo(it.artist, title)) &&
+            (AgrupamentoDaBiblioteca.pertenceAoGrupo(it.album, title) || AgrupamentoDaBiblioteca.pertenceAoGrupo(it.artist, title)) &&
                 it.status == "completed"
         }
     }
-
     val artwork = groupItems.firstOrNull { !it.albumArtPath.isNullOrEmpty() }?.albumArtPath
 
     var showTrackMenu by remember { mutableStateOf<DownloadItemEntity?>(null) }
@@ -88,57 +75,33 @@ fun PlaylistDetailScreen(
     var trackToDelete by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    Scaffold(
-        // Scaffold aninhado: o de RootApp.kt ja consome os insets das barras
-        // do sistema. Sem zerar, o padding entra duas vezes. A altura da
-        // topBar continua vindo no `padding` normalmente.
-        contentWindowInsets = WindowInsets(0),
+    TelaInterna(
         topBar = {
-            TopAppBar(
-                title = { Text(playlistName, color = Color.White) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                    }
-                },
+            BarraDeVoltar(
+                onBack = onBack,
                 actions = {
-                    // Botão deletar playlist (só aparece em playlists)
                     if (isPlaylistId) {
-                        IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(Icons.Default.Delete, null, tint = Color.White)
-                        }
+                        IconButton(onClick = { showDeleteConfirm = true }) { Icon(Icons.Default.Delete, null, tint = Color.White) }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black)
-            )
+                }
+            ) { Text(playlistName, color = Color.White) }
         },
-        containerColor = Color.Black
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-        ) {
-            // Capa do grupo
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (artwork != null) {
                 AsyncImage(
                     model = artwork,
                     contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp),
+                    modifier = Modifier.fillMaxWidth().height(200.dp),
                     contentScale = ContentScale.Crop
                 )
             }
 
             if (groupItems.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Nenhuma música aqui ainda.", color = TextSecondary, fontSize = 16.sp)
                 }
-                return@Scaffold
+                return@TelaInterna
             }
 
             LazyColumn(
@@ -155,7 +118,6 @@ fun PlaylistDetailScreen(
                             .combinedClickable(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    // Toca a fila completa a partir do item clicado
                                     playbackViewModel.playPlaylist(groupItems, index)
                                     onNavigateToPlayer()
                                 },
@@ -170,29 +132,14 @@ fun PlaylistDetailScreen(
                         AsyncImage(
                             model = song.albumArtPath,
                             contentDescription = null,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(8.dp)),
+                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Crop
                         )
-
                         Spacer(modifier = Modifier.width(12.dp))
-
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                song.title,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                maxLines = 2
-                            )
+                            Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2)
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                song.artist ?: "Desconhecido",
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
+                            Text(song.artist ?: "Desconhecido", color = TextSecondary, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -202,7 +149,6 @@ fun PlaylistDetailScreen(
 
     CorrecaoDeFaixaDialog(correcaoViewModel)
 
-    // --- Menu de long press ---
     showTrackMenu?.let { song ->
         fun depois(acao: () -> Unit): () -> Unit = { acao(); showTrackMenu = null }
         AlertDialog(
@@ -236,17 +182,13 @@ fun PlaylistDetailScreen(
     }
 
     trackToDelete?.let { song ->
-        com.example.ytdown.ui.components.ConfirmarExclusaoDialog(
+        ConfirmarExclusaoDialog(
             musica = song,
-            onConfirmar = {
-                systemViewModel.excluirMusica(song)
-                trackToDelete = null
-            },
+            onConfirmar = { systemViewModel.excluirMusica(song); trackToDelete = null },
             onCancelar = { trackToDelete = null },
         )
     }
 
-    // --- Selecionar playlist ---
     trackForPlaylist?.let { song ->
         PlaylistSelectionDialog(
             playlists = playlists,
@@ -275,18 +217,12 @@ fun PlaylistDetailScreen(
         )
     }
 
-    // --- Confirmar exclusão de playlist --
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             containerColor = SurfaceDark,
             title = { Text("Excluir Playlist?", color = Color.White) },
-            text = {
-                Text(
-                    "\"$playlistName\" será excluída permanentemente.",
-                    color = TextSecondary
-                )
-            },
+            text = { Text("\"$playlistName\" será excluída permanentemente.", color = TextSecondary) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -295,15 +231,9 @@ fun PlaylistDetailScreen(
                         onBack()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = VermelhoDeApagar)
-                ) {
-                    Text("Excluir")
-                }
+                ) { Text("Excluir") }
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar", color = TextSecondary)
-                }
-            }
+            dismissButton = { BotaoCancelar { showDeleteConfirm = false } }
         )
     }
 }
@@ -312,7 +242,7 @@ fun PlaylistDetailScreen(
 private enum class CampoDaFaixa(
     val titulo: String,
     val rotulo: String,
-    val icone: androidx.compose.ui.graphics.vector.ImageVector,
+    val icone: ImageVector,
     val valor: (DownloadItemEntity) -> String,
 ) {
     NOME("Editar Nome", "Nome da Música", Icons.Default.Edit, { it.title }),

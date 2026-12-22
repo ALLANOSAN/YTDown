@@ -32,24 +32,18 @@ fun EditLibraryDialog(
 ) {
     var name by remember { mutableStateOf(item.name) }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-
-    val galleryLauncher =
-        rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) {
-                uri: Uri? ->
-            selectedImageUri = uri
-        }
-
-    val itemTypeLabel = if (item.isArtist) "Artista" else "Álbum"
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        selectedImageUri = uri
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceDark,
-        title = { Text("Editar $itemTypeLabel", color = Color.White) },
+        title = { Text("Editar ${if (item.isArtist) "Artista" else "Álbum"}", color = Color.White) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    modifier =
-                    Modifier.size(120.dp)
+                    modifier = Modifier.size(120.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
                         .clickable { galleryLauncher.launch("image/*") },
@@ -67,21 +61,13 @@ fun EditLibraryDialog(
                         Icon(Icons.Default.AddAPhoto, null, tint = YTDownPurple)
                     }
                 }
-                Text(
-                    "Toque para mudar a foto",
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-
+                Text("Toque para mudar a foto", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(modifier = Modifier.height(16.dp))
-
                 TextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Nome") },
-                    colors =
-                    TextFieldDefaults.colors(
+                    colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent
                     )
@@ -94,16 +80,13 @@ fun EditLibraryDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)
             ) { Text("Salvar em Lote") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar", color = TextSecondary) }
-        }
+        dismissButton = { BotaoCancelar(onDismiss) }
     )
 }
 
 @Composable
 fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceDark,
@@ -114,8 +97,7 @@ fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
                 onValueChange = { name = it },
                 label = { Text("Nome da playlist") },
                 singleLine = true,
-                colors =
-                TextFieldDefaults.colors(
+                colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     focusedLabelColor = YTDownPurple
@@ -129,9 +111,7 @@ fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = YTDownPurple)
             ) { Text("Criar") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar", color = TextSecondary) }
-        }
+        dismissButton = { BotaoCancelar(onDismiss) }
     )
 }
 
@@ -156,9 +136,7 @@ fun PlaylistSelectionDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar", color = TextSecondary) }
-        }
+        confirmButton = { BotaoCancelar(onDismiss) }
     )
 }
 

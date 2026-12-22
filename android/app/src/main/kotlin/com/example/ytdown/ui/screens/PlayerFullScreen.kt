@@ -13,21 +13,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import com.example.ytdown.ui.PlaybackViewModel
 import com.example.ytdown.ui.components.SpectrumVisualizer
 import com.example.ytdown.ui.theme.YTDownPurple
@@ -40,29 +35,18 @@ fun PlayerFullScreen(
     onNavigateToEqualizer: () -> Unit = {}
 ) {
     val uiState by viewModel.playbackUiState.collectAsStateWithLifecycle()
-
     val track = uiState.currentTrack
-    val isPlaying = uiState.isPlaying
     val position = uiState.currentPositionMs
     val duration = uiState.durationMs
-    val isShuffleEnabled = uiState.isShuffleEnabled
-    val repeatMode = uiState.repeatMode
 
-    // SISTEMA DE ALTERNÂNCIA DE ARTWORK (via ArtworkRotationController)
-    // Atualiza paths no controller quando a track muda OU quando os paths
-    // são populados posteriormente (ex: hydrateArtworkIfMissing)
+    // Atualiza os caminhos no ArtworkRotationController quando a faixa muda OU quando
+    // eles chegam depois (ex: hydrateArtworkIfMissing).
     LaunchedEffect(track?.id, track?.albumArtPath, track?.artistArtPath) {
         viewModel.updateArtworkPaths(track?.albumArtPath, track?.artistArtPath)
     }
-    // Usa o artworkMode do controller (verifica se artistArtPath existe antes de alternar)
-    val showArtistArt = uiState.artworkMode == com.example.ytdown.core.artwork.ArtworkMode.ARTIST
 
     var sliderPosition by remember(position) { mutableStateOf(position.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
-
-    // CÁLCULO DE TAMANHO RESPONSIVO PARA ARTWORK
-    val configuration = LocalConfiguration.current
-    val artworkSize = (configuration.screenWidthDp.dp * 0.82f).coerceAtMost(380.dp)
 
     if (track == null) {
         Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
@@ -71,37 +55,26 @@ fun PlayerFullScreen(
         return
     }
 
-    // Alterna entre albumArtPath e artistArtPath
-    val currentArtwork = if (showArtistArt && !track.artistArtPath.isNullOrBlank()) {
-        track.artistArtPath // Cache do Fanart.tv
+    // O controller so alterna para ARTIST se a foto do artista (Fanart.tv) existe.
+    val currentArtwork = if (uiState.artworkMode == ArtworkMode.ARTIST && !track.artistArtPath.isNullOrBlank()) {
+        track.artistArtPath
     } else {
-        track.albumArtPath // Capa do arquivo ou CAA
+        track.albumArtPath
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // HEADER
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(onClick = onClose) {
                     Icon(Icons.Default.ExpandMore, "Minimizar", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
-
                 Text(
                     "TOCANDO AGORA",
                     style = MaterialTheme.typography.labelMedium,
@@ -109,18 +82,14 @@ fun PlayerFullScreen(
                     letterSpacing = 2.sp,
                     fontWeight = FontWeight.Bold
                 )
-
                 IconButton(onClick = onNavigateToEqualizer) {
                     Icon(Icons.Default.Equalizer, "Equalizador", tint = Color.White)
                 }
             }
 
-            // ARTWORK (Responsivo com weight(1f) para preencher o espaço disponível sem quebrar o layout)
+            // weight(1f): a capa preenche o espaco que sobra sem empurrar os controles.
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -130,22 +99,16 @@ fun PlayerFullScreen(
                         .clip(RoundedCornerShape(28.dp))
                         .background(Color.DarkGray)
                 ) {
-                    Crossfade(
-                        targetState = currentArtwork,
-                        label = "ArtworkTransition"
-                    ) { image ->
+                    Crossfade(targetState = currentArtwork, label = "ArtworkTransition") { image ->
                         if (!image.isNullOrEmpty()) {
                             AsyncImage(
                                 model = image,
                                 contentDescription = null,
-                                contentScale = ContentScale.Crop, // Preenche a área 1:1 mantendo a proporção (sem esticar)
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Default.MusicNote,
                                     contentDescription = null,
@@ -158,35 +121,20 @@ fun PlayerFullScreen(
                 }
             }
 
-            // SPECTRUM VISUALIZER (Mais compacto para evitar empurrar os controles)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .padding(top = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.fillMaxWidth().height(60.dp).padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 SpectrumVisualizer(
                     spectrumData = uiState.spectrumData,
-                    isPlaying = isPlaying,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .alpha(0.8f),
+                    isPlaying = uiState.isPlaying,
+                    modifier = Modifier.fillMaxWidth().height(50.dp).alpha(0.8f),
                     barColor = YTDownPurple
                 )
             }
 
-            // TEXTOS (Título e Artista)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                horizontalAlignment = Alignment.Start
-            ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.Start) {
+                // Uma linha so: economiza espaco vertical em telas pequenas.
                 Text(
                     text = track.title,
-                    maxLines = 1, // Reduzido para 1 linha para economizar espaço vertical em telas pequenas
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
@@ -200,17 +148,12 @@ fun PlayerFullScreen(
                 )
             }
 
-            // SLIDER
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Slider(
                     value = if (isDragging) sliderPosition else position.toFloat(),
-                    onValueChange = { 
+                    onValueChange = {
                         isDragging = true
-                        sliderPosition = it 
+                        sliderPosition = it
                     },
                     onValueChangeFinished = {
                         isDragging = false
@@ -224,126 +167,80 @@ fun PlayerFullScreen(
                         inactiveTrackColor = Color.White.copy(alpha = 0.2f)
                     )
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatTime(if (isDragging) sliderPosition.toLong() else position), color = Color.Gray, fontSize = 12.sp)
                     Text(formatTime(duration), color = Color.Gray, fontSize = 12.sp)
                 }
             }
 
-            // CONTROLES (Posicionados com segurança na parte inferior)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp, bottom = 24.dp)
-                    .zIndex(10f),
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp).zIndex(10f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Linha principal: Previous | Rewind | Play/Pause | Forward | Next
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { viewModel.playPrevious() }) {
-                        Icon(
-                            imageVector = Icons.Default.SkipPrevious,
-                            contentDescription = "Anterior",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-
-                    IconButton(onClick = { viewModel.rewind() }) {
-                        Icon(
-                            imageVector = Icons.Default.FastRewind,
-                            contentDescription = "Retroceder 10s",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-
+                    BotaoDoPlayer(Icons.Default.SkipPrevious, "Anterior") { viewModel.playPrevious() }
+                    BotaoDoPlayer(Icons.Default.FastRewind, "Retroceder 10s") { viewModel.rewind() }
                     FloatingActionButton(
                         onClick = { viewModel.togglePlayPause() },
                         modifier = Modifier.size(72.dp),
                         containerColor = MaterialTheme.colorScheme.primary
                     ) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = "Play/Pause",
                             tint = Color.White,
                             modifier = Modifier.size(36.dp)
                         )
                     }
-
-                    IconButton(onClick = { viewModel.forward() }) {
-                        Icon(
-                            imageVector = Icons.Default.FastForward,
-                            contentDescription = "Avançar 10s",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-
-                    IconButton(onClick = { viewModel.playNext() }) {
-                        Icon(
-                            imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Próxima",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
+                    BotaoDoPlayer(Icons.Default.FastForward, "Avançar 10s") { viewModel.forward() }
+                    BotaoDoPlayer(Icons.Default.SkipNext, "Próxima") { viewModel.playNext() }
                 }
 
-                // Linha secundária: Shuffle | Repeat
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Shuffle
-                    IconButton(onClick = { viewModel.toggleShuffle() }) {
-                        Icon(
-                            imageVector = Icons.Default.Shuffle,
-                            contentDescription = "Embaralhar",
-                            tint = if (isShuffleEnabled) YTDownPurple else Color.White.copy(alpha = 0.5f),
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-
-                    // Repeat (3 estados: OFF → ALL → ONE → OFF)
-                    IconButton(onClick = { viewModel.toggleRepeat() }) {
-                        Icon(
-                            imageVector = when (repeatMode) {
-                                2 -> Icons.Default.RepeatOne
-                                1 -> Icons.Default.Repeat
-                                else -> Icons.Default.Repeat
-                            },
-                            contentDescription = when (repeatMode) {
-                                2 -> "Repetir uma música"
-                                1 -> "Repetir todas"
-                                else -> "Repetir desligado"
-                            },
-                            tint = when (repeatMode) {
-                                0 -> Color.White.copy(alpha = 0.5f)
-                                else -> YTDownPurple
-                            },
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
+                    val apagado = Color.White.copy(alpha = 0.5f)
+                    BotaoDoPlayer(
+                        Icons.Default.Shuffle, "Embaralhar",
+                        tint = if (uiState.isShuffleEnabled) YTDownPurple else apagado, tamanho = 28.dp
+                    ) { viewModel.toggleShuffle() }
+                    // Repeat em 3 estados: OFF (0) -> ALL (1) -> ONE (2) -> OFF.
+                    val repeatMode = uiState.repeatMode
+                    BotaoDoPlayer(
+                        if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                        when (repeatMode) {
+                            2 -> "Repetir uma música"
+                            1 -> "Repetir todas"
+                            else -> "Repetir desligado"
+                        },
+                        tint = if (repeatMode == 0) apagado else YTDownPurple, tamanho = 28.dp
+                    ) { viewModel.toggleRepeat() }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun BotaoDoPlayer(
+    icone: ImageVector,
+    descricao: String,
+    tint: Color = Color.White,
+    tamanho: Dp = 34.dp,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick) {
+        Icon(imageVector = icone, contentDescription = descricao, tint = tint, modifier = Modifier.size(tamanho))
+    }
+}
+
 private fun formatTime(ms: Long): String {
     val totalSeconds = ms / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%02d:%02d".format(minutes, seconds)
+    return "%02d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }

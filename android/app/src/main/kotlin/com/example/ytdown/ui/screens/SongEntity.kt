@@ -7,7 +7,6 @@ package com.example.ytdown.core.domain
  */
 data class SongEntity(
     val path: String,
-    
     val title: String,
     val artist: String,
     val album: String,

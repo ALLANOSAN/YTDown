@@ -12,15 +12,10 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.ytdown.providers.browserProvider
 
 /**
- * O WebView do navegador, vivo enquanto a Activity vive.
- *
- * Criado dentro da tela, ele morria a cada troca de aba: ao voltar, um
- * WebView novo abria so o ultimo endereco (ex.: a playlist) e o historico ate
- * a pesquisa sumia — "voltar" nao tinha para onde ir. Aqui a tela empresta o
- * WebView ao aparecer ([emprestar]) e devolve ao sair ([guardar]).
+ * O WebView do navegador, vivo enquanto a Activity vive. Criado na tela, morria a cada troca
+ * de aba e levava o historico; aqui a tela o empresta ([emprestar]) e devolve ([guardar]).
  */
 class NavegadorRetido(private val context: Context) {
-
     /** A tela atualiza voltar/avancar por aqui enquanto esta visivel. */
     var aoMudarHistorico: () -> Unit = {}
 
@@ -35,11 +30,7 @@ class NavegadorRetido(private val context: Context) {
         view.onResume()
     }
 
-    /**
-     * A tela saiu. Vivo e escondido, um video do YouTube continuaria tocando
-     * por cima do player do app: as midias da pagina sao pausadas e o WebView
-     * tambem.
-     */
+    /** A tela saiu: pausa as midias da pagina, senao um video do YouTube tocaria por cima do player. */
     fun guardar() {
         val view = criado ?: return
         view.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})", null)
@@ -70,8 +61,7 @@ class NavegadorRetido(private val context: Context) {
                 aoMudarHistorico()
             }
 
-            // O YouTube mobile troca de URL por JavaScript (pushState), sem
-            // onPageFinished; so este callback dispara nesses casos.
+            // O YouTube mobile troca de URL por pushState, sem onPageFinished; so este callback dispara.
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (!isReload && url != null) browserProvider.setUrl(url)
@@ -96,8 +86,6 @@ class NavegadorRetido(private val context: Context) {
 fun rememberNavegadorRetido(): NavegadorRetido {
     val context = LocalContext.current
     val navegador = remember(context) { NavegadorRetido(context) }
-    DisposableEffect(navegador) {
-        onDispose { navegador.destruir() }
-    }
+    DisposableEffect(navegador) { onDispose { navegador.destruir() } }
     return navegador
 }

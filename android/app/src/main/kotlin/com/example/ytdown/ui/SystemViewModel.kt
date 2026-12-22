@@ -54,6 +54,7 @@ class SystemViewModel @Inject constructor(
     private val renomeador: com.example.ytdown.core.business.RenomeadorDeArquivos,
     private val ytDlp: YtDlpWrapper,
     private val orchestrator: BinaryOrchestrator,
+    private val exclusao: com.example.ytdown.core.business.ExclusaoDeMusica,
     val progressBus: ProgressBus
 ) : ViewModel() {
 
@@ -119,6 +120,19 @@ class SystemViewModel @Inject constructor(
     }
     fun updateArtistBatch(oldName: String, newName: String, photo: String?) { 
         viewModelScope.launch { libraryRenamer.updateArtistInBatch(oldName, newName, photo) } 
+    }
+
+    /** "Excluir" do menu de segurar a musica: apaga do celular e da biblioteca. */
+    fun excluirMusica(song: DownloadItemEntity) {
+        viewModelScope.launch {
+            val r = exclusao.excluir(song)
+            val texto = if (r == com.example.ytdown.core.business.ExclusaoDeMusica.Resultado.EXCLUIDA) {
+                "\"${song.title}\" excluída"
+            } else {
+                "Não consegui apagar \"${song.title}\" do celular — continua na biblioteca"
+            }
+            android.widget.Toast.makeText(context, texto, android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     fun updateTrackName(song: DownloadItemEntity, newName: String) {

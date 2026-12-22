@@ -38,6 +38,16 @@ abstract class ArtworkModule {
     ): com.example.ytdown.core.business.NomesDoArtista
 
     @Binds
+    abstract fun apagadorDeArquivo(
+        impl: com.example.ytdown.core.business.ApagadorDeArquivoAndroid
+    ): com.example.ytdown.core.business.ApagadorDeArquivo
+
+    @Binds
+    abstract fun registroDaBiblioteca(
+        impl: com.example.ytdown.core.business.RegistroDaBibliotecaRoom
+    ): com.example.ytdown.core.business.RegistroDaBiblioteca
+
+    @Binds
     @Singleton
     abstract fun bibliotecaDeAudio(impl: BibliotecaDeAudioRoom): BibliotecaDeAudio
 

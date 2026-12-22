@@ -87,6 +87,7 @@ fun PlaylistDetailScreen(
     var trackToEdit by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var trackToEditArtist by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var trackToEditAlbum by remember { mutableStateOf<DownloadItemEntity?>(null) }
+    var trackToDelete by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -313,9 +314,36 @@ fun PlaylistDetailScreen(
                             headlineColor = Color.White
                         )
                     )
+                    // Separado e em vermelho: apaga o arquivo do celular.
+                    HorizontalDivider(color = TextSecondary.copy(alpha = 0.3f))
+                    ListItem(
+                        headlineContent = { Text("Excluir") },
+                        leadingContent = {
+                            Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B))
+                        },
+                        modifier = Modifier.clickable {
+                            trackToDelete = song
+                            showTrackMenu = null
+                        },
+                        colors = ListItemDefaults.colors(
+                            containerColor = Color.Transparent,
+                            headlineColor = Color(0xFFFF6B6B)
+                        )
+                    )
                 }
             },
             confirmButton = {}
+        )
+    }
+
+    trackToDelete?.let { song ->
+        com.example.ytdown.ui.components.ConfirmarExclusaoDialog(
+            musica = song,
+            onConfirmar = {
+                systemViewModel.excluirMusica(song)
+                trackToDelete = null
+            },
+            onCancelar = { trackToDelete = null },
         )
     }
 

@@ -126,6 +126,7 @@ fun LibraryScreen(
                             onEditName = { song -> systemViewModel.updateTrackName(song, song.title) },
                             onSuperFix = { song -> systemViewModel.superFixID3(song) },
                             onAddFolder = { folderPickerLauncher.launch(null) },
+                            onDelete = { song -> systemViewModel.excluirMusica(song) },
                             folders = folders.toList(),
                             onRemoveFolder = { libraryViewModel.removeFolder(it) }
                         )
@@ -155,7 +156,8 @@ fun LibraryScreen(
                     onNavigateToPlayer = onNavigateToPlayer,
                     onAddToPlaylist = { song -> songForPlaylist = song },
                     onEditName = { song -> systemViewModel.updateTrackName(song, song.title) },
-                    onSuperFix = { song -> systemViewModel.superFixID3(song) }
+                    onSuperFix = { song -> systemViewModel.superFixID3(song) },
+                    onDelete = { song -> systemViewModel.excluirMusica(song) }
                 )
             }
         }

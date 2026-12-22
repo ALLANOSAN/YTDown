@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderDelete
@@ -49,9 +50,11 @@ fun SongsList(
     onSuperFix: ((DownloadItemEntity) -> Unit)? = null,
     onAddFolder: (() -> Unit)? = null,
     folders: List<String> = emptyList(),
-    onRemoveFolder: ((String) -> Unit)? = null
+    onRemoveFolder: ((String) -> Unit)? = null,
+    onDelete: ((DownloadItemEntity) -> Unit)? = null,
 ) {
     var songMenu by remember { mutableStateOf<DownloadItemEntity?>(null) }
+    var paraExcluir by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var editingSong by remember { mutableStateOf<DownloadItemEntity?>(null) }
 
     if (songs.isEmpty()) {
@@ -256,9 +259,26 @@ fun SongsList(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = Color.White)
                         )
                     }
+                    if (onDelete != null) {
+                        HorizontalDivider(color = TextSecondary.copy(alpha = 0.3f))
+                        ListItem(
+                            headlineContent = { Text("Excluir") },
+                            leadingContent = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B)) },
+                            modifier = Modifier.clickable { paraExcluir = song; songMenu = null },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = Color(0xFFFF6B6B))
+                        )
+                    }
                 }
             },
             confirmButton = {}
+        )
+    }
+
+    paraExcluir?.let { song ->
+        com.example.ytdown.ui.components.ConfirmarExclusaoDialog(
+            musica = song,
+            onConfirmar = { onDelete?.invoke(song); paraExcluir = null },
+            onCancelar = { paraExcluir = null },
         )
     }
 

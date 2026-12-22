@@ -199,6 +199,28 @@ class MusicBrainzService internal constructor(
             // qualquer original; sem original, a coletanea ainda e melhor que
             // album vazio.
             val albuns = originais.filter { primaryType(it.release) == "album" }
+            // A duracao separa VERSOES (ao vivo, regravacao), nao lancamentos da
+            // mesma gravacao. "Is There Anybody There": o video tem 238 s e o
+            // Lovedrive 247 s, fora da tolerancia; no tempo so sobravam
+            // coletaneas e o single, e a faixa ia para eles. Sem album original
+            // nem ao vivo no tempo, vale o album original de tempo mais proximo.
+            if (albuns.isEmpty() && duracaoMs != null && duracaoMs > 0 &&
+                doArtista.none { "live" in secondaryTypes(it.release) }
+            ) {
+                val albunsOriginais = doArtistaTodos.filter { par ->
+                    primaryType(par.release) == "album" &&
+                        secondaryTypes(par.release).none { it in TIPOS_REJEITADOS } &&
+                        !deVariosArtistas(par.release)
+                }
+                if (albunsOriginais.isNotEmpty()) {
+                    return albunsOriginais.minWithOrNull(
+                        compareBy<ReleaseChoice> { par ->
+                            val dela = par.recording.optLong("length", 0L)
+                            if (dela <= 0) Long.MAX_VALUE else kotlin.math.abs(dela - duracaoMs)
+                        }.thenBy { it.release.optString("date").ifBlank { "9999" } }
+                    )
+                }
+            }
             val candidatos = albuns.ifEmpty { originais }.ifEmpty { doArtista }
             return candidatos.minByOrNull { par ->
                 // Data vazia vai para o fim: sem data nao da para provar que e a origem.

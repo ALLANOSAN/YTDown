@@ -31,6 +31,7 @@ class LastfmService @Inject constructor(
         return resolveCache("artist:$artist") {
             fetchItunesArtwork(artist, artist, entity = "musicArtist")
                 ?: fetchDeezerArtistImage(artist)
+                ?: fetchAudioDbArtistImage(artist)
         }
     }
 
@@ -41,6 +42,7 @@ class LastfmService @Inject constructor(
         return resolveCache("album:$artist:$album:${outrosNomes.joinToString("|")}") {
             fetchItunesArtwork("$artist $album", artist, entity = "album", album = album, outrosNomes = outrosNomes)
                 ?: fetchDeezerAlbumCover(artist, album, outrosNomes)
+                ?: fetchAudioDbAlbumCover(artist, album, outrosNomes)
         }
     }
 
@@ -60,6 +62,8 @@ class LastfmService @Inject constructor(
     }
 
     companion object {
+        private const val AUDIODB = "https://www.theaudiodb.com/api/v1/json/123"
+
         /**
          * iTunes e Deezer fazem busca textual: "David Carvalho Desesperado"
          * devolvia em primeiro um disco de forro de "Adriano Carvalho". So vale
@@ -91,6 +95,26 @@ class LastfmService @Inject constructor(
             outrosNomes: Collection<String>,
         ): Boolean = mesmoArtista(artistaEncontrado, artista) ||
             (mesmoAlbum(albumEncontrado, album) && outrosNomes.any { mesmoArtista(artistaEncontrado, it) })
+
+        /**
+         * Capa do TheAudioDB: so do artista (ou outro nome dele) e do album
+         * buscado. A busca do plano gratuito pede o nome exato do album.
+         */
+        internal fun capaDoAudioDb(
+            json: JsonObject,
+            artista: String,
+            album: String,
+            outrosNomes: Collection<String> = emptyList(),
+        ): String? {
+            val albuns = json.get("album")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+            return albuns.map { it.asJsonObject }
+                .firstOrNull {
+                    val disco = it.get("strAlbum")?.takeIf { v -> !v.isJsonNull }?.asString
+                    val nome = it.get("strArtist")?.takeIf { v -> !v.isJsonNull }?.asString
+                    mesmoAlbum(disco, album) && (mesmoArtista(nome, artista) || outrosNomes.any { mesmoArtista(nome, it) })
+                }
+                ?.get("strAlbumThumb")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+        }
 
         /** "Rez Band - The Main Event (HQ)" -> "Rez Band": o nome que o video da a banda. */
         fun artistaDoTitulo(titulo: String?): String? =
@@ -183,6 +207,28 @@ class LastfmService @Inject constructor(
         val url = "https://api.deezer.com/search/album?q=$query&limit=5"
         val json = fetchJson(url) ?: return null
         return capaDoDeezer(json, artist, album, outrosNomes)
+    }
+
+    /**
+     * TheAudioDB, ultima opcao: chave gratuita "123" (30 pedidos/min; a de
+     * teste nao exige cadastro). Tenta o artista e depois os outros nomes dele.
+     */
+    private suspend fun fetchAudioDbAlbumCover(artist: String, album: String, outrosNomes: Collection<String>): String? {
+        for (nome in (listOf(artist) + outrosNomes).distinct().take(3)) {
+            val url = "$AUDIODB/searchalbum.php?s=${java.net.URLEncoder.encode(nome, "UTF-8")}" +
+                "&a=${java.net.URLEncoder.encode(album, "UTF-8")}"
+            val json = fetchJson(url) ?: continue
+            capaDoAudioDb(json, artist, album, outrosNomes)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun fetchAudioDbArtistImage(artist: String): String? {
+        val json = fetchJson("$AUDIODB/search.php?s=${java.net.URLEncoder.encode(artist, "UTF-8")}") ?: return null
+        val artistas = json.get("artists")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        return artistas.map { it.asJsonObject }
+            .firstOrNull { mesmoArtista(it.get("strArtist")?.takeIf { v -> !v.isJsonNull }?.asString, artist) }
+            ?.get("strArtistThumb")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
     }
 
     private suspend fun fetchDeezerTrackCover(artist: String, title: String): String? {

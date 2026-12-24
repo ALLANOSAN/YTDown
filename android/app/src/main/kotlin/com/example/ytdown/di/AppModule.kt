@@ -5,7 +5,6 @@ import androidx.room.Room
 import androidx.work.WorkManager
 import com.example.ytdown.DownloadMetadataManager
 import com.example.ytdown.MetadataTools
-import com.example.ytdown.core.artwork.ArtworkRotationController
 import com.example.ytdown.core.audio.*
 import com.example.ytdown.core.business.*
 import com.example.ytdown.core.infrastructure.*
@@ -53,9 +52,6 @@ object AppModule {
     fun provideMetadataTools(scanner: MediaScanner): MetadataTools = MetadataTools(scanner)
 
     @Provides @Singleton
-    fun provideMediaInfoParser(): MediaInfoParser = MediaInfoParser()
-
-    @Provides @Singleton
     fun provideStorageService(): StorageService = StorageService()
 
     @Provides @Singleton
@@ -73,35 +69,11 @@ object AppModule {
         PythonEnvironment(context.filesDir, context.applicationInfo.nativeLibraryDir)
 
     @Provides @Singleton
-    fun provideYtDlpWrapper(
-        env: PythonEnvironment,
-        binaryOrchestrator: BinaryOrchestrator,
-        observabilityService: ObservabilityService,
-    ): YtDlpWrapper = YtDlpWrapper(env, binaryOrchestrator, observabilityService)
-
-    @Provides @Singleton
-    fun provideDownloadEngine(
-        ytDlp: YtDlpWrapper,
-        metadataManager: DownloadMetadataManager,
-        observabilityService: ObservabilityService,
-    ): DownloadEngine = DownloadEngine(ytDlp, metadataManager, observabilityService)
-
-    @Provides @Singleton
-    fun provideDownloadRepository(dao: DownloadDao, storage: StorageResolver): DownloadRepository =
-        DownloadRepository(dao, storage)
-
-    @Provides @Singleton
     fun provideBinaryOrchestrator(@ApplicationContext context: Context): BinaryOrchestrator =
         BinaryOrchestrator(context)
 
     @Provides @Singleton
     fun provideMusicBrainzService(): MusicBrainzService = MusicBrainzService()
-
-    @Provides @Singleton
-    fun provideCoverArtArchiveService(): CoverArtArchiveService = CoverArtArchiveService()
-
-    @Provides @Singleton
-    fun provideArtworkRotationController(): ArtworkRotationController = ArtworkRotationController()
 
     @Provides @Singleton
     fun providePlaybackController(

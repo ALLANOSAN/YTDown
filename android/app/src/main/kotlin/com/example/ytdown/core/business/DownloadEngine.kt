@@ -7,8 +7,11 @@ import com.example.ytdown.utils.MetadataUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class DownloadEngine(
+@Singleton
+class DownloadEngine @Inject constructor(
     private val ytDlp: YtDlpWrapper,
     private val metadataManager: DownloadMetadataManager,
     private val observabilityService: ObservabilityService,

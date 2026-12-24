@@ -3,9 +3,12 @@ package com.example.ytdown.core.business
 import com.example.ytdown.core.domain.*
 import com.example.ytdown.utils.MetadataUtils
 import org.json.JSONObject
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /** Parser das informações de vídeo do yt-dlp, com fallback de thumbnail. */
-class MediaInfoParser {
+@Singleton
+class MediaInfoParser @Inject constructor() {
 
     fun parseEntries(json: VideoInfoJson): List<VideoPreviewItem> {
         val data = JSONObject(json.value).optJSONObject("data") ?: return emptyList()
@@ -45,6 +48,4 @@ class MediaInfoParser {
     }
 
     fun guessArtistFromTitle(title: String): String? = MetadataUtils.guessArtistFromTitle(title)
-
-    fun guessAlbumFromTitle(title: String): String? = MetadataUtils.guessAlbumFromTitle(title)
 }

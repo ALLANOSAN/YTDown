@@ -12,13 +12,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.*
+import javax.inject.Inject
+import javax.inject.Singleton
 
 data class DownloadResult(val exitCode: ExitCode, val outputPath: String? = null)
 
 /** Resultado do probe de disponibilidade (par do check_availability Python). */
 data class AvailabilityResult(val url: String, val available: Boolean, val reason: String?)
 
-class YtDlpWrapper(
+@Singleton
+class YtDlpWrapper @Inject constructor(
     private val env: PythonEnvironment,
     private val binaryOrchestrator: BinaryOrchestrator,
     private val observabilityService: ObservabilityService,
@@ -57,9 +60,7 @@ class YtDlpWrapper(
             // %(ext)s: o yt-dlp/ffmpeg põe a extensão final e evita ".m4a.m4a".
             val outputPath = File(outputDir, "$cleanFileName.%(ext)s").absolutePath
             val progressCallback = object : PythonBridge.PythonProgressCallback {
-                override fun onProgress(percent: Int) {
-                    onProgress?.invoke(percent)
-                }
+                override fun onProgress(percent: Int) { onProgress?.invoke(percent) }
             }
             val result = JSONObject(
                 ytdown().callAttr(
@@ -169,14 +170,10 @@ class YtDlpWrapper(
     }
 
     fun checkUpdate(appFilesDir: String, forceRemote: Boolean = false): String =
-        chamarAtualizacao("Error checking yt-dlp update") {
-            ytdown().callAttr("check_yt_dlp_update", appFilesDir, forceRemote)
-        }
+        chamarAtualizacao("Error checking yt-dlp update") { ytdown().callAttr("check_yt_dlp_update", appFilesDir, forceRemote) }
 
     fun performUpdate(appFilesDir: String): String =
-        chamarAtualizacao("Error performing yt-dlp update") {
-            ytdown().callAttr("update_yt_dlp_if_needed", appFilesDir, true)
-        }
+        chamarAtualizacao("Error performing yt-dlp update") { ytdown().callAttr("update_yt_dlp_if_needed", appFilesDir, true) }
 
     private inline fun chamarAtualizacao(mensagem: String, chamada: () -> Any): String =
         try {

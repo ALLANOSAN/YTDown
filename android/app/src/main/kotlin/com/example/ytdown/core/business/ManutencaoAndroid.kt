@@ -14,13 +14,9 @@ class MemoriaDoReparoPrefs @Inject constructor(
 
     override fun conferidos(): Set<String> = prefs.getStringSet(CHAVE, emptySet()).orEmpty().toSet()
 
-    override fun marcar(id: String) {
-        prefs.edit().putStringSet(CHAVE, conferidos() + id).apply()
-    }
+    override fun marcar(id: String) = prefs.edit().putStringSet(CHAVE, conferidos() + id).apply()
 
-    override fun esquecer() {
-        prefs.edit().remove(CHAVE).apply()
-    }
+    override fun esquecer() = prefs.edit().remove(CHAVE).apply()
 
     private companion object {
         const val CHAVE = "reparo_conferidos"

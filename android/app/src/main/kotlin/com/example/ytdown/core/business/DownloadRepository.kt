@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
 import javax.inject.Inject
+import javax.inject.Singleton
 
+@Singleton
 class DownloadRepository @Inject constructor(
     private val dao: DownloadDao,
     private val storage: StorageResolver,

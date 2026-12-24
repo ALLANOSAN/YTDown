@@ -62,9 +62,7 @@ class DownloadScheduler @Inject constructor(
     }
 
     /** Reagenda todos os itens cujo status for "failed". */
-    suspend fun retryAll(items: List<DownloadItemEntity>) {
-        items.filter { it.status == "failed" }.forEach { retry(it) }
-    }
+    suspend fun retryAll(items: List<DownloadItemEntity>) = items.filter { it.status == "failed" }.forEach { retry(it) }
 
     /**
      * APPEND_OR_REPLACE, nao KEEP: com KEEP, item adicionado quando o worker ja tinha visto a fila

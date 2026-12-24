@@ -80,11 +80,7 @@ class MetadataRepairer @Inject constructor(
             // "(MTV Unplugged)" no título, mas o nome do arquivo ainda tem.
             val duracao = runCatching { enriquecedor.duracaoMs(targetPath) }.getOrNull()
             val marca = MetadataUtils.marcaDeAoVivo(item.title) ?: MetadataUtils.marcaDeAoVivo(nomeDoArquivo(item))
-            val tituloDaBusca = if (marca != null && MetadataUtils.marcaDeAoVivo(titulo) == null) {
-                "$titulo ($marca)"
-            } else {
-                titulo
-            }
+            val tituloDaBusca = if (marca != null && MetadataUtils.marcaDeAoVivo(titulo) == null) "$titulo ($marca)" else titulo
 
             var mbResult: MusicBrainzRecording? = null
             var veioPorRecusa = false

@@ -39,8 +39,6 @@ class FanArtTvService @Inject constructor() {
                 ?.optString("url")
         }
 
-    suspend fun downloadArtistImage(artistId: String): ByteArray? {
-        val imageUrl = fetchArtistImageUrl(artistId) ?: return null
-        return get(imageUrl) { it.body?.bytes() }
-    }
+    suspend fun downloadArtistImage(artistId: String): ByteArray? =
+        fetchArtistImageUrl(artistId)?.let { imageUrl -> get(imageUrl) { it.body?.bytes() } }
 }

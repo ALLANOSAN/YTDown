@@ -51,10 +51,7 @@ class LibrarySyncTest {
 
     @Test
     fun `nao propaga sentinela do enrichment`() {
-        val merged = LibrarySync.merge(
-            download(),
-            song(title = "Unknown", artist = "Desconhecido", album = "YTDown")
-        )
+        val merged = LibrarySync.merge(download(), song(title = "Unknown", artist = "Desconhecido", album = "YTDown"))
         assertEquals("Titulo Antigo", merged.title)
         assertEquals("Artista Antigo", merged.artist)
         assertEquals("Album Antigo", merged.album)
@@ -69,10 +66,7 @@ class LibrarySyncTest {
         assertEquals("/nova.jpg", comCapa.albumArtPath)
         assertEquals("/novo.jpg", comCapa.artistArtPath)
 
-        val semCapa = LibrarySync.merge(
-            download(albumArtPath = "/velha.jpg", artistArtPath = "/velho.jpg"),
-            song()
-        )
+        val semCapa = LibrarySync.merge(download(albumArtPath = "/velha.jpg", artistArtPath = "/velho.jpg"), song())
         assertEquals("/velha.jpg", semCapa.albumArtPath)
         assertEquals("/velho.jpg", semCapa.artistArtPath)
     }
@@ -89,10 +83,7 @@ class LibrarySyncTest {
 
     @Test
     fun `enrichment vazio sobre banco vazio nao inventa valor`() {
-        val merged = LibrarySync.merge(
-            download(artist = null, album = null),
-            song(artist = "", album = "")
-        )
+        val merged = LibrarySync.merge(download(artist = null, album = null), song(artist = "", album = ""))
         assertEquals(null, merged.artist)
         assertEquals(null, merged.album)
     }

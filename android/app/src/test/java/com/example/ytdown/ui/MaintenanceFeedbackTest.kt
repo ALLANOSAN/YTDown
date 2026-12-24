@@ -51,9 +51,7 @@ class MaintenanceFeedbackTest {
      */
     @Test
     fun `arquivo inalcancavel nao e contado como falha`() {
-        val msg = MaintenanceFeedback.reparo(
-            total = 626, repaired = 0, skipped = 0, failed = 0, semArquivo = 626
-        )
+        val msg = MaintenanceFeedback.reparo(total = 626, repaired = 0, skipped = 0, failed = 0, semArquivo = 626)
         assertFalse("nao pode dizer que falhou: $msg", msg.contains("falharam"))
         assertTrue("deveria explicar o motivo: $msg", msg.contains("626"))
         assertTrue("deveria citar arquivo: $msg", msg.contains("arquivo", ignoreCase = true))
@@ -61,9 +59,7 @@ class MaintenanceFeedbackTest {
 
     @Test
     fun `mistura de resultados aparece separada`() {
-        val msg = MaintenanceFeedback.reparo(
-            total = 10, repaired = 4, skipped = 3, failed = 1, semArquivo = 2
-        )
+        val msg = MaintenanceFeedback.reparo(total = 10, repaired = 4, skipped = 3, failed = 1, semArquivo = 2)
         assertTrue(msg, msg.contains("4 de 10"))
         assertTrue(msg, msg.contains("3 já estavam completas"))
         assertTrue(msg, msg.contains("1 falharam"))
@@ -88,9 +84,7 @@ class MaintenanceFeedbackTest {
      */
     @Test
     fun `MusicBrainz sem resposta pede para tentar de novo`() {
-        val msg = MaintenanceFeedback.reparo(
-            total = 10, repaired = 0, skipped = 2, failed = 0, semResposta = 8,
-        )
+        val msg = MaintenanceFeedback.reparo(total = 10, repaired = 0, skipped = 2, failed = 0, semResposta = 8)
         assertFalse("nao pode dizer que nada precisa ser feito: $msg", msg.startsWith("Nada a fazer"))
         assertTrue("deveria pedir nova tentativa: $msg", msg.contains("8 sem resposta do MusicBrainz"))
     }
@@ -108,9 +102,7 @@ class MaintenanceFeedbackTest {
     /** Sem isto "3 de 10 reparadas" nao fecha a conta com o resto da biblioteca. */
     @Test
     fun `faixas que o MusicBrainz nao conhece aparecem na mensagem`() {
-        val msg = MaintenanceFeedback.reparo(
-            total = 10, repaired = 3, skipped = 2, failed = 0, naoEncontradas = 5,
-        )
+        val msg = MaintenanceFeedback.reparo(total = 10, repaired = 3, skipped = 2, failed = 0, naoEncontradas = 5)
         assertTrue("deveria citar as nao encontradas: $msg", msg.contains("5 não encontradas no MusicBrainz"))
     }
 

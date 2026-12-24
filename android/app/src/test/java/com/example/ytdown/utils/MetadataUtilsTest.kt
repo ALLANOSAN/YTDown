@@ -111,9 +111,7 @@ class MetadataUtilsTest {
     @Test
     fun `titulo com lixo de nome de arquivo precisa de reparo`() {
         assertTrue(
-            MetadataUtils.needsMetadataRepair(
-                "02 Get Back To The Bible(m4a 128k)", "Petra", "Petra", hasArtwork = true
-            )
+            MetadataUtils.needsMetadataRepair("02 Get Back To The Bible(m4a 128k)", "Petra", "Petra", hasArtwork = true)
         )
         assertTrue(MetadataUtils.needsMetadataRepair("01. Song Name", "A", "B", hasArtwork = true))
         assertTrue(MetadataUtils.needsMetadataRepair("Song [320kbps]", "A", "B", hasArtwork = true))
@@ -229,9 +227,7 @@ class MetadataUtilsTest {
     @Test
     fun `titulo com rotulo de faixa e marcado para reparo`() {
         assertTrue(
-            MetadataUtils.needsMetadataRepair(
-                "Track 07 My Love", "Whitecross", "Triumphant Return", hasArtwork = true
-            )
+            MetadataUtils.needsMetadataRepair("Track 07 My Love", "Whitecross", "Triumphant Return", hasArtwork = true)
         )
     }
 

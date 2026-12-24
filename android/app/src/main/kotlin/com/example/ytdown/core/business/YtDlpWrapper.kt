@@ -78,6 +78,8 @@ class YtDlpWrapper @Inject constructor(
                     options.format,
                     progressCallback,
                     options.conexoes,
+                    // credencial_json: logo depois de partes (contrato com download.py).
+                    options.credencial?.paraJson(),
                 ).toString(),
             )
             val success = result.optBoolean("success", false)

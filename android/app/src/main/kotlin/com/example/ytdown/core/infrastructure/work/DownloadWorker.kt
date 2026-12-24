@@ -11,6 +11,8 @@ import com.example.ytdown.core.business.DownloadEngine
 import com.example.ytdown.core.business.DownloadRepository
 import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.infrastructure.NotificationHelper
+import com.example.ytdown.core.youtube.FornecedorDePoToken
+import com.example.ytdown.core.youtube.IdDoVideo
 import com.example.ytdown.services.StorageService
 import com.example.ytdown.utils.LocalLogger
 import dagger.assisted.Assisted
@@ -27,6 +29,7 @@ constructor(
     private val repository: DownloadRepository,
     private val engine: DownloadEngine,
     private val preferencias: PreferenciasDeDownload,
+    private val poToken: FornecedorDePoToken,
 ) : CoroutineWorker(context, params) {
 
     private val notificationHelper = NotificationHelper(context)
@@ -92,15 +95,19 @@ constructor(
         val id = item.id
         val title = item.title.ifBlank { "Download" }
         val metadata = MediaMetadata(MediaTitle(title), ArtistName(item.artist ?: ""), AlbumName(item.album ?: ""))
+        progressos[id] = 0
+        notificationHelper.mostrarMusica(id, title, 0)
+
+        // PO token do BotGuard (como o SnapTube): passa pelo bot-check do IP marcado. Sem ele (null,
+        // timeout de 15 s) o yt-dlp tenta sozinho, como antes.
+        val credencial = IdDoVideo.de(item.url)?.let { poToken.obter(it) }
         val downloadOptions = DownloadOptions(
             type = if (item.type == 0) DownloadType.AUDIO else DownloadType.VIDEO,
             format = item.format.ifBlank { "mp3" },
             quality = item.quality.ifBlank { "192" },
             conexoes = preferencias.conexoes,
+            credencial = credencial,
         )
-
-        progressos[id] = 0
-        notificationHelper.mostrarMusica(id, title, 0)
 
         // Sempre no cache privado (fora dele o Python levava Permission Denied), uma pasta por musica:
         // baixando varias juntas, duas com o mesmo nome se sobrescreveriam na pasta comum.

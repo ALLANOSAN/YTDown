@@ -79,3 +79,9 @@
     public static int v(...);
     public static int i(...);
 }
+
+# Ponte do BotGuard (PoTokenPelaWebView): a pagina chama estes metodos pelo nome; sem a regra o R8
+# renomeia/remove e o PO token nunca volta no release.
+-keepclassmembers class com.example.ytdown.core.youtube.MinterDoBotGuard$Ponte {
+    @android.webkit.JavascriptInterface <methods>;
+}

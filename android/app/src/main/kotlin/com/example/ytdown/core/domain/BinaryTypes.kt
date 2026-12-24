@@ -43,6 +43,8 @@ data class DownloadOptions(
     val format: String, // Ex: "mp3", "mp4"
     val quality: String, // Ex: "192", "1080p"
     val conexoes: Int = 4, // por arquivo (PreferenciasDeDownload); 1 = download normal do yt-dlp
+    // PO token do BotGuard; null = o yt-dlp segue sozinho. O toString dela não vaza o token.
+    val credencial: com.example.ytdown.core.youtube.CredencialDoYouTube? = null,
 )
 
 enum class DownloadType(val value: String) {

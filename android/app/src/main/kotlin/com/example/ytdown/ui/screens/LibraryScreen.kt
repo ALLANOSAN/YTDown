@@ -1,5 +1,6 @@
 package com.example.ytdown.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -47,8 +48,9 @@ fun LibraryScreen(
     val playlists by systemViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val recentSearches by libraryViewModel.recentSearches.collectAsStateWithLifecycle()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var searchQuery by remember { mutableStateOf("") }
+    // rememberSaveable: com remember, entrar num album e voltar recriava a tela na aba 0 (Artistas).
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
 
     var editingItem by remember { mutableStateOf<EditingMetadata?>(null) }

@@ -111,7 +111,8 @@ def _extrair_e_baixar(ydl, url, partes, ao_progredir, ca_cert=None):
 
 
 def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_progredir, ca_cert=None):
-    """Com o PO token da WebView: pedido direto ao player (~0,2 s) no lugar do extract_info (~3 s).
+    """Pedido direto ao player (~0,2 s) no lugar do extract_info (~3 s), com o PO token da WebView
+    se houver (sem ele, so os clientes que nao exigem token).
 
     O acabamento e o mesmo do _extrair_e_baixar: baixa em [partes] conexoes no nome que o
     yt-dlp daria, roda o FixupM4a e entrega a info (com um formato so) ao process_ie_result,
@@ -419,8 +420,8 @@ def download_video(
     credencial_json=None,
 ):
     """[credencial_json]: {"visitor_data", "po_token_gvs", "po_token_player"} gerado pela WebView
-    BotGuard no Kotlin, ou None. Com ela tenta primeiro o caminho rapido (innertube.py) e, na volta
-    ao yt-dlp, passa os tokens pelo extractor_args. Sem ela o download e o de sempre."""
+    BotGuard no Kotlin, ou None. Audio tenta primeiro o caminho rapido (innertube.py), com ou sem
+    ela; com ela, a volta ao yt-dlp leva os tokens pelo extractor_args."""
     ChaquopyLogger.info(f"Iniciando download_video: {url}", category="FLOW")
     credencial = innertube.ler_credencial(credencial_json)
 
@@ -507,8 +508,14 @@ def download_video(
     try:
         ChaquopyLogger.info("Preparando módulo yt-dlp...", category="FLOW")
         modulo = _get_yt_dlp_module(app_files_dir)
-        # Caminho rapido so para audio com ffmpeg (o FixupM4a e a extracao precisam dele).
-        rapido = bool(credencial) and format_type == "audio" and has_ffmpeg
+        # Caminho rapido so para audio com ffmpeg (o FixupM4a e a extracao precisam dele), com
+        # ou sem credencial: ios_producer da o 140 sem token, e qualquer recusa (sem URL, login,
+        # anuncio sem prazo, Range negado) cai no yt-dlp abaixo.
+        # Com cookies.txt importado tambem: o pedido direto e anonimo (nao usa os cookies), mas
+        # video que so abre logado vem LOGIN_REQUIRED/UNPLAYABLE e cai no yt-dlp, que usa o
+        # cookiefile; o que abre anonimo da o mesmo 140/251 que a conta daria. Custo do erro:
+        # um POST de ~0,2 s.
+        rapido = format_type == "audio" and has_ffmpeg
         if credencial:
             argumentos = innertube.argumentos_do_extrator(credencial, innertube.clientes_do_yt_dlp(modulo))
             for chave, valor in argumentos.items():

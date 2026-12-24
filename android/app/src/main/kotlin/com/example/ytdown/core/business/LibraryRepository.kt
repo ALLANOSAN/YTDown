@@ -1,6 +1,5 @@
 package com.example.ytdown.core.business
 
-import com.example.ytdown.DownloadMetadataManager
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.infrastructure.persistence.DownloadDao
 import com.example.ytdown.core.infrastructure.persistence.LibraryDao
@@ -13,21 +12,7 @@ import javax.inject.Singleton
 class LibraryRepository @Inject constructor(
     private val libraryDao: LibraryDao,
     private val downloadDao: DownloadDao,
-    private val metadataManager: DownloadMetadataManager,
 ) {
-    // Favoritos
-    fun getFavorites(): Flow<List<FavoriteEntity>> = libraryDao.getAllFavorites()
-
-    suspend fun toggleFavorite(favorite: FavoriteEntity) {
-        if (libraryDao.isFavorite(favorite.id)) {
-            libraryDao.deleteFavorite(favorite)
-        } else {
-            libraryDao.insertFavorite(favorite)
-        }
-    }
-
-    suspend fun isFavorite(id: String): Boolean = libraryDao.isFavorite(id)
-
     // Histórico
     fun getRecentSearches(): Flow<List<String>> = libraryDao.getRecentSearches()
 

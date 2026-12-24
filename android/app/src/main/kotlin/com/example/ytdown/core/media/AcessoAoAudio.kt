@@ -18,11 +18,9 @@ enum class AcessoAoAudio {
          * So m4a sadio vai pelo descritor. mp3 pela copia (o Mutagen grava ID3 num arquivo aberto sem
          * encolher a tag), m4a com ID3 colado pela copia (e ela que recorta) e, na duvida, copia.
          */
-        fun decidir(cabecalho: ByteArray): AcessoAoAudio =
-            if (CabecalhoDeAudio.extensao(cabecalho) == "m4a" && CabecalhoDeAudio.inicioDoMp4(cabecalho) == null) {
-                DESCRITOR
-            } else {
-                COPIA
-            }
+        fun decidir(cabecalho: ByteArray): AcessoAoAudio {
+            val m4aSadio = CabecalhoDeAudio.extensao(cabecalho) == "m4a" && CabecalhoDeAudio.inicioDoMp4(cabecalho) == null
+            return if (m4aSadio) DESCRITOR else COPIA
+        }
     }
 }

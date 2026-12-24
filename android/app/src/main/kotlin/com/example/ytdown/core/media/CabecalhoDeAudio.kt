@@ -36,9 +36,7 @@ object CabecalhoDeAudio {
     }
 
     private fun fimDaTagId3(b: ByteArray): Int? {
-        if (b.size < 10 || b[0] != 'I'.code.toByte() || b[1] != 'D'.code.toByte() || b[2] != '3'.code.toByte()) {
-            return null
-        }
+        if (b.size < 10 || String(b, 0, 3, Charsets.ISO_8859_1) != "ID3") return null
         val tamanho = ((b[6].toInt() and 0x7f) shl 21) or ((b[7].toInt() and 0x7f) shl 14) or
             ((b[8].toInt() and 0x7f) shl 7) or (b[9].toInt() and 0x7f)
         val rodape = if (b[5].toInt() and 0x10 != 0) 10 else 0

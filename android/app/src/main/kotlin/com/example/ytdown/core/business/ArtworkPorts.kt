@@ -45,9 +45,7 @@ interface MemoriaDoReparo {
 class MemoriaDoReparoEmMemoria : MemoriaDoReparo {
     private val ids = mutableSetOf<String>()
     override fun conferidos(): Set<String> = ids.toSet()
-    override fun marcar(id: String) {
-        ids += id
-    }
+    override fun marcar(id: String) { ids += id }
     override fun esquecer() = ids.clear()
 }
 
@@ -125,12 +123,11 @@ class CoverSourcePadrao @Inject constructor(
 
     private fun baixar(url: String): ByteArray? =
         try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) YTDown/1.0")
-            conn.connectTimeout = 10000
-            conn.readTimeout = 10000
-            conn.doInput = true
-            conn.connect()
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) YTDown/1.0")
+                connectTimeout = 10000
+                readTimeout = 10000
+            }
             conn.inputStream.readBytes().takeIf { it.isNotEmpty() }
         } catch (e: Exception) {
             LocalLogger.error("Erro ao baixar capa alternativa: ${e.message}", tag = "CoverSource")

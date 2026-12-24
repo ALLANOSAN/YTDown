@@ -101,18 +101,14 @@ class DiscogsService internal constructor(
         val id = (0 until resultados.length()).map { resultados.getJSONObject(it) }
             .firstOrNull { MetadataUtils.chaveDeArtista(it.optString("title")) == chave }
             ?.optLong("id")
-        if (id == null) {
-            variacoes[chave] = emptyList()
-            return emptyList()
-        }
+            ?: return emptyList<String>().also { variacoes[chave] = it }
 
         delay(INTERVALO_MS)
         val pagina = buscarJson("$BASE/artists/$id") ?: return emptyList()
-        val nomes = pagina.optJSONArray("namevariations")
+        return pagina.optJSONArray("namevariations")
             ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
             .orEmpty()
-        variacoes[chave] = nomes
-        return nomes
+            .also { variacoes[chave] = it }
     }
 
     /** O corpo JSON de uma resposta 2xx; null em erro HTTP, queda de rede ou corpo ilegivel. */

@@ -130,12 +130,7 @@ object MetadataUtils {
      * [cleanFilenameTitle] muda ainda é nome de arquivo. Título legítimo não muda, senão
      * todo scan reprocessaria a biblioteca e martelaria o MusicBrainz.
      */
-    fun needsMetadataRepair(
-        title: String?,
-        artist: String?,
-        album: String?,
-        hasArtwork: Boolean
-    ): Boolean {
+    fun needsMetadataRepair(title: String?, artist: String?, album: String?, hasArtwork: Boolean): Boolean {
         if (!hasArtwork || isUnknownMetadata(title) || isUnknownMetadata(artist) || isUnknownMetadata(album)) {
             return true
         }
@@ -149,13 +144,12 @@ object MetadataUtils {
      */
     private val palavraAoVivo = Regex("""\b(mtv unplugged|unplugged|live|ao vivo|en vivo|acústico|acustico)\b""", RegexOption.IGNORE_CASE)
     private val grupoAoVivo = Regex("""\s*[(\[]([^)\]]*)[)\]]""")
-    private val segmentoAoVivo = Regex("""\s+-\s+([^-]+)$""")
 
     /** O texto da marca ao vivo ("MTV Unplugged"), ou null se o titulo nao tem. */
     fun marcaDeAoVivo(title: String?): String? {
         if (title.isNullOrBlank()) return null
         val grupos = grupoAoVivo.findAll(title).map { it.groupValues[1] } +
-            listOfNotNull(segmentoAoVivo.find(title)?.groupValues?.get(1))
+            listOfNotNull(trailingSegmentPattern.find(title)?.groupValues?.get(1))
         return grupos.firstOrNull { palavraAoVivo.containsMatchIn(it) }?.trim()
     }
 
@@ -164,7 +158,7 @@ object MetadataUtils {
         var t = grupoAoVivo.replace(title) { m ->
             if (palavraAoVivo.containsMatchIn(m.groupValues[1])) "" else m.value
         }.trim()
-        segmentoAoVivo.find(t)?.let { m ->
+        trailingSegmentPattern.find(t)?.let { m ->
             if (palavraAoVivo.containsMatchIn(m.groupValues[1])) t = t.substring(0, m.range.first).trim()
         }
         return t.ifBlank { title.trim() }
@@ -283,24 +277,14 @@ object MetadataUtils {
 
     private val youtubeChannelSuffix = Regex("""(?:\s+-\s+Topic|\s*VEVO)$""", RegexOption.IGNORE_CASE)
 
-    fun isUnknownMetadata(value: String?): Boolean {
-        val normalized = (value ?: "").trim().lowercase()
-        return normalized.isEmpty() || normalized in baseUnknownValues
-    }
+    fun isUnknownMetadata(value: String?): Boolean =
+        (value ?: "").trim().lowercase().let { it.isEmpty() || it in baseUnknownValues }
 
     /**
      * Title Case ("numb" -> "Numb"), só em palavra que veio inteira em minúsculas: o guard
      * antigo fazia "AC/DC" virar "Ac/dc" e "MGMT" virar "Mgmt".
      */
-    fun toTitleCase(input: String): String {
-        if (input.isBlank()) return input
-        return input.split(" ").joinToString(" ") { word ->
-            val firstChar = word.firstOrNull()
-            if (firstChar != null && firstChar.isLowerCase() && word.none { it.isUpperCase() }) {
-                word.replaceFirstChar { it.titlecase() }
-            } else {
-                word
-            }
-        }
+    fun toTitleCase(input: String): String = input.split(" ").joinToString(" ") { word ->
+        if (word.firstOrNull()?.isLowerCase() == true && word.none { it.isUpperCase() }) word.replaceFirstChar { it.titlecase() } else word
     }
 }

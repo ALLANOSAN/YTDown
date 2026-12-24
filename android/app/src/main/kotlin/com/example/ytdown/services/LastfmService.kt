@@ -119,14 +119,11 @@ class LastfmService @Inject constructor(
             artista: String,
             album: String? = null,
             outrosNomes: Collection<String> = emptyList(),
-        ): String? {
-            val results = json.getAsJsonArray("results") ?: return null
-            return results.map { it.asJsonObject }
-                .filter { doArtista(it["artistName"]?.asString, it["collectionName"]?.asString, artista, album, outrosNomes) }
-                .firstNotNullOfOrNull { it["artworkUrl100"]?.asString?.takeIf { url -> url.isNotBlank() } }
-                // Upscale de 100x100 para 300x300 (qualidade melhor pro display)
-                ?.replace("100x100bb", "300x300bb")
-        }
+        ): String? = json.getAsJsonArray("results")?.map { it.asJsonObject }.orEmpty()
+            .filter { doArtista(it["artistName"]?.asString, it["collectionName"]?.asString, artista, album, outrosNomes) }
+            .firstNotNullOfOrNull { it["artworkUrl100"]?.asString?.takeIf { url -> url.isNotBlank() } }
+            // Upscale de 100x100 para 300x300 (qualidade melhor pro display)
+            ?.replace("100x100bb", "300x300bb")
 
         /** Busca de album traz `cover_big` na raiz; busca de faixa, dentro de `album`. */
         internal fun capaDoDeezer(
@@ -134,17 +131,14 @@ class LastfmService @Inject constructor(
             artista: String,
             album: String? = null,
             outrosNomes: Collection<String> = emptyList(),
-        ): String? {
-            val data = json.getAsJsonArray("data") ?: return null
-            return data.map { it.asJsonObject }
-                .firstOrNull {
-                    // Busca de album: o titulo e o do disco; busca de faixa: fica em album.title.
-                    val disco = it.get("title")?.asString?.takeIf { _ -> it.has("cover_big") }
-                        ?: it.getAsJsonObject("album")?.get("title")?.asString
-                    doArtista(it.getAsJsonObject("artist")?.get("name")?.asString, disco, artista, album, outrosNomes)
-                }
-                ?.let { it.getAsJsonObject("album")?.get("cover_big")?.asString ?: it.get("cover_big")?.asString }
-        }
+        ): String? = json.getAsJsonArray("data")?.map { it.asJsonObject }.orEmpty()
+            .firstOrNull {
+                // Busca de album: o titulo e o do disco; busca de faixa: fica em album.title.
+                val disco = it.get("title")?.asString?.takeIf { _ -> it.has("cover_big") }
+                    ?: it.getAsJsonObject("album")?.get("title")?.asString
+                doArtista(it.getAsJsonObject("artist")?.get("name")?.asString, disco, artista, album, outrosNomes)
+            }
+            ?.let { it.getAsJsonObject("album")?.get("cover_big")?.asString ?: it.get("cover_big")?.asString }
     }
 
     private suspend fun fetchJson(url: String): JsonObject? {
@@ -173,18 +167,14 @@ class LastfmService @Inject constructor(
         entity: String,
         album: String? = null,
         outrosNomes: Collection<String> = emptyList(),
-    ): String? {
-        val json = fetchJson("https://itunes.apple.com/search?term=${enc(term)}&entity=$entity&limit=8") ?: return null
-        return capaDoItunes(json, artist, album, outrosNomes)
-    }
+    ): String? = fetchJson("https://itunes.apple.com/search?term=${enc(term)}&entity=$entity&limit=8")
+        ?.let { capaDoItunes(it, artist, album, outrosNomes) }
 
-    private suspend fun fetchDeezerArtistImage(artist: String): String? {
-        val json = fetchJson("$DEEZER/artist?q=${enc(artist)}&limit=5") ?: return null
-        val data = json.getAsJsonArray("data") ?: return null
-        return data.map { it.asJsonObject }
-            .firstOrNull { mesmoArtista(it.get("name")?.asString, artist) }
+    private suspend fun fetchDeezerArtistImage(artist: String): String? =
+        fetchJson("$DEEZER/artist?q=${enc(artist)}&limit=5")?.getAsJsonArray("data")
+            ?.map { it.asJsonObject }
+            ?.firstOrNull { mesmoArtista(it.get("name")?.asString, artist) }
             ?.get("picture_big")?.asString
-    }
 
     /** TheAudioDB, ultima opcao: chave gratuita "123" (30 pedidos/min). Tenta o artista e depois os outros nomes dele. */
     private suspend fun fetchAudioDbAlbumCover(artist: String, album: String, outrosNomes: Collection<String>): String? {
@@ -195,10 +185,8 @@ class LastfmService @Inject constructor(
         return null
     }
 
-    private suspend fun fetchAudioDbArtistImage(artist: String): String? {
-        val json = fetchJson("$AUDIODB/search.php?s=${enc(artist)}") ?: return null
-        return json.get("artists").objetos()
+    private suspend fun fetchAudioDbArtistImage(artist: String): String? =
+        fetchJson("$AUDIODB/search.php?s=${enc(artist)}")?.get("artists").objetos()
             .firstOrNull { mesmoArtista(it.texto("strArtist"), artist) }
             ?.texto("strArtistThumb")?.takeIf { it.isNotBlank() }
-    }
 }

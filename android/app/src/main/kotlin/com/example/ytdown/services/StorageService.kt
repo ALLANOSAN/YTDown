@@ -184,8 +184,7 @@ class StorageService @javax.inject.Inject constructor() {
         val pending = pendingSafExport ?: return
         pendingSafExport = null
         try {
-            val sourceFile = File(pending.value)
-            if (sourceFile.exists()) copyTo(context, sourceFile, uri)
+            File(pending.value).takeIf { it.exists() }?.let { copyTo(context, it, uri) }
         } catch (e: Exception) {
             LocalLogger.error("Erro ao completar SAF export: ${e.message}", e)
         }

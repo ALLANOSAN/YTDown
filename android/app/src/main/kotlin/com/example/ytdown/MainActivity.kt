@@ -31,18 +31,11 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: DownloadViewModel by viewModels()
 
-    @Inject
-    lateinit var sharingIntentService: SharingIntentService
+    @Inject lateinit var sharingIntentService: SharingIntentService
+    @Inject lateinit var playbackController: PlaybackController
+    @Inject lateinit var metadataExtractor: MetadataExtractor
 
-    @Inject
-    lateinit var playbackController: PlaybackController
-
-    @Inject
-    lateinit var metadataExtractor: MetadataExtractor
-
-    private val requestPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted: Boolean ->
+    private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
         LocalLogger.debug("Permissão de notificação concedida: $isGranted", tag = "MainActivity")
     }
 

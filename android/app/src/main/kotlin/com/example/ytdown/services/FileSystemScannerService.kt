@@ -121,11 +121,8 @@ class FileSystemScannerService @Inject constructor(
         known: MutableSet<Pair<String, Long>>
     ) {
         val title = MetadataUtils.cleanFilenameTitle(nameWithoutExtension)
-        val existingMeta = pythonMetadataBridge.readExistingMetadata(path)
-        val metaTitle = existingMeta["title"]
-        val metaArtist = existingMeta["artist"]
-        val metaAlbum = existingMeta["album"]
-        val hasExistingMeta = !metaTitle.isNullOrBlank() && !metaArtist.isNullOrBlank() && !metaAlbum.isNullOrBlank()
+        val meta = pythonMetadataBridge.readExistingMetadata(path)
+            .takeIf { m -> listOf("title", "artist", "album").all { !m[it].isNullOrBlank() } }
 
         // Só deduplica (mesmo título e tamanho) quando dá pra comparar o tamanho. Em SAF o
         // critério caía para "mesmo título" e a segunda "Intro" de outro álbum sumia.
@@ -135,7 +132,7 @@ class FileSystemScannerService @Inject constructor(
         val item = DownloadItemEntity(
             id = "orphan_${UUID.randomUUID().toString().take(8)}",
             url = "",
-            title = if (hasExistingMeta) metaTitle else MetadataUtils.toTitleCase(title),
+            title = meta?.get("title") ?: MetadataUtils.toTitleCase(title),
             type = 0,
             format = extension,
             quality = "128",
@@ -143,8 +140,8 @@ class FileSystemScannerService @Inject constructor(
             status = "completed",
             progress = 1.0,
             createdAt = lastModified,
-            artist = if (hasExistingMeta) metaArtist else (MetadataUtils.guessArtistFromTitle(title) ?: "Desconhecido"),
-            album = if (hasExistingMeta) metaAlbum else "YTDown"
+            artist = meta?.get("artist") ?: MetadataUtils.guessArtistFromTitle(title) ?: "Desconhecido",
+            album = meta?.get("album") ?: "YTDown"
         )
         downloadDao.upsert(item)
 
@@ -185,9 +182,8 @@ class FileSystemScannerService @Inject constructor(
             return@withContext 0
         }
         val stale = downloadDao.getAllDownloadsSync().filter { item ->
-            val outputPath = item.outputPath
-            item.status == "completed" && item.url.isNullOrBlank() && outputPath.isNotBlank() &&
-                !outputPath.startsWith("content://") && !File(outputPath).exists()
+            item.status == "completed" && item.url.isNullOrBlank() && item.outputPath.isNotBlank() &&
+                !item.outputPath.startsWith("content://") && !File(item.outputPath).exists()
         }
         stale.forEach { item ->
             downloadDao.delete(item)
@@ -240,12 +236,8 @@ class FileSystemScannerService @Inject constructor(
     }
 
     /** Scan completo: registra órfãos, repara links quebrados e remove entradas obsoletas. */
-    suspend fun fullSync(onProgress: (String) -> Unit = {}): Triple<Int, Int, Int> {
-        val registered = scanAndRegisterOrphans(onProgress)
-        val repaired = repairDownloadedItems()
-        val removed = removeStaleEntries()
-        return Triple(registered, repaired, removed)
-    }
+    suspend fun fullSync(onProgress: (String) -> Unit = {}): Triple<Int, Int, Int> =
+        Triple(scanAndRegisterOrphans(onProgress), repairDownloadedItems(), removeStaleEntries())
 
     private companion object {
         const val TAG = "FileSystemScanner"

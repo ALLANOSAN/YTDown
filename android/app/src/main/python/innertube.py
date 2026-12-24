@@ -58,15 +58,38 @@ def id_do_video(url):
     return achado.group(1) if achado else None
 
 
+# Marca posta em cada cliente por clientes_do_yt_dlp: o token da WebView vale para ele?
+ACEITA_TOKEN_WEB = "_YTDOWN_ACEITA_TOKEN_WEB"
+
+
 def clientes_do_yt_dlp(modulo):
-    """INNERTUBE_CLIENTS do pacote yt-dlp carregado (o atualizado em runtime, se houver), ou {}."""
+    """INNERTUBE_CLIENTS do pacote yt-dlp carregado (o atualizado em runtime, se houver), ou {}.
+
+    Cada cliente vem numa copia rasa com ACEITA_TOKEN_WEB: o token da WebView e um WebPO
+    (BotGuard da web) e so vale para os clientes do WEBPO_CLIENTS do yt-dlp (WEB, MWEB,
+    TVHTML5...); para android/ios ele nao prova nada. Sem a lista, nenhum cliente recebe token.
+    """
     try:
-        base = importlib.import_module(f"{modulo.__name__}.extractor.youtube._base")
-        clientes = base.INNERTUBE_CLIENTS
-        return clientes if isinstance(clientes, dict) else {}
+        pacote = modulo.__name__
+        clientes = importlib.import_module(f"{pacote}.extractor.youtube._base").INNERTUBE_CLIENTS
+        if not isinstance(clientes, dict):
+            return {}
     except Exception as e:
         ChaquopyLogger.debug(f"Clientes do yt-dlp indisponiveis ({e})", category="NETWORK")
         return {}
+    try:
+        webpo = set(importlib.import_module(f"{pacote}.extractor.youtube.pot.utils").WEBPO_CLIENTS)
+    except Exception as e:
+        ChaquopyLogger.debug(f"WEBPO_CLIENTS indisponivel ({e}); token nao vai para nenhum cliente", category="NETWORK")
+        webpo = set()
+    return {
+        nome: {**cfg, ACEITA_TOKEN_WEB: _nome_do_cliente(cfg) in webpo}
+        for nome, cfg in clientes.items() if isinstance(cfg, dict)
+    }
+
+
+def _nome_do_cliente(cfg):
+    return ((cfg.get("INNERTUBE_CONTEXT") or {}).get("client") or {}).get("clientName")
 
 
 def _politica_gvs_https(cfg):
@@ -81,21 +104,26 @@ def _pede(politica):
     return bool(politica and (politica.required or politica.recommended))
 
 
+def _token_para(cfg, credencial, chave):
+    """O token [chave] da credencial, se ele vale para este cliente (WebPO); senao None."""
+    return credencial.get(chave) if cfg.get(ACEITA_TOKEN_WEB) else None
+
+
 def _exige_gvs(cfg, credencial):
     """Igual ao gvs_pot_required do yt-dlp (sem o caso premium: o pedido e anonimo)."""
     politica = _politica_gvs_https(cfg)
     if not (politica and politica.required):
         return False
-    return not (politica.not_required_with_player_token and credencial.get("po_token_player"))
+    return not (politica.not_required_with_player_token and _token_para(cfg, credencial, "po_token_player"))
 
 
 def _usa_token_de_player(cfg, credencial):
-    return bool(credencial.get("po_token_player")) and _pede(cfg.get("PLAYER_PO_TOKEN_POLICY"))
+    return bool(_token_para(cfg, credencial, "po_token_player")) and _pede(cfg.get("PLAYER_PO_TOKEN_POLICY"))
 
 
 def _pot_para(cfg, credencial):
-    """Token GVS que vai como `pot` na URL: so para cliente cuja politica pede um."""
-    return credencial.get("po_token_gvs") if _pede(_politica_gvs_https(cfg)) else None
+    """Token GVS que vai como `pot` na URL: so para cliente WebPO cuja politica pede um."""
+    return _token_para(cfg, credencial, "po_token_gvs") if _pede(_politica_gvs_https(cfg)) else None
 
 
 def ordem_dos_clientes(clientes, credencial):
@@ -103,13 +131,14 @@ def ordem_dos_clientes(clientes, credencial):
 
     Entra so quem da URL pronta sem JS (REQUIRE_JS_PLAYER falso: web/mweb/tv mandam
     signatureCipher e o desafio `n`, que o aparelho nao resolve sem motor de JavaScript),
-    sem login (REQUIRE_AUTH) e cuja politica de GVS a credencial satisfaz.
+    sem login (REQUIRE_AUTH) e cuja politica de GVS a credencial satisfaz -- contando so
+    o token que vale para o cliente (ACEITA_TOKEN_WEB).
 
-    Primeiro os que nao exigem token (hoje ios_producer e visionos): medido em 24/12/2026,
-    ios_producer devolveu o 140 com URL direta sem token nenhum, e eles nao dependem de o
-    YouTube aceitar, num cliente de app, o token gerado pelo BotGuard da WebView. Depois os
-    que precisam do token (android, ios, android_vr), na prioridade do proprio yt-dlp.
-    Cada tentativa custa ~0,2 s; todas juntas ainda saem mais baratas que o extract_info.
+    Com o yt-dlp 2026.12.12 isso da ios_producer e visionos, que nao exigem token: medido em
+    24/12/2026, ios_producer devolveu o 140 com URL direta sem token. android/ios/android_vr
+    exigem um token de app (nao WebPO) e saem; os clientes WebPO (web, mweb, tv) exigem JS e
+    saem tambem. Se uma versao futura tiver cliente WebPO sem JS, ele entra sozinho, depois
+    dos que nao exigem token. Dentro de cada grupo vale a prioridade do proprio yt-dlp.
     """
     credencial = credencial or {}
     candidatos = []
@@ -118,7 +147,7 @@ def ordem_dos_clientes(clientes, credencial):
             continue
         if cfg.get("REQUIRE_JS_PLAYER", True) or cfg.get("REQUIRE_AUTH"):
             continue
-        if _exige_gvs(cfg, credencial) and not credencial.get("po_token_gvs"):
+        if _exige_gvs(cfg, credencial) and not _token_para(cfg, credencial, "po_token_gvs"):
             continue
         politica = _politica_gvs_https(cfg)
         precisa_de_token = bool(politica and politica.required)
@@ -208,6 +237,17 @@ def escolher_formato(resposta, codec):
     if not servem:
         return None
     return max(servem, key=lambda f: (not f.get("isDrc"), f.get("bitrate") or f.get("averageBitrate") or 0))
+
+
+def resumo_dos_formatos(resposta):
+    """O que o cliente mandou de audio, para o log decidir no aparelho quem serve."""
+    dados = resposta.get("streamingData") or {}
+    audios = [f for f in dados.get("adaptiveFormats") or [] if _mime(f).startswith("audio/")]
+    com_url = sum(1 for f in audios if f.get("url"))
+    cifra = sum(1 for f in audios if f.get("signatureCipher"))
+    itags = ",".join(str(f.get("itag")) for f in audios)
+    return (f"audio [{itags}]: {com_url} com url, {cifra} com signatureCipher, "
+            f"{len(audios) - com_url - cifra} sem nada; sabr={'sim' if dados.get('serverAbrStreamingUrl') else 'nao'}")
 
 
 def _com_pot(url, pot):
@@ -304,7 +344,9 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
             continue
         formato = escolher_formato(resposta, codec)
         if not formato:
-            ChaquopyLogger.debug(f"Caminho rapido {nome}: nenhum audio {codec} com URL direta", category="NETWORK")
+            ChaquopyLogger.debug(
+                f"Caminho rapido {nome}: nenhum audio {codec} com URL direta ({resumo_dos_formatos(resposta)})",
+                category="NETWORK")
             continue
         try:
             info = montar_info(resposta, formato, cfg["INNERTUBE_CONTEXT"].get("client", {}).get("userAgent"),
@@ -312,7 +354,10 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
         except Exception as e:
             ChaquopyLogger.debug(f"Caminho rapido {nome}: resposta estranha ({e})", category="NETWORK")
             continue
-        ChaquopyLogger.info(f"Caminho rapido: {nome} deu o formato {formato['itag']}", category="NETWORK")
+        ChaquopyLogger.info(
+            f"Caminho rapido: {nome} deu o formato {formato['itag']} (pot={'sim' if _pot_para(cfg, credencial) else 'nao'}, "
+            f"player={'sim' if _usa_token_de_player(cfg, credencial) else 'nao'}; {resumo_dos_formatos(resposta)})",
+            category="NETWORK")
         return info
     return None
 
@@ -320,7 +365,7 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
 def argumentos_do_extrator(credencial, clientes):
     """extractor_args para a volta ao yt-dlp: {"youtube": {"po_token": [...], "visitor_data": [...]}}.
 
-    Formato documentado do yt-dlp: "CLIENTE.CONTEXTO+TOKEN". Token so para o cliente cuja
+    Formato documentado do yt-dlp: "CLIENTE.CONTEXTO+TOKEN". Token so para cliente WebPO cuja
     politica o pede (o yt-dlp usa o token do config sempre que o acha, mesmo onde nao pede).
     Nunca player_client: quem escolhe o cliente continua sendo o yt-dlp (ver CLAUDE.md).
     """
@@ -330,7 +375,7 @@ def argumentos_do_extrator(credencial, clientes):
     for nome, cfg in clientes.items():
         if nome.startswith("_") or not isinstance(cfg, dict):
             continue
-        if credencial.get("po_token_gvs") and _pede(_politica_gvs_https(cfg)):
+        if _pot_para(cfg, credencial):
             tokens.append(f"{nome}.gvs+{credencial['po_token_gvs']}")
         if _usa_token_de_player(cfg, credencial):
             tokens.append(f"{nome}.player+{credencial['po_token_player']}")

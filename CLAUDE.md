@@ -54,7 +54,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 121 tests across 18 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 125 tests across 19 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -66,7 +66,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 368 tests across 68 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 376 tests across 70 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -185,6 +185,20 @@ maintenance queue) with a `PedidoDeEnriquecimento`; it runs `MediaImportProcesso
 exported `content://`. Audio format: `download.py::_formato_de_audio` asks for the ready-made m4a (140)
 or opus, so `FFmpegExtractAudio` copies instead of re-encoding (~4.5 s → ~0.2 s per track).
 
+Parallel, like SnapTube (its code, read 2026-12-24: 2 tasks by default, Wi-Fi and mobile data apart,
+1-10, and 4 connections per file): `DownloadWorker` drains the queue through `ExecutorDeFila` with
+`PreferenciasDeDownload.simultaneos(emWifi)` slots (Settings → "Downloads"), reserving each item as
+`downloading` before it takes a slot; each item gets its own `cache/downloads/<id>` dir and its own
+notification (the foreground one is the group summary). In Python, `_extrair_e_baixar` extracts with
+`download=False`, `_baixar_em_partes` fetches plain http(s) formats in `partes` Range requests, then
+`process_ie_result` finds the file and only post-processes — `_corrigir_m4a_dash` runs yt-dlp's
+`FFmpegFixupM4aPP` itself, since yt-dlp skips it for an existing file (left a DASH-fragmented m4a).
+Any failure falls back to yt-dlp's own download.
+
+The bot-check ("Sign in to confirm you're not a bot") seen on 2026-12-24 was the home IP being flagged,
+not yt-dlp: the same yt-dlp passed over the desktop's IPv6 and failed over the shared IPv4. SnapTube got
+through the same IP thanks to a BotGuard PO token generated in a hidden WebView.
+
 Never pick the tag writer from a path: `metadata.py` chooses by extension and a MediaStore URI has none.
 `CopiaParaRegravar` / `CabecalhoDeAudio` decide from the content — guessing "mp3" glued ID3 onto m4a
 files twice (19 files, then 10).
@@ -265,8 +279,8 @@ Deleting a track (long-press menu → Excluir) goes through `ExclusaoDeMusica`: 
   of truth for UI.
 
 Bluetooth A2DP can suspend the audio device during long pauses, which makes BASS fail with
-`BASS_ERROR_START`. `BassCore.isDeviceRelatedError()` / `reinitialize()` exist for that — see
-`android/docs/BT_LONG_PAUSE_BUG.md` before touching resume logic.
+`BASS_ERROR_START`. `BassCore.isDeviceRelatedError()` / `reinitialize()` exist for that; keep the resume
+and stream-recreation order in `BassPlaybackEngine` when touching it (there is no separate doc for it).
 
 ### Persistence
 
@@ -334,8 +348,8 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 489: 368 Kotlin +
-121 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 501: 376 Kotlin +
+125 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

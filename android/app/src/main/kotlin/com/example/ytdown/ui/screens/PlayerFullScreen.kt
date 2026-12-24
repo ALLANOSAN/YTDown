@@ -52,11 +52,8 @@ fun PlayerFullScreen(
     }
 
     // O controller so alterna para ARTIST se a foto do artista (Fanart.tv) existe.
-    val currentArtwork = if (uiState.artworkMode == ArtworkMode.ARTIST && !track.artistArtPath.isNullOrBlank()) {
-        track.artistArtPath
-    } else {
-        track.albumArtPath
-    }
+    val currentArtwork = track.artistArtPath.takeIf { uiState.artworkMode == ArtworkMode.ARTIST && !it.isNullOrBlank() }
+        ?: track.albumArtPath
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
@@ -236,7 +233,4 @@ private fun BotaoDoPlayer(
     }
 }
 
-private fun formatTime(ms: Long): String {
-    val totalSeconds = ms / 1000
-    return "%02d:%02d".format(totalSeconds / 60, totalSeconds % 60)
-}
+private fun formatTime(ms: Long): String = (ms / 1000).let { "%02d:%02d".format(it / 60, it % 60) }

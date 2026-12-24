@@ -14,11 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.components.DownloadOptionsBottomSheet
 import com.example.ytdown.ui.theme.*
@@ -102,22 +100,16 @@ fun PlaylistSelectionScreen(
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AsyncImage(
-                        model = item.thumbnail,
-                        contentDescription = null,
-                        modifier = Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)),
-                        contentScale = ContentScale.Crop
-                    )
+                    Capa(item.thumbnail, 60.dp)
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            item.title.value,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            maxLines = 2,
-                            fontWeight = if (selecionado) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
+                    Text(
+                        item.title.value,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        fontWeight = if (selecionado) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f)
+                    )
                     Icon(
                         if (selecionado) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                         contentDescription = null,

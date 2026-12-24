@@ -1,13 +1,19 @@
 package com.example.ytdown.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
 import com.example.ytdown.ui.theme.YTDownPurple
 
@@ -64,4 +70,46 @@ internal fun BarraDeProgresso(progresso: Float) {
 @Composable
 internal fun BotaoCancelar(onClick: () -> Unit) {
     TextButton(onClick = onClick) { Text("Cancelar", color = TextSecondary) }
+}
+
+/** Capa quadrada recortada com cantos arredondados (listas de faixas e de grupos). */
+@Composable
+internal fun Capa(model: Any?, tamanho: Dp, canto: Dp = 8.dp) {
+    AsyncImage(
+        model = model,
+        contentDescription = null,
+        modifier = Modifier.size(tamanho).clip(RoundedCornerShape(canto)),
+        contentScale = ContentScale.Crop
+    )
+}
+
+/** Cores do TextField sem sublinhado, com cursor e rotulo brancos (buscas de Downloads e Inicio). */
+@Composable
+internal fun coresDeCampoSemBorda(fundo: Color) = TextFieldDefaults.colors(
+    focusedContainerColor = fundo,
+    unfocusedContainerColor = fundo,
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    cursorColor = Color.White,
+    focusedLabelColor = Color.White,
+    unfocusedLabelColor = Color.White
+)
+
+/** Campo de uma linha com borda roxa no foco dos dialogos de editar metadados. */
+@Composable
+internal fun CampoDeMetadado(valor: String, onChange: (String) -> Unit, rotulo: String, modifier: Modifier = Modifier) {
+    OutlinedTextField(
+        value = valor,
+        onValueChange = onChange,
+        label = { Text(rotulo) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().then(modifier),
+        textStyle = LocalTextStyle.current.copy(color = Color.White),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = YTDownPurple,
+            unfocusedBorderColor = SurfaceDark,
+            focusedLabelColor = YTDownPurple,
+            unfocusedLabelColor = TextSecondary
+        )
+    )
 }

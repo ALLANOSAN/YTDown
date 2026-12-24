@@ -12,14 +12,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.ui.LibraryViewModel
 import com.example.ytdown.ui.PlaybackViewModel
@@ -202,21 +199,7 @@ fun SongsList(
             containerColor = SurfaceDark,
             title = { Text("Editar Nome", color = Color.White) },
             text = {
-                OutlinedTextField(
-                    value = newTitle,
-                    onValueChange = { newTitle = it },
-                    label = { Text("Título") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = YTDownPurple,
-                        unfocusedBorderColor = SurfaceDark,
-                        focusedLabelColor = YTDownPurple,
-                        unfocusedLabelColor = TextSecondary,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    )
-                )
+                CampoDeMetadado(newTitle, { newTitle = it }, "Título")
             },
             confirmButton = {
                 Button(
@@ -253,12 +236,7 @@ private fun TituloDaSecao(texto: String, modifier: Modifier = Modifier.padding(b
 @Composable
 private fun RecentSongCard(song: DownloadItemEntity, onClick: () -> Unit) {
     Column(modifier = Modifier.width(100.dp).clickable { onClick() }, horizontalAlignment = Alignment.CenterHorizontally) {
-        AsyncImage(
-            model = song.albumArtPath,
-            contentDescription = null,
-            modifier = Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)),
-            contentScale = ContentScale.Crop
-        )
+        Capa(song.albumArtPath, 100.dp, canto = 12.dp)
         Spacer(modifier = Modifier.height(4.dp))
         Text(text = song.title, color = Color.White, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
     }

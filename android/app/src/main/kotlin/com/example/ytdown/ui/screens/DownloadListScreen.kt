@@ -67,15 +67,7 @@ fun DownloadListScreen(
                             placeholder = { Text("Buscar nos downloads...", color = TextSecondary) },
                             modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
                             textStyle = LocalTextStyle.current.copy(color = Color.White),
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                                cursorColor = Color.White,
-                                focusedLabelColor = Color.White,
-                                unfocusedLabelColor = Color.White
-                            ),
+                            colors = coresDeCampoSemBorda(Color.Transparent),
                             leadingIcon = { Icon(Icons.Default.Search, null, tint = TextSecondary) }
                         )
                     },
@@ -230,24 +222,6 @@ fun EditDownloadMetadataDialog(
             TextButton(onClick = { onSave(title, artist.ifBlank { null }, album.ifBlank { null }) }) { Text("Salvar") }
         },
         dismissButton = { BotaoCancelar(onDismiss) }
-    )
-}
-
-@Composable
-private fun CampoDeMetadado(valor: String, onChange: (String) -> Unit, rotulo: String, modifier: Modifier = Modifier) {
-    OutlinedTextField(
-        value = valor,
-        onValueChange = onChange,
-        label = { Text(rotulo) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().then(modifier),
-        textStyle = LocalTextStyle.current.copy(color = Color.White),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = YTDownPurple,
-            unfocusedBorderColor = SurfaceDark,
-            focusedLabelColor = YTDownPurple,
-            unfocusedLabelColor = TextSecondary
-        )
     )
 }
 

@@ -88,26 +88,24 @@ fun SettingsScreen(
                 icon = Icons.Default.SettingsInputComponent,
                 color = YTDownPurple.copy(alpha = 0.1f)
             ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (state.isUpdating) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = YTDownPurple)
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(
-                            if (state.isUpdating) "Atualizando para v${state.latestVersion}..." else "Versão PyPI: ${state.latestVersion}",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.isUpdating) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = YTDownPurple)
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    BotaoCheio(
-                        texto = if (temNovaVersao) "Instalar Atualização" else "Verificar Atualização",
-                        cor = if (temNovaVersao) Verde else YTDownPurple,
-                        enabled = !state.isUpdating && !state.isCheckingUpdate,
-                    ) {
-                        if (temNovaVersao) viewModel.updateYtDlp() else viewModel.refreshYtDlpVersion(forceNetwork = true)
-                    }
+                    Text(
+                        if (state.isUpdating) "Atualizando para v${state.latestVersion}..." else "Versão PyPI: ${state.latestVersion}",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                BotaoCheio(
+                    texto = if (temNovaVersao) "Instalar Atualização" else "Verificar Atualização",
+                    cor = if (temNovaVersao) Verde else YTDownPurple,
+                    enabled = !state.isUpdating && !state.isCheckingUpdate,
+                ) {
+                    if (temNovaVersao) viewModel.updateYtDlp() else viewModel.refreshYtDlpVersion(forceNetwork = true)
                 }
             }
 
@@ -138,19 +136,17 @@ fun SettingsScreen(
                 icon = Icons.Default.FolderOpen,
                 color = Verde.copy(alpha = 0.1f)
             ) {
-                Column {
-                    Text("Copia os arquivos concluídos para as pastas de Música e Vídeo do celular.", color = TextSecondary, fontSize = 13.sp)
-                    if (state.isExporting) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        BarraDeProgresso(state.exportProgress)
-                    }
+                Text("Copia os arquivos concluídos para as pastas de Música e Vídeo do celular.", color = TextSecondary, fontSize = 13.sp)
+                if (state.isExporting) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    BotaoCheio(
-                        texto = if (state.isExporting) "Exportando..." else stringResource(R.string.action_export),
-                        cor = Verde,
-                        enabled = !state.isExporting && !state.isRepairing,
-                    ) { viewModel.exportAllToPublicFolders() }
+                    BarraDeProgresso(state.exportProgress)
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                BotaoCheio(
+                    texto = if (state.isExporting) "Exportando..." else stringResource(R.string.action_export),
+                    cor = Verde,
+                    enabled = !state.isExporting && !state.isRepairing,
+                ) { viewModel.exportAllToPublicFolders() }
             }
 
             BentoCard(
@@ -160,38 +156,24 @@ fun SettingsScreen(
                 icon = Icons.Default.Cookie,
                 color = Laranja.copy(alpha = 0.1f)
             ) {
-                Column {
-                    cookieStatus?.let {
-                        Text(it, color = TextSecondary, fontSize = 13.sp)
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-                    BotaoCheio("Importar cookies.txt", Laranja) {
-                        cookiesLauncher.launch(arrayOf("text/plain", "application/octet-stream"))
-                    }
+                cookieStatus?.let {
+                    Text(it, color = TextSecondary, fontSize = 13.sp)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+                BotaoCheio("Importar cookies.txt", Laranja) {
+                    cookiesLauncher.launch(arrayOf("text/plain", "application/octet-stream"))
                 }
             }
 
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                title = stringResource(R.string.settings_enrich_artwork),
-                subtitle = "Busca automática de fotos",
-                icon = Icons.Default.AutoFixHigh,
-                onClick = { if (!state.isRepairing) viewModel.enrichAllArtwork() }
-            )
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                title = "Recuperar arquivos",
-                subtitle = "Conserta m4a ilegíveis e capas trocadas",
-                icon = Icons.Default.Build,
-                onClick = { if (!state.isRepairing) viewModel.recuperarArquivos() }
-            )
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                title = "Renomear arquivos",
-                subtitle = "Nome do arquivo = \"Artista - Título\" das tags",
-                icon = Icons.Default.DriveFileRenameOutline,
-                onClick = { if (!state.isRepairing) viewModel.renomearArquivos() }
-            )
+            CartaoDeTarefa(stringResource(R.string.settings_enrich_artwork), "Busca automática de fotos", Icons.Default.AutoFixHigh, state.isRepairing) {
+                viewModel.enrichAllArtwork()
+            }
+            CartaoDeTarefa("Recuperar arquivos", "Conserta m4a ilegíveis e capas trocadas", Icons.Default.Build, state.isRepairing) {
+                viewModel.recuperarArquivos()
+            }
+            CartaoDeTarefa("Renomear arquivos", "Nome do arquivo = \"Artista - Título\" das tags", Icons.Default.DriveFileRenameOutline, state.isRepairing) {
+                viewModel.renomearArquivos()
+            }
 
             state.lastMessage?.let {
                 Surface(
@@ -235,6 +217,11 @@ private fun BotaoCheio(texto: String, cor: Color, enabled: Boolean = true, onCli
     ) { Text(texto) }
 }
 
+/** Tarefa da biblioteca inteira em largura total: o toque e ignorado enquanto um reparo roda. */
+@Composable
+private fun CartaoDeTarefa(titulo: String, subtitulo: String, icone: ImageVector, ocupado: Boolean, acao: () -> Unit) =
+    BentoCard(Modifier.fillMaxWidth(), titulo, subtitulo, icone, onClick = { if (!ocupado) acao() })
+
 @Composable
 private fun BentoCard(
     modifier: Modifier = Modifier,
@@ -243,7 +230,8 @@ private fun BentoCard(
     icon: ImageVector,
     color: Color = SurfaceDark,
     onClick: (() -> Unit)? = null,
-    content: @Composable (() -> Unit)? = null
+    // ColumnScope: o conteudo empilha direto na coluna do cartao.
+    content: @Composable (ColumnScope.() -> Unit)? = null
 ) {
     Surface(modifier = modifier.clip(RoundedCornerShape(24.dp)), color = SurfaceDark, shape = RoundedCornerShape(24.dp)) {
         Box(

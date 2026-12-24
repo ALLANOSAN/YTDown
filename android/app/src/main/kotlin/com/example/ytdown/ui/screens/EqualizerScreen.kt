@@ -60,20 +60,18 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit = {}) {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
                     Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = Color.White)
                 }
-                Column(modifier = Modifier.padding(start = 8.dp)) {
-                    Text(
-                        text = "Equalizador",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
+                Text(
+                    text = "Equalizador",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
             }
 
             Box(
@@ -100,10 +98,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit = {}) {
 
             Spacer(modifier = Modifier.height(32.dp))
             ModernPreampCard(preamp = uiState.preamp, onPreampChange = { viewModel.updatePreamp(it) })
-            ModernPresetsSection(
-                currentPresetId = uiState.currentPresetId,
-                onPresetSelected = { presetId, gains -> viewModel.applyPreset(EqualizerPreset(presetId, "", gains)) }
-            )
+            ModernPresetsSection(uiState.currentPresetId) { viewModel.applyPreset(EqualizerPreset(it.id, "", it.gains)) }
             Spacer(modifier = Modifier.height(100.dp))
         }
     }
@@ -239,7 +234,7 @@ private fun ModernPreampCard(preamp: Float, onPreampChange: (Float) -> Unit) {
 }
 
 @Composable
-private fun ModernPresetsSection(currentPresetId: String, onPresetSelected: (String, FloatArray) -> Unit) {
+private fun ModernPresetsSection(currentPresetId: String, onPresetSelected: (PresetData) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
         Text(text = "Presets", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
         Spacer(modifier = Modifier.height(12.dp))
@@ -250,21 +245,17 @@ private fun ModernPresetsSection(currentPresetId: String, onPresetSelected: (Str
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
             items(presets) { preset ->
-                PresetChip(
-                    name = preset.name,
-                    isSelected = currentPresetId == preset.id,
-                    onClick = {
-                        android.util.Log.d("EQ", "Preset clicado: ${preset.id}")
-                        onPresetSelected(preset.id, preset.gains)
-                    }
-                )
+                PresetChip(name = preset.name, isSelected = currentPresetId == preset.id) {
+                    android.util.Log.d("EQ", "Preset clicado: ${preset.id}")
+                    onPresetSelected(preset)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PresetChip(name: String, isSelected: Boolean = false, onClick: () -> Unit) {
+private fun PresetChip(name: String, isSelected: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.padding(end = 4.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),

@@ -13,6 +13,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Uma WebView escondida (sem tela, rede bloqueada) que roda a VM do BotGuard e cunha PO tokens.
@@ -23,23 +24,23 @@ import java.util.concurrent.atomic.AtomicLong
 class MinterDoBotGuard private constructor(
     private val webView: WebView,
     private val ponte: Ponte,
-) {
+) : MinterDePoToken {
     /** Prazo do integrity token que o GenerateIT devolveu, em segundos (null = não veio). */
-    var segundosDoIntegrity: Long? = null
+    override var segundosDoIntegrity: Long? = null
         private set
 
     @Volatile
-    var fechado = false
+    override var fechado = false
         private set
 
     /** Cunha um token para o identificador (visitorData → GVS; videoId → player). */
-    suspend fun cunhar(identificador: String): String {
+    override suspend fun cunhar(identificador: String): String {
         val bytes = ProtocoloDoBotGuard.uint8ArrayJs(identificador.toByteArray(Charsets.UTF_8))
         val lista = chamar("ytdownCunhar", bytes)
         return ProtocoloDoBotGuard.base64DeBytesJs(lista) ?: throw IllegalStateException("BotGuard devolveu token vazio")
     }
 
-    suspend fun fechar() {
+    override suspend fun fechar() {
         if (fechado) return
         fechado = true
         ponte.falharTodos("minter fechado")
@@ -110,7 +111,14 @@ class MinterDoBotGuard private constructor(
          */
         suspend fun criar(context: Context, http: HttpDoBotGuard): MinterDoBotGuard {
             val ponte = Ponte()
-            val webView = withContext(Dispatchers.Main) { novaWebView(context.applicationContext, ponte) }
+            // Cancelado logo depois de criar na Main, o withContext lança e a WebView ficava sem destroy.
+            val criada = AtomicReference<WebView?>()
+            val webView = try {
+                withContext(Dispatchers.Main) { novaWebView(context.applicationContext, ponte).also { criada.set(it) } }
+            } catch (t: Throwable) {
+                criada.get()?.let { MinterDoBotGuard(it, ponte).fechar() }
+                throw t
+            }
             val minter = MinterDoBotGuard(webView, ponte)
             try {
                 ponte.paginaPronta.await()

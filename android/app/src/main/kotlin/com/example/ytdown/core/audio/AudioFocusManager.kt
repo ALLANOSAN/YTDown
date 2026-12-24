@@ -39,13 +39,9 @@ constructor(@param:ApplicationContext private val context: Context) {
         val acao = AudioFocusPolicy.onFocusChange(focusChange, wasPlayingBeforeLoss)
         Log.d(TAG, "foco mudou: $focusChange -> $acao (tocava antes: $wasPlayingBeforeLoss)")
         when (acao) {
-            AudioFocusAction.PAUSE -> {
+            AudioFocusAction.PAUSE, AudioFocusAction.DUCK -> {
                 wasPlayingBeforeLoss = isPlaying?.invoke() ?: false
-                onPause?.invoke()
-            }
-            AudioFocusAction.DUCK -> {
-                wasPlayingBeforeLoss = isPlaying?.invoke() ?: false
-                onVolume?.invoke(DUCK_VOLUME)
+                if (acao == AudioFocusAction.PAUSE) onPause?.invoke() else onVolume?.invoke(DUCK_VOLUME)
             }
             AudioFocusAction.RESUME -> {
                 onVolume?.invoke(volumeBeforeDuck)

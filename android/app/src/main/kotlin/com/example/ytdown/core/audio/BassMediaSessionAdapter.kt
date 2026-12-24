@@ -105,15 +105,9 @@ class BassMediaSessionAdapter @Inject constructor(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> = done {
-        if (playWhenReady) {
-            actionDispatcher.play()
-            this.playWhenReady = true
-            startPositionPolling()
-        } else {
-            actionDispatcher.pause()
-            this.playWhenReady = false
-            stopPositionPolling()
-        }
+        if (playWhenReady) actionDispatcher.play() else actionDispatcher.pause()
+        this.playWhenReady = playWhenReady
+        if (playWhenReady) startPositionPolling() else stopPositionPolling()
     }
 
     override fun handleSetMediaItems(

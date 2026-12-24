@@ -50,11 +50,8 @@ class StorageResolver @Inject constructor(private val context: Context) {
             put(MediaStore.MediaColumns.RELATIVE_PATH, "$pasta/YTDown")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val collection = if (isAudio) {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        } else {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        }
+        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        val collection = if (isAudio) MediaStore.Audio.Media.getContentUri(volume) else MediaStore.Video.Media.getContentUri(volume)
         val uri = resolver.insert(collection, contentValues) ?: return null
 
         return try {

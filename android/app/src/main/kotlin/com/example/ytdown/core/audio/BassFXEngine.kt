@@ -43,16 +43,14 @@ class BassFXEngine @Inject constructor(
 
         BASS.BASS_ChannelSetAttribute(channel, BASS.BASS_ATTRIB_VOL, currentPreamp)
         for (i in 0 until 10) {
-            if (eqBands[i] != 0) {
-                BASS.BASS_ChannelRemoveFX(channel, eqBands[i])
-                eqBands[i] = 0
-            }
+            if (eqBands[i] != 0) BASS.BASS_ChannelRemoveFX(channel, eqBands[i])
             eqBands[i] = BASS.BASS_ChannelSetFX(channel, BASS.BASS_FX_DX8_PARAMEQ, 0)
             if (eqBands[i] != 0) {
-                val params = BASS.BASS_DX8_PARAMEQ()
-                params.fCenter = frequencies[i]
-                params.fBandwidth = 12f
-                params.fGain = eqGains[i]
+                val params = BASS.BASS_DX8_PARAMEQ().apply {
+                    fCenter = frequencies[i]
+                    fBandwidth = 12f
+                    fGain = eqGains[i]
+                }
                 BASS.BASS_FXSetParameters(eqBands[i], params)
             }
         }

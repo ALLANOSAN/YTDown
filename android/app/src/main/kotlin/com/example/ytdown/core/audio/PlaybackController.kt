@@ -263,5 +263,4 @@ class PlaybackController @Inject constructor(
     val currentTrack: DownloadItemEntity? get() = _uiState.value.currentTrack
     val isPlaying: Boolean get() = _uiState.value.isPlaying
     val positionMs: Long get() = _uiState.value.positionMs
-    val durationMs: Long get() = _uiState.value.durationMs
 }

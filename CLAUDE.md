@@ -54,7 +54,7 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 125 tests across 19 files. No pytest config and no `tests/__init__.py`, so discovery
+**Python** — 211 tests across 21 files. No pytest config and no `tests/__init__.py`, so discovery
 fails — run files individually from the python source dir:
 
 ```bash
@@ -66,7 +66,7 @@ PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 376 tests across 70 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 421 tests across 79 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -194,6 +194,24 @@ notification (the foreground one is the group summary). In Python, `_extrair_e_b
 `process_ie_result` finds the file and only post-processes — `_corrigir_m4a_dash` runs yt-dlp's
 `FFmpegFixupM4aPP` itself, since yt-dlp skips it for an existing file (left a DASH-fragmented m4a).
 Any failure falls back to yt-dlp's own download.
+
+Range requests are capped at `downloader_options.http_chunk_size` (10 MiB): googlevideo throttles bigger
+ones to ~34 KB/s (a 25 MB part never finished). When the player carries an ad, formats get `available_at`
+and googlevideo answers 403 until then; `_baixar_em_partes` sleeps for it, like yt-dlp's downloader.
+
+**Fast path** (`innertube.py`, `download.py::_baixar_pelo_caminho_rapido`): for audio, one POST to
+`youtubei/v1/player` (~0.2 s) instead of yt-dlp's ~3 s extraction (webpage, player JS, JS challenge). Clients,
+versions and user agents are read from the loaded yt-dlp's `INNERTUBE_CLIENTS`, so a runtime yt-dlp update also
+refreshes this path; clients needing the JS player or auth are skipped. On 2026-12-24 `ios_producer` gave itag
+140 with a direct URL and no PO token (0.8 s per track end to end vs 8.3 s via yt-dlp); it has no opus, so opus
+always goes through yt-dlp. Artist/album/year for "Topic" tracks come from `shortDescription` with yt-dlp's own
+regex. Any refusal falls back to yt-dlp.
+
+**PO token** (`core/youtube/`): `PoTokenPelaWebView` runs BotGuard in a hidden, network-blocked WebView
+(`MinterDoBotGuard`) and mints `CredencialDoYouTube` (GVS token over visitorData, player token over videoId),
+passed to Python as `credencial_json`. It is a *web* token: only clients in yt-dlp's `WEBPO_CLIENTS` get it.
+15 s budget per call (mutex wait excluded), 5 min pause after a failure. Not yet proven on the device —
+`PoTokenNoAparelhoTest` (androidTest, manual `am instrument`) is what checks that YouTube accepts it.
 
 The bot-check ("Sign in to confirm you're not a bot") seen on 2026-12-24 was the home IP being flagged,
 not yt-dlp: the same yt-dlp passed over the desktop's IPv6 and failed over the shared IPv4. SnapTube got
@@ -348,8 +366,8 @@ Locate these by class name, not by path.
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 501: 376 Kotlin +
-125 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 632: 421 Kotlin +
+211 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

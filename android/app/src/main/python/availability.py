@@ -4,8 +4,14 @@ Vídeos indisponíveis só falhavam no worker, um a um, com mensagem genérica. 
 probe roda extract_info rápido (process=False, ~1 s por URL, medido em 29/09/2026).
 Só marca indisponível o que é DEFINITIVO; erro transitório ou desconhecido mantém
 available=True e o worker decide.
+
+Em paralelo desde 24/12/2026: um por vez custava ~0,6 s por vídeo no aparelho (~6 s
+num álbum de 10) antes de a fila começar. Cada sondagem usa a SUA instância do
+YoutubeDL — ela guarda estado (opener, cookiejar, cache) e não é segura entre threads.
 """
+import copy
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 from helpers import (
     _apply_cookies_file,
@@ -50,7 +56,28 @@ def _sondar(ydl, url):
         return {"url": url, "available": motivo is None, "reason": motivo}
 
 
+# Teto de sondagens simultâneas: o bastante para um álbum caber em ~2 levas, sem
+# abrir dezenas de conexões ao YouTube de uma vez numa playlist grande.
+_MAX_SONDAGENS_SIMULTANEAS = 8
+
+
+def _sondar_com_instancia_propria(fabrica, app_files_dir, url):
+    with fabrica(app_files_dir) as ydl:
+        return _sondar(ydl, url)
+
+
 def _fabrica_padrao(app_files_dir):
+    """Resolve módulo e opções UMA vez (na thread chamadora) e devolve a fábrica por tarefa.
+
+    `_get_yt_dlp_module` mexe em sys.path e num global; chamá-lo de várias threads ao
+    mesmo tempo podia carregar o yt-dlp duas vezes.
+    """
+    modulo = _get_yt_dlp_module(app_files_dir)
+    ydl_opts = _opcoes_do_probe(app_files_dir)
+    return lambda _dir: modulo.YoutubeDL(copy.deepcopy(ydl_opts))
+
+
+def _opcoes_do_probe(app_files_dir):
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
@@ -63,7 +90,7 @@ def _fabrica_padrao(app_files_dir):
         # falhar com "Requested format is not available" (sem PO token).
     }
     _apply_cookies_file(ydl_opts, app_files_dir)
-    return _get_yt_dlp_module(app_files_dir).YoutubeDL(ydl_opts)
+    return ydl_opts
 
 
 def check_availability(urls_json, app_files_dir=None, _ydl_factory=None):
@@ -73,8 +100,14 @@ def check_availability(urls_json, app_files_dir=None, _ydl_factory=None):
     except Exception:
         return json.dumps(_failure_payload("lista de URLs inválida", stage="check_availability_parse"))
     try:
-        with (_ydl_factory or _fabrica_padrao)(app_files_dir) as ydl:
-            resultados = [_sondar(ydl, url) for url in urls]
+        if not urls:
+            return json.dumps({"success": True, "data": {"results": []}})
+        fabrica = _ydl_factory or _fabrica_padrao(app_files_dir)
+        trabalhadores = min(_MAX_SONDAGENS_SIMULTANEAS, len(urls))
+        with ThreadPoolExecutor(max_workers=trabalhadores, thread_name_prefix="probe") as executor:
+            # map devolve na ordem da entrada, não na de término; uma exceção de uma
+            # tarefa (ex.: fábrica quebrada) sobe aqui e vira o payload de falha abaixo.
+            resultados = list(executor.map(lambda url: _sondar_com_instancia_propria(fabrica, app_files_dir, url), urls))
         return json.dumps({"success": True, "data": {"results": resultados}})
     except Exception as e:
         return json.dumps(_failure_payload(str(e), stage="check_availability", retryable=True))

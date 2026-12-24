@@ -15,6 +15,8 @@ Fontes independentes de verdade usadas aqui (nao recomputadas do codigo):
 import json
 import os
 import sys
+import threading
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -115,6 +117,82 @@ class TestProbeOffline(unittest.TestCase):
         saida = _checar([URL_DISPONIVEL], _ydl_factory=fabrica_quebrada)
         self.assertFalse(saida["success"])
         self.assertIn("stage", saida)
+
+
+class YdlLento(YdlDeTeste):
+    """Duble que demora [atraso] s por URL e mede quantas sondagens rodam ao mesmo tempo."""
+
+    def __init__(self, placar, atrasos):
+        self._placar = placar
+        self._atrasos = atrasos
+
+    def extract_info(self, url, download=False, process=False):
+        with self._placar["trava"]:
+            self._placar["agora"] += 1
+            self._placar["pico"] = max(self._placar["pico"], self._placar["agora"])
+        try:
+            time.sleep(self._atrasos.get(url, 0.3))
+            if "indisponivel" in url:
+                raise FakeDownloadError("ERROR: [youtube] x: This video is not available")
+            return {"id": url}
+        finally:
+            with self._placar["trava"]:
+                self._placar["agora"] -= 1
+
+
+def fabrica_lenta(atrasos=None):
+    """Fabrica que cria UMA instancia nova por chamada (YoutubeDL nao e thread-safe)."""
+    placar = {"trava": threading.Lock(), "agora": 0, "pico": 0, "instancias": []}
+
+    def _fabrica(app_files_dir=None):
+        ydl = YdlLento(placar, atrasos or {})
+        with placar["trava"]:
+            placar["instancias"].append(ydl)
+        return ydl
+
+    return _fabrica, placar
+
+
+class TestProbeEmParalelo(unittest.TestCase):
+    """Medido no aparelho em 24/12/2026: ~0,6 s por video, um por vez = ~6 s num album de 10."""
+
+    def test_dez_videos_levam_o_tempo_de_poucas_chamadas(self):
+        urls = [f"https://www.youtube.com/watch?v=v{i}" for i in range(10)]
+        fabrica, placar = fabrica_lenta()
+        inicio = time.monotonic()
+        saida = _checar(urls, _ydl_factory=fabrica)
+        decorrido = time.monotonic() - inicio
+        self.assertTrue(saida["success"])
+        self.assertGreater(placar["pico"], 1)
+        # Serial daria 10 x 0,3 = 3 s; com 8 trabalhadores sao 2 levas (~0,6 s).
+        self.assertLess(decorrido, 1.2)
+
+    def test_concorrencia_tem_teto(self):
+        urls = [f"https://www.youtube.com/watch?v=v{i}" for i in range(20)]
+        fabrica, placar = fabrica_lenta({u: 0.05 for u in urls})
+        _checar(urls, _ydl_factory=fabrica)
+        self.assertLessEqual(placar["pico"], 8)
+
+    def test_ordem_dos_resultados_e_a_da_entrada(self):
+        # O primeiro termina por ultimo: a resposta ainda vem na ordem pedida.
+        urls = [f"https://www.youtube.com/watch?v=v{i}" for i in range(6)]
+        atrasos = {u: 0.05 * (len(urls) - i) for i, u in enumerate(urls)}
+        fabrica, _ = fabrica_lenta(atrasos)
+        saida = _checar(urls, _ydl_factory=fabrica)
+        self.assertEqual([r["url"] for r in saida["data"]["results"]], urls)
+
+    def test_uma_instancia_do_youtubedl_por_video(self):
+        urls = [f"https://www.youtube.com/watch?v=v{i}" for i in range(5)]
+        fabrica, placar = fabrica_lenta({u: 0.01 for u in urls})
+        _checar(urls, _ydl_factory=fabrica)
+        self.assertEqual(len({id(y) for y in placar["instancias"]}), len(urls))
+
+    def test_indisponivel_no_meio_do_lote_continua_marcado(self):
+        urls = ["https://www.youtube.com/watch?v=ok1", "https://www.youtube.com/watch?v=indisponivel", "https://www.youtube.com/watch?v=ok2"]
+        fabrica, _ = fabrica_lenta({u: 0.01 for u in urls})
+        saida = _checar(urls, _ydl_factory=fabrica)
+        self.assertEqual([r["available"] for r in saida["data"]["results"]], [True, False, True])
+        self.assertEqual(saida["data"]["results"][1]["reason"], "Vídeo indisponível")
 
 
 @unittest.skipUnless(

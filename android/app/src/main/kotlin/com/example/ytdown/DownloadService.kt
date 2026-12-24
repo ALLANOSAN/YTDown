@@ -70,15 +70,14 @@ constructor(
         return withContext(Dispatchers.IO) {
             try {
                 if (target.startsWith("content://")) {
-                    return@withContext rewriteMetadataOnContentUri(target, metadata, resolvedArtworkUrl)
-                }
-                regravar(target, metadata, resolvedArtworkUrl).also { result ->
-                    if (result.isSuccess()) tools.scanner.scanSync(FilePath(target), FilePath(target).toMimeType())
+                    rewriteMetadataOnContentUri(target, metadata, resolvedArtworkUrl)
+                } else {
+                    regravar(target, metadata, resolvedArtworkUrl).also { result ->
+                        if (result.isSuccess()) tools.scanner.scanSync(FilePath(target), FilePath(target).toMimeType())
+                    }
                 }
             } finally {
-                if (resolvedArtworkUrl != artworkUrl) {
-                    File(resolvedArtworkUrl ?: "").takeIf { it.exists() }?.delete()
-                }
+                if (resolvedArtworkUrl != artworkUrl) File(resolvedArtworkUrl ?: "").takeIf { it.exists() }?.delete()
             }
         }
     }
@@ -137,8 +136,7 @@ constructor(
 
             val result = regravar(tempFile.absolutePath, metadata, artworkUrl)
             if (!result.isSuccess()) return result
-            val synced = storageService.syncEditedExportedFile(context, tempFile.absolutePath, exportedUri)
-            return if (synced) result else ExitCode(1)
+            return if (storageService.syncEditedExportedFile(context, tempFile.absolutePath, exportedUri)) result else ExitCode(1)
         } finally {
             crua.delete()
             tempFile?.delete()

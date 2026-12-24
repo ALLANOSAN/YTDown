@@ -55,11 +55,10 @@ class MusicBrainzService internal constructor(
          * O titulo sem "The " no comeco, ou null se nao comeca assim. So o artigo
          * ingles: "O"/"A" fazem parte do nome com mais frequencia ("O Segredo").
          */
-        internal fun semArtigoInicial(title: String): String? {
-            val limpo = MetadataUtils.tituloParaBusca(title).trim()
-            if (!limpo.startsWith("the ", ignoreCase = true)) return null
-            return limpo.substring(4).trim().ifBlank { null }
-        }
+        internal fun semArtigoInicial(title: String): String? =
+            MetadataUtils.tituloParaBusca(title).trim()
+                .takeIf { it.startsWith("the ", ignoreCase = true) }
+                ?.substring(4)?.trim()?.ifBlank { null }
 
         private fun escapeLucenePhrase(value: String): String =
             value.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -82,7 +81,7 @@ class MusicBrainzService internal constructor(
                 objetos(recording.optJSONArray("releases")).map { ReleaseChoice(recording, it) }
             }
 
-        private fun objetos(array: JSONArray?): List<JSONObject> =
+        internal fun objetos(array: JSONArray?): List<JSONObject> =
             if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
 
         /** Distancia entre a duracao da gravacao e a do arquivo; sem uma das duas, vai para o fim. */
@@ -92,7 +91,7 @@ class MusicBrainzService internal constructor(
         }
 
         /** Data vazia vai para o fim: sem data nao da para provar que e a origem. */
-        private fun data(par: ReleaseChoice): String = par.release.optString("date").ifBlank { "9999" }
+        internal fun data(par: ReleaseChoice): String = par.release.optString("date").ifBlank { "9999" }
 
         private fun ehOriginal(release: JSONObject): Boolean =
             secondaryTypes(release).none { it in TIPOS_REJEITADOS } && !deVariosArtistas(release)
@@ -150,7 +149,7 @@ class MusicBrainzService internal constructor(
             // A duracao separa VERSOES, nao lancamentos da mesma gravacao: "Is There Anybody There"
             // tem 238 s no video e 247 s no Lovedrive. Sem album nem ao vivo no tempo, vale o
             // album original de tempo mais proximo.
-            if (albuns.isEmpty() && duracao != null &&doArtista.none { "live" in secondaryTypes(it.release) }) {
+            if (albuns.isEmpty() && duracao != null && doArtista.none { "live" in secondaryTypes(it.release) }) {
                 doArtistaTodos
                     .filter { primaryType(it.release) == "album" && ehOriginal(it.release) }
                     .minWithOrNull(compareBy<ReleaseChoice> { distanciaDeTempo(it, duracaoMs) }.thenBy(::data))
@@ -227,9 +226,7 @@ class MusicBrainzService internal constructor(
         /** Query Lucene de recording. Sem artista a clausula sai: `artist:""` depende do servidor. */
         internal fun buildRecordingQuery(title: String, artist: String): String {
             val recording = "recording:\"${escapeLucenePhrase(title.trim())}\""
-            val cleanArtist = artist.trim()
-            if (cleanArtist.isEmpty()) return recording
-            return "$recording AND artist:\"${escapeLucenePhrase(cleanArtist)}\""
+            return if (artist.isBlank()) recording else "$recording AND artist:\"${escapeLucenePhrase(artist.trim())}\""
         }
 
         // limit=100: o padrao (25) devolveu 25 de 141 gravacoes de "Wind of Change" e nenhuma
@@ -272,10 +269,8 @@ class MusicBrainzService internal constructor(
                 SearchOutcome.Empty -> return@withContext BuscaDeGravacao.NaoEncontrada
                 SearchOutcome.RateLimited -> return@withContext BuscaDeGravacao.SemResposta
             }
-            val escolha = pickOriginalRecording(encontrados, artist, titulo, duracaoMs, aoVivo)
+            val (item, release) = pickOriginalRecording(encontrados, artist, titulo, duracaoMs, aoVivo)
                 ?: return@withContext BuscaDeGravacao.NaoEncontrada
-            val item = escolha.recording
-            val release = escolha.release
             val credito = creditoDoArtista(item, artist)
             val (faixa, disco) = faixaEDisco(release.optString("id"), item.optString("id"))
             BuscaDeGravacao.Encontrada(

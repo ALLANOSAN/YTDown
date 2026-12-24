@@ -64,7 +64,6 @@ object SeletorDoDiscogs {
         // Scorpions" de 1965 e outra banda: "Now!" foi parar no "Hello
         // Josephine!" dela. Com o nome exato presente, o do "The" sai.
         val exato = MetadataUtils.normalizeForMatch(artista.trim())
-        val exatos = todos.filter { MetadataUtils.normalizeForMatch(it.artista) == exato }
-        return exatos.ifEmpty { todos }
+        return todos.filter { MetadataUtils.normalizeForMatch(it.artista) == exato }.ifEmpty { todos }
     }
 }

@@ -1,6 +1,7 @@
 package com.example.ytdown.services
 
 import com.example.ytdown.utils.MetadataUtils
+import com.example.ytdown.services.MusicBrainzService.ReleaseChoice
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -46,30 +47,22 @@ internal fun MusicBrainzService.Companion.candidatosDeAlbum(
     artist: String,
     title: String,
 ): List<CandidatoDeAlbum> {
-    val doArtista = (0 until recordings.length())
-        .mapNotNull { recordings.optJSONObject(it) }
-        .filter { artistaBate(it, artist) }
+    val doArtista = objetos(recordings).filter { artistaBate(it, artist) }
     val comTitulo = doArtista.filter {
         // Mesma regra do picker: apostrofo curvo e reto sao o mesmo titulo.
         MetadataUtils.chaveDeTitulo(it.optString("title")) == MetadataUtils.chaveDeTitulo(title)
     }.ifEmpty { doArtista.filter { tituloComSufixoDeVersao(it.optString("title"), title) } }
 
-    val pares = comTitulo.flatMap { recording ->
-        val releases = recording.optJSONArray("releases") ?: JSONArray()
-        (0 until releases.length()).mapNotNull { releases.optJSONObject(it) }.map { recording to it }
-    }
-
     val grupoSugerido = pickOriginalRecording(recordings, artist, title)?.release?.let(::chaveDoGrupo)
 
-    val porGrupo = pares
-        .groupBy { (_, release) -> chaveDoGrupo(release) }
+    return comTitulo
+        .flatMap { recording -> objetos(recording.optJSONArray("releases")).map { ReleaseChoice(recording, it) } }
+        .groupBy { chaveDoGrupo(it.release) }
         .values
-        .map { doGrupo -> doGrupo.minBy { (_, release) -> dataOrdenavel(release) } }
-
-    return porGrupo
+        .map { doGrupo -> doGrupo.minBy { data(it) } }
         .sortedWith(
-            compareByDescending<Pair<JSONObject, JSONObject>> { chaveDoGrupo(it.second) == grupoSugerido }
-                .thenBy { dataOrdenavel(it.second) }
+            compareByDescending<ReleaseChoice> { chaveDoGrupo(it.release) == grupoSugerido }
+                .thenBy { data(it) }
         )
         .map { (recording, release) ->
             val credito = creditoDoArtista(recording, artist)
@@ -80,7 +73,7 @@ internal fun MusicBrainzService.Companion.candidatosDeAlbum(
                 titulo = recording.optString("title"),
                 artista = credito?.optString("name")?.ifBlank { null } ?: artist,
                 artistaId = credito?.optString("id")?.ifBlank { null },
-                album = MusicBrainzService.tituloDoAlbum(release),
+                album = tituloDoAlbum(release),
                 ano = release.optString("date").takeIf { it.length >= 4 }?.substring(0, 4),
                 tipo = tipoDoLancamento(release),
                 sugerido = chaveDoGrupo(release) == grupoSugerido,
@@ -92,10 +85,6 @@ internal fun MusicBrainzService.Companion.candidatosDeAlbum(
 private fun chaveDoGrupo(release: JSONObject): String =
     release.optJSONObject("release-group")?.optString("id")?.ifBlank { null }
         ?: release.optString("id")
-
-/** Data vazia vai para o fim, como no picker. */
-private fun dataOrdenavel(release: JSONObject): String =
-    release.optString("date").ifBlank { "9999" }
 
 private fun tipoDoLancamento(release: JSONObject): TipoDeLancamento {
     val secundarios = MusicBrainzService.secondaryTypes(release)

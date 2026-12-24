@@ -16,21 +16,11 @@ object LocalLogger {
             .replace(appPathPattern, "[PATH_SISTEMA_REMOVIDO]")
             .replace(externalPathPattern, "[PATH_SISTEMA_REMOVIDO]")
 
-    fun initialize() {
-        Log.i(TAG, "Logger inicializado.")
-    }
+    fun debug(message: String, error: Throwable? = null, tag: String = TAG) { Log.d(tag, message, error) }
 
-    fun debug(message: String, error: Throwable? = null, tag: String = TAG) {
-        Log.d(tag, message, error)
-    }
+    fun info(message: String, error: Throwable? = null, tag: String = TAG) { Log.i(tag, message, error) }
 
-    fun info(message: String, error: Throwable? = null, tag: String = TAG) {
-        Log.i(tag, message, error)
-    }
-
-    fun warning(message: String, error: Throwable? = null, tag: String = TAG) {
-        Log.w(tag, message, error)
-    }
+    fun warning(message: String, error: Throwable? = null, tag: String = TAG) { Log.w(tag, message, error) }
 
     /**
      * Erro que também vai para o Crashlytics. É `object` (sem injeção) para que qualquer

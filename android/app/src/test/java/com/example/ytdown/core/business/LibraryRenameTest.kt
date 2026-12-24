@@ -73,10 +73,7 @@ class LibraryRenameTest {
 
         assertEquals(2, reescritor.chamadas.size)
         reescritor.chamadas.forEach {
-            assertNull(
-                "a foto do artista nao pode virar capa do album",
-                it.artworkUrl,
-            )
+            assertNull("a foto do artista nao pode virar capa do album", it.artworkUrl)
             assertEquals("White Cross", it.artista)
         }
     }

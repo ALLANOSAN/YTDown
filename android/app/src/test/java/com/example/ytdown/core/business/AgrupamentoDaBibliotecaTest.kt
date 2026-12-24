@@ -23,10 +23,7 @@ class AgrupamentoDaBibliotecaTest {
     @Test
     fun `nome legitimo passa intacto inclusive com barra`() {
         assertEquals("Petra", AgrupamentoDaBiblioteca.chave("Petra"))
-        assertEquals(
-            "Big City Nights / Holiday",
-            AgrupamentoDaBiblioteca.chave("Big City Nights / Holiday")
-        )
+        assertEquals("Big City Nights / Holiday", AgrupamentoDaBiblioteca.chave("Big City Nights / Holiday"))
     }
 
     @Test

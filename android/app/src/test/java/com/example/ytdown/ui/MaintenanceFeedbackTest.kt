@@ -72,10 +72,7 @@ class MaintenanceFeedbackTest {
 
     @Test
     fun `erro vira mensagem legivel`() {
-        assertEquals(
-            "Reparo falhou: disco cheio",
-            MaintenanceFeedback.erro("Reparo", RuntimeException("disco cheio"))
-        )
+        assertEquals("Reparo falhou: disco cheio", MaintenanceFeedback.erro("Reparo", RuntimeException("disco cheio")))
     }
 
     @Test

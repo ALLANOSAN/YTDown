@@ -60,9 +60,6 @@ class AudioFocusPolicyTest {
 
     @Test
     fun `codigo desconhecido nao faz nada`() {
-        assertEquals(
-            AudioFocusAction.NONE,
-            AudioFocusPolicy.onFocusChange(9999, wasPlaying = true),
-        )
+        assertEquals(AudioFocusAction.NONE, AudioFocusPolicy.onFocusChange(9999, wasPlaying = true))
     }
 }

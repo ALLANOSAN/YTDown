@@ -148,10 +148,7 @@ class ArtworkEnricherTest {
         assertEquals(arquivoDeAudio.absolutePath, caminho)
         assertEquals("Love on the Line", album)
         assertTrue("a capa gravada tem de ser a nova", capa != null)
-        assertEquals(
-            capaCerta.toList(),
-            File(capa!!).readBytes().toList(),
-        )
+        assertEquals(capaCerta.toList(), File(capa!!).readBytes().toList())
         assertEquals(1, resultado.atualizados)
         assertEquals("Love on the Line", biblioteca.atualizados.single().album)
     }

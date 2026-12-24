@@ -12,26 +12,17 @@ class ArtistaDoVideoTest {
 
     @Test
     fun `titulo Artista - Musica vence o canal de outra pessoa`() {
-        assertEquals(
-            "Fruto Sagrado",
-            ArtistaDoVideo.decidir(null, "David Carvalho", "Fruto Sagrado - O Impossivel"),
-        )
+        assertEquals("Fruto Sagrado", ArtistaDoVideo.decidir(null, "David Carvalho", "Fruto Sagrado - O Impossivel"))
     }
 
     @Test
     fun `campo artist do YouTube Music vence tudo`() {
-        assertEquals(
-            "Scorpions",
-            ArtistaDoVideo.decidir("Scorpions", "Fan Channel", "Live 1985 - Holiday"),
-        )
+        assertEquals("Scorpions", ArtistaDoVideo.decidir("Scorpions", "Fan Channel", "Live 1985 - Holiday"))
     }
 
     @Test
     fun `texto null no campo artist nao conta`() {
-        assertEquals(
-            "Petra",
-            ArtistaDoVideo.decidir("null", "Petra - Topic", "Jekyll & Hyde"),
-        )
+        assertEquals("Petra", ArtistaDoVideo.decidir("null", "Petra - Topic", "Jekyll & Hyde"))
     }
 
     @Test

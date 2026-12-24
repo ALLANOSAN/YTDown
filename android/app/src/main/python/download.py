@@ -101,7 +101,7 @@ def _extrair_e_baixar(ydl, url, partes, ao_progredir, ca_cert=None):
         import ssl
         contexto = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
         destino = ydl.prepare_filename(info)
-        if _baixar_em_partes(*alvo, destino, partes=partes, ao_progredir=ao_progredir, contexto_ssl=contexto):
+        if _baixar_em_partes(destino=destino, partes=partes, ao_progredir=ao_progredir, contexto_ssl=contexto, **alvo):
             ChaquopyLogger.info(f"Baixado em {partes} conexoes: {os.path.basename(destino)}", category="FLOW")
             _corrigir_m4a_dash(ydl, info, destino)
     return ydl.process_ie_result(info, download=True)
@@ -122,14 +122,16 @@ def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_
         import ssl
         contexto = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
         info = innertube.buscar_info(
-            innertube.id_do_video(url), credencial, innertube.clientes_do_yt_dlp(modulo), codec, contexto_ssl=contexto)
+            innertube.id_do_video(url), credencial, innertube.clientes_do_yt_dlp(modulo), codec, contexto_ssl=contexto,
+            prazo_do_anuncio=_prazo_do_anuncio(ydl))
         if not info:
             return None
         formato = info["formats"][0]
         destino = ydl.prepare_filename({**info, **formato})
         conexoes = partes if formato["filesize"] >= _MINIMO_PARA_DIVIDIR else 1
         if not _baixar_em_partes(formato["url"], formato["http_headers"], formato["filesize"], destino,
-                                 partes=conexoes, ao_progredir=ao_progredir, contexto_ssl=contexto):
+                                 partes=conexoes, ao_progredir=ao_progredir, contexto_ssl=contexto,
+                                 disponivel_em=formato.get("available_at")):
             return None
         _corrigir_m4a_dash(ydl, formato, destino)
         if not os.path.exists(destino):
@@ -139,6 +141,20 @@ def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_
     except Exception as e:
         ChaquopyLogger.debug(f"Caminho rapido desistiu ({type(e).__name__}: {e}); seguindo pelo yt-dlp", category="FLOW")
         return None
+
+
+def _prazo_do_anuncio(ydl):
+    """O _get_available_at_timestamp do extrator do YouTube do yt-dlp carregado, ou None.
+
+    E a mesma conta que o yt-dlp faz para gravar o available_at (duracao do anuncio antes do
+    video, ou o tempo ate poder pula-lo). Sem ela o innertube recusa resposta com anuncio.
+    """
+    try:
+        calcular = getattr(ydl.get_info_extractor("Youtube"), "_get_available_at_timestamp", None)
+    except Exception as e:
+        ChaquopyLogger.debug(f"Extrator do YouTube indisponivel ({type(e).__name__}: {e})", category="FLOW")
+        return None
+    return calcular if callable(calcular) else None
 
 
 def _corrigir_m4a_dash(ydl, info, destino):
@@ -163,8 +179,18 @@ def _corrigir_m4a_dash(ydl, info, destino):
             pass
 
 
+def _disponivel_em(info):
+    """O available_at mais tarde dos formatos (como o downloader do yt-dlp), ou None.
+
+    Com anuncio antes do video o YouTube grava em cada formato quando ele libera o arquivo;
+    antes disso o googlevideo devolve HTTP 403.
+    """
+    return max((f.get("available_at") or 0 for f in info.get("requested_formats") or [info]), default=0) or None
+
+
 def _alvo_em_partes(info):
-    """(url, cabecalhos, tamanho) se o formato escolhido da para baixar em pedacos, senao None.
+    """Argumentos do _baixar_em_partes (url, cabecalhos, tamanho, disponivel_em) se o formato
+    escolhido da para baixar em pedacos, senao None.
 
     So arquivo comum por HTTP(S) com tamanho conhecido: fragmentado (m3u8/dash), video+audio
     separados (requested_formats) ou pequeno demais ficam com o download normal do yt-dlp.
@@ -174,11 +200,24 @@ def _alvo_em_partes(info):
         return None
     if tamanho < _MINIMO_PARA_DIVIDIR:
         return None
-    return info["url"], dict(info.get("http_headers") or {}), int(tamanho)
+    return {"url": info["url"], "cabecalhos": dict(info.get("http_headers") or {}), "tamanho": int(tamanho),
+            "disponivel_em": _disponivel_em(info)}
 
 
-def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQUIVO, ao_progredir=None, contexto_ssl=None):
+def _esperar_o_anuncio(disponivel_em, relogio, dormir):
+    """Dorme ate o [disponivel_em] (+1 s de folga), como o "Sleeping N seconds as required by
+    the site" do yt-dlp. Ja passou (ou sem anuncio): nao dorme."""
+    falta = (disponivel_em or 0) - relogio()
+    if falta > 0:
+        ChaquopyLogger.info(f"Esperando {falta + 1:.1f} s do anuncio antes de baixar (available_at)", category="FLOW")
+        dormir(falta + 1)
+
+
+def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQUIVO, ao_progredir=None, contexto_ssl=None,
+                      disponivel_em=None, relogio=None, dormir=None):
     """Baixa [url] em [partes] pedidos Range simultaneos direto no [destino]. True se deu certo.
+
+    [disponivel_em]: available_at do formato; antes dele o googlevideo da 403, entao espera.
 
     Qualquer problema (servidor sem Range, tamanho diferente, erro de rede) apaga o arquivo e devolve
     False: quem chama volta para o download normal do yt-dlp.
@@ -217,6 +256,7 @@ def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQU
                 avisar(len(bloco))
 
     try:
+        _esperar_o_anuncio(disponivel_em, relogio or time.time, dormir or time.sleep)
         with open(destino, "wb") as f:
             f.truncate(tamanho)
         with ThreadPoolExecutor(max_workers=len(faixas)) as executor:

@@ -415,5 +415,63 @@ class TestArgumentosDoExtrator(unittest.TestCase):
         self.assertEqual(innertube.argumentos_do_extrator(None, {}), {})
 
 
+def _com_anuncio(resposta, segundos=15):
+    """[resposta] com um anuncio antes do video, no formato que o player manda (adPlacements)."""
+    r = copy.deepcopy(resposta)
+    r["adPlacements"] = [{"adPlacementRenderer": {
+        "config": {"adPlacementConfig": {"kind": "AD_PLACEMENT_KIND_START"}},
+        "renderer": {"instreamVideoAdRenderer": {"playerVars": f"length_seconds={segundos}&foo=1"}},
+    }}]
+    return r
+
+
+class TestEsperaDoAnuncio(unittest.TestCase):
+    """Com anuncio, o googlevideo da 403 ate o fim dele: o yt-dlp grava available_at e dorme."""
+
+    def _buscar(self, resposta, **kw):
+        clientes = {"ios_producer": _cliente("IOS_PRODUCER")}
+        return innertube.buscar_info("CF9fH1gttaw", {}, clientes, "m4a",
+                                     postar=lambda *a: copy.deepcopy(resposta), **kw)
+
+    def test_prazo_do_yt_dlp_vai_no_formato(self):
+        vistos = []
+
+        def prazo(resposta, video_id, cliente):
+            vistos.append((video_id, cliente, "adPlacements" in resposta))
+            return 1234567890
+
+        info = self._buscar(_com_anuncio(_resposta("ios_producer_ok")), prazo_do_anuncio=prazo)
+        self.assertEqual(info["formats"][0]["available_at"], 1234567890)
+        self.assertEqual(vistos, [("CF9fH1gttaw", "ios_producer", True)])
+
+    def test_sem_como_calcular_recusa_a_resposta_com_anuncio(self):
+        self.assertIsNone(self._buscar(_com_anuncio(_resposta("ios_producer_ok"))))
+
+    def test_sem_anuncio_nao_precisa_do_prazo(self):
+        info = self._buscar(_resposta("ios_producer_ok"))
+        self.assertEqual(info["formats"][0]["format_id"], "140")
+        self.assertFalse(info["formats"][0].get("available_at"))
+
+    def test_prazo_que_quebra_recusa(self):
+        def prazo(*a):
+            raise KeyError("mudou")
+        self.assertIsNone(self._buscar(_com_anuncio(_resposta("ios_producer_ok")), prazo_do_anuncio=prazo))
+
+    def test_com_a_funcao_do_yt_dlp_instalado(self):
+        try:
+            import yt_dlp
+        except ImportError:
+            self.skipTest("yt-dlp nao instalado")
+        import time
+        ie = yt_dlp.YoutubeDL({"quiet": True}).get_info_extractor("Youtube")
+        if not hasattr(ie, "_get_available_at_timestamp"):
+            self.skipTest("yt-dlp sem _get_available_at_timestamp")
+        antes = time.time()
+        info = self._buscar(_com_anuncio(_resposta("ios_producer_ok"), 15),
+                            prazo_do_anuncio=ie._get_available_at_timestamp)
+        self.assertGreaterEqual(info["formats"][0]["available_at"], antes + 15)
+        self.assertLessEqual(info["formats"][0]["available_at"], time.time() + 16)
+
+
 if __name__ == "__main__":
     unittest.main()

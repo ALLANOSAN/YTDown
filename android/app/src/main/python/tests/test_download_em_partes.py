@@ -91,8 +91,33 @@ class TestDownloadEmPartes(unittest.TestCase):
         self.assertIsNone(download._alvo_em_partes({"protocol": "https", "url": "x", "filesize": 100}))  # pequeno
         self.assertIsNone(download._alvo_em_partes({"protocol": "https", "url": "x", "filesize": 5_000_000,
                                                     "requested_formats": [{}, {}]}))  # video + audio
-        alvo = download._alvo_em_partes({"protocol": "https", "url": "u", "filesize": 5_000_000, "http_headers": {"A": "b"}})
-        self.assertEqual(alvo, ("u", {"A": "b"}, 5_000_000))
+        alvo = download._alvo_em_partes({"protocol": "https", "url": "u", "filesize": 5_000_000, "http_headers": {"A": "b"},
+                                         "available_at": 1700000000})
+        self.assertEqual(alvo["url"], "u")
+        self.assertEqual(alvo["cabecalhos"], {"A": "b"})
+        self.assertEqual(alvo["tamanho"], 5_000_000)
+        self.assertEqual(alvo["disponivel_em"], 1700000000)
+
+    def test_disponivel_em_e_o_maior_dos_formatos(self):
+        self.assertEqual(download._disponivel_em({"requested_formats": [{"available_at": 5}, {"available_at": 9}, {}]}), 9)
+        self.assertEqual(download._disponivel_em({"available_at": 7}), 7)
+        self.assertIsNone(download._disponivel_em({}))
+
+    def test_espera_o_anuncio_antes_das_partes(self):
+        # Com anuncio, o googlevideo devolve 403 ate o available_at (o yt-dlp dorme antes).
+        sonos = []
+        ok = download._baixar_em_partes(self.url, {}, len(CONTEUDO), self.destino, partes=4,
+                                        disponivel_em=1000, relogio=lambda: 995.5, dormir=sonos.append)
+        self.assertTrue(ok)
+        self.assertEqual(sonos, [4.5 + 1])
+
+    def test_sem_espera_quando_ja_passou(self):
+        sonos = []
+        download._baixar_em_partes(self.url, {}, len(CONTEUDO), self.destino, partes=4,
+                                   disponivel_em=1000, relogio=lambda: 1000.2, dormir=sonos.append)
+        download._baixar_em_partes(self.url, {}, len(CONTEUDO), self.destino, partes=4,
+                                   disponivel_em=None, relogio=lambda: 1000.2, dormir=sonos.append)
+        self.assertEqual(sonos, [])
 
 
 if __name__ == "__main__":

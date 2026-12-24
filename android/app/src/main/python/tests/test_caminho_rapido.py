@@ -156,6 +156,19 @@ class TestCaminhoRapido(unittest.TestCase):
         self.assertEqual(sobras, [])
         print(f"\n[caminho rapido local] download_video completo em {gasto:.2f} s")
 
+    def test_anuncio_espera_o_available_at_antes_das_partes(self):
+        # Com anuncio de 15 s, o googlevideo da 403 ate ele acabar: espera como o yt-dlp.
+        resposta = self._resposta_local()
+        resposta["adPlacements"] = [{"adPlacementRenderer": {
+            "config": {"adPlacementConfig": {"kind": "AD_PLACEMENT_KIND_START"}},
+            "renderer": {"instreamVideoAdRenderer": {"playerVars": "length_seconds=15"}},
+        }}]
+        with mock.patch.object(download.time, "sleep") as dormir:
+            r, _, _ = self._baixar({"IOS_PRODUCER": resposta})
+        self.assertTrue(r["success"], r)
+        esperas = [c.args[0] for c in dormir.call_args_list]
+        self.assertTrue(any(15 <= s <= 17.5 for s in esperas), esperas)
+
     def test_audio_identico_ao_baixado(self):
         r, _, _ = self._baixar({"IOS_PRODUCER": self._resposta_local()})
         sonda = json.loads(subprocess.run(

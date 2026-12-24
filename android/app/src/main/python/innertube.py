@@ -259,11 +259,12 @@ def _com_pot(url, pot):
     return urllib.parse.urlunsplit(partes._replace(query=urllib.parse.urlencode(consulta)))
 
 
-def montar_info(resposta, formato, user_agent, pot):
+def montar_info(resposta, formato, user_agent, pot, disponivel_em=None):
     """Info no formato que o YoutubeDL.process_ie_result aceita, com um formato so.
 
     Campos do formato iguais aos do process_format_stream do yt-dlp (container m4a_dash
     faz o download._corrigir_m4a_dash rodar o FixupM4a); o pot vai na URL como o yt-dlp faz.
+    [disponivel_em] vira o available_at do formato: antes dele o googlevideo responde 403.
     """
     detalhes = resposta.get("videoDetails") or {}
     video_id = detalhes.get("videoId")
@@ -291,6 +292,8 @@ def montar_info(resposta, formato, user_agent, pot):
         "audio_channels": formato.get("audioChannels"),
         "http_headers": {"User-Agent": user_agent} if user_agent else {},
     }
+    if disponivel_em:
+        item["available_at"] = disponivel_em
     autor = detalhes.get("author")
     duracao = str(detalhes.get("lengthSeconds") or "")
     return {
@@ -317,9 +320,29 @@ def _postar(url, corpo, cabecalhos, contexto_ssl=None):
         return json.loads(resposta.read().decode("utf-8"))
 
 
-def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl=None):
+def tem_anuncio(resposta):
+    """A resposta traz anuncio (adPlacements/adSlots)? Com anuncio antes do video o
+    googlevideo devolve 403 ate ele acabar."""
+    return bool(resposta.get("adPlacements") or resposta.get("adSlots"))
+
+
+def _prazo(resposta, video_id, nome, prazo_do_anuncio):
+    """(available_at, motivo da recusa). O calculo e o do yt-dlp carregado
+    (_get_available_at_timestamp): sem ele, resposta com anuncio e recusada, porque nao
+    da para saber quanto esperar e as partes levariam 403."""
+    if prazo_do_anuncio is None:
+        return None, ("anuncio na resposta e sem como calcular a espera" if tem_anuncio(resposta) else None)
+    try:
+        return prazo_do_anuncio(resposta, video_id, nome), None
+    except Exception as e:
+        return None, f"calculo da espera do anuncio falhou ({type(e).__name__}: {e})"
+
+
+def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl=None, prazo_do_anuncio=None):
     """Tenta os clientes de ordem_dos_clientes ate um devolver o audio com URL pronta.
 
+    [prazo_do_anuncio](resposta, video_id, cliente) -> timestamp: o
+    _get_available_at_timestamp do extrator do yt-dlp; vai como available_at no formato.
     Devolve a info para o process_ie_result, ou None (motivo de cada cliente no log de debug).
     """
     if not video_id or not clientes:
@@ -342,6 +365,10 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
         if motivo:
             ChaquopyLogger.debug(f"Caminho rapido {nome}: {motivo}", category="NETWORK")
             continue
+        disponivel_em, motivo = _prazo(resposta, video_id, nome, prazo_do_anuncio)
+        if motivo:
+            ChaquopyLogger.debug(f"Caminho rapido {nome}: {motivo}", category="NETWORK")
+            continue
         formato = escolher_formato(resposta, codec)
         if not formato:
             ChaquopyLogger.debug(
@@ -350,7 +377,7 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
             continue
         try:
             info = montar_info(resposta, formato, cfg["INNERTUBE_CONTEXT"].get("client", {}).get("userAgent"),
-                               _pot_para(cfg, credencial))
+                               _pot_para(cfg, credencial), disponivel_em)
         except Exception as e:
             ChaquopyLogger.debug(f"Caminho rapido {nome}: resposta estranha ({e})", category="NETWORK")
             continue

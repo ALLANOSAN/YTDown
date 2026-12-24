@@ -37,18 +37,18 @@ class CoverArtArchiveService @Inject constructor() {
         val imagens = imagensDoGrupo(releaseGroupMBID).orEmpty()
         val frente = imagens.find { it.optBoolean("front", false) }?.optJSONObject("thumbnails")
         val primeira = imagens.firstOrNull()
-        return frente?.optString("500")
-            ?: frente?.optString("250")
-            ?: primeira?.optJSONObject("thumbnails")?.optString("500")
-            ?: primeira?.optJSONObject("thumbnails")?.optString("250")
-            ?: primeira?.optString("image")
+        return frente?.texto("500")
+            ?: frente?.texto("250")
+            ?: primeira?.optJSONObject("thumbnails")?.texto("500")
+            ?: primeira?.optJSONObject("thumbnails")?.texto("250")
+            ?: primeira?.texto("image")
     }
 
     /** Capa frontal do release group (500px, senão a original); sem 'front' explícito, a primeira imagem. */
     private suspend fun getFrontCover(releaseGroupMBID: String): String? {
         val imagens = imagensDoGrupo(releaseGroupMBID) ?: return null
         val image = imagens.find { it.optBoolean("front", false) } ?: imagens.firstOrNull() ?: return null
-        return image.optJSONObject("thumbnails")?.optString("500") ?: image.optString("image")
+        return image.optJSONObject("thumbnails")?.texto("500") ?: image.texto("image")
     }
 
     /** As imagens do release group; null quando não respondeu 200 ou a resposta não leu. */
@@ -76,6 +76,12 @@ class CoverArtArchiveService @Inject constructor() {
     } catch (e: Exception) {
         null
     }
+
+    /**
+     * optString devolve "" (nunca null) para chave ausente: com ele o `?:` nunca caia na miniatura de
+     * 250 nem na imagem original, e um "" saia como "achei a capa" e pulava as outras estrategias.
+     */
+    private fun JSONObject.texto(chave: String): String? = optString(chave).takeIf { it.isNotBlank() }
 
     private fun <T> get(
         url: String,

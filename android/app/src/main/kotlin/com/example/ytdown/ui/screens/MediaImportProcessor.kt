@@ -158,7 +158,6 @@ class MediaImportProcessor @Inject constructor(
                 duration = duration,
                 albumArtwork = albumArtPath,
                 artistArtwork = artistArtPath,
-                addedAt = System.currentTimeMillis()
             )
             persistSong(entity, downloadId)
             log("Processamento concluido: ${finalArtist.ifBlank { "?" }} - $finalTitle | capa=${albumArtPath != null}")
@@ -224,7 +223,6 @@ class MediaImportProcessor @Inject constructor(
             duration = metadataExtractor.extract(audioPath).duration,
             albumArtwork = cachedFile.absolutePath,
             artistArtwork = artworkCacheManager.getCachedArtistArt(artworkCacheManager.getArtistCacheKey(artist))?.absolutePath,
-            addedAt = System.currentTimeMillis()
         )
         persistSong(entity, downloadId)
         return true
@@ -325,12 +323,7 @@ class MediaImportProcessor @Inject constructor(
             val ext = CabecalhoDeAudio.extensao(cabecalho) ?: return@withContext false
             temp = File(context.cacheDir, crua.nameWithoutExtension + ".$ext")
             crua.copyTo(temp, overwrite = true)
-            if (!pythonMetadataBridge.completarArtistaDoAlbum(temp.absolutePath, campos)) return@withContext false
-            // "wt" trunca: "w" deixava o fim do arquivo antigo colado no novo.
-            context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
-                temp.inputStream().use { it.copyTo(output) }
-            } ?: return@withContext false
-            true
+            pythonMetadataBridge.completarArtistaDoAlbum(temp.absolutePath, campos) && devolverAoSaf(temp, uri)
         } finally {
             crua.delete()
             temp?.delete()
@@ -392,9 +385,7 @@ class MediaImportProcessor @Inject constructor(
             process(temp.absolutePath, originalTitle, knownArtist, knownAlbum, forceEnrichment, downloadId, escolhido)
 
             try {
-                context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
-                    temp.inputStream().use { it.copyTo(output) }
-                } ?: LocalLogger.warning("SAF sem stream de escrita: $safUri", tag = TAG)
+                if (!devolverAoSaf(temp, uri)) LocalLogger.warning("SAF sem stream de escrita: $safUri", tag = TAG)
             } catch (e: Exception) {
                 LocalLogger.error("Metadados ficaram só no banco, SAF não aceitou escrita: $safUri", e, TAG)
             }
@@ -403,6 +394,14 @@ class MediaImportProcessor @Inject constructor(
             temp?.delete()
         }
     }
+
+    /** Regrava [uri] com o conteudo de [origem]; false se o SAF nao deu stream de escrita. */
+    private fun devolverAoSaf(origem: File, uri: android.net.Uri): Boolean =
+        // "wt" trunca: "w" deixava o fim do arquivo antigo colado no novo.
+        context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+            origem.inputStream().use { it.copyTo(output) }
+            true
+        } ?: false
 
     private fun lerCabecalho(arquivo: File): ByteArray = arquivo.inputStream().use { stream ->
         val buffer = ByteArray(CabecalhoDeAudio.BYTES_PARA_LER)

@@ -33,26 +33,31 @@ class DownloadScheduler @Inject constructor(
         meta: MediaMetadata,
         options: DownloadOptions,
         artworkUrl: String? = null,
-    ) {
+    ): String {
         LocalLogger.debug(
             "Scheduling: Artist=${meta.artist.value}, Album=${meta.album.value}, Title=${meta.title.value}",
             tag = "DownloadScheduler",
         )
-        repository.persist(buildEntity(url.value, path, meta, options, artworkUrl))
+        val entidade = buildEntity(url.value, path, meta, options, artworkUrl)
+        repository.persist(entidade)
         enqueueQueueWorker()
+        return entidade.id
     }
 
     /**
      * Agenda uma playlist para download SERIAL. Os itens viram "pending" na ordem real da playlist
      * (createdAt crescente, com +index para não empatar no mesmo milissegundo); sem índice, a recebida.
+     * Devolve os ids gravados, para a capa que chegar depois ([CapaEmParalelo]).
      */
-    suspend fun schedulePlaylist(folder: FilePath, items: List<PlaylistItem>) {
-        if (items.isEmpty()) return
+    suspend fun schedulePlaylist(folder: FilePath, items: List<PlaylistItem>): List<String> {
+        if (items.isEmpty()) return emptyList()
         val baseTime = System.currentTimeMillis()
-        items.sortedBy { it.index ?: Int.MAX_VALUE }.forEachIndexed { index, spec ->
-            repository.persist(buildEntity(spec.url, folder, spec.meta, spec.options, spec.artworkUrl, baseTime + index))
+        val ids = items.sortedBy { it.index ?: Int.MAX_VALUE }.mapIndexed { index, spec ->
+            buildEntity(spec.url, folder, spec.meta, spec.options, spec.artworkUrl, baseTime + index)
+                .also { repository.persist(it) }.id
         }
         enqueueQueueWorker()
+        return ids
     }
 
     /** Reagenda um download que falhou mantendo o mesmo id (o destino já está em outputPath). */

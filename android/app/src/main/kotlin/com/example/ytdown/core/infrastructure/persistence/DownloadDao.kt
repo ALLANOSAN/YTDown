@@ -37,6 +37,16 @@ interface DownloadDao {
     @Delete
     suspend fun delete(item: DownloadItemEntity)
 
+    /**
+     * Capa do lote que chegou depois do enfileiramento: só nos itens ainda na fila e sem capa
+     * (quem já está "downloading" leu a linha antes). Devolve quantos mudaram.
+     */
+    @Query(
+        "UPDATE downloads SET artworkUrl = :artworkUrl " +
+            "WHERE id IN (:ids) AND status IN ('pending','queued') AND (artworkUrl IS NULL OR artworkUrl = '')",
+    )
+    suspend fun preencherCapaDosPendentes(ids: List<String>, artworkUrl: String): Int
+
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getById(id: String): DownloadItemEntity?
 

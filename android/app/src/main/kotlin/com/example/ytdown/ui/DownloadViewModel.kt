@@ -290,22 +290,27 @@ class DownloadViewModel @Inject constructor(
             try {
                 val downloadOptions = with(currentState) { DownloadOptions(selectedDownloadType, selectedFormat, selectedQuality) }
                 val artista = currentState.artistInput
-                val resolvedArtworkUrl = if (artista.isBlank()) {
-                    null
-                } else {
-                    currentState.albumInput.takeIf { it.isNotBlank() }?.let { artworkManager.getAlbumCover(artista, it) }
-                        ?: artworkManager.getArtistImage(artista)
+                // Capa/foto corre AO LADO do probe e do enfileiramento (~1,5 s no aparelho, 24/12/2026):
+                // o lote nunca espera por ela. Chegou a tempo, vai no item; senão é gravada depois.
+                val capa = CapaEmParalelo(viewModelScope) {
+                    if (artista.isBlank()) {
+                        null
+                    } else {
+                        currentState.albumInput.takeIf { it.isNotBlank() }?.let { artworkManager.getAlbumCover(artista, it) }
+                            ?: artworkManager.getArtistImage(artista)
+                    }
                 }
 
+                // Probe de disponibilidade antes de baixar (em paralelo no Python, em IO): indisponíveis nem entram na fila
+                val disponibilidade = withContext(Dispatchers.IO) { ytDlpWrapper.checkAvailability(selectedItems.map { it.url.value }) }
+
                 // O título editado só vale com um item: numa playlist é o nome do álbum (ver DownloadTitlePolicy)
+                val capaPronta = capa.jaPronta()
                 val specs = selectedItems.map { item ->
                     val titulo = DownloadTitlePolicy.resolveItemTitle(currentState.titleInput, item.title.value, currentState.isPlaylist)
                     val meta = MediaMetadata(MediaTitle(titulo), ArtistName(artista), AlbumName(currentState.albumInput))
-                    PlaylistItem(item.url.value, meta, downloadOptions, resolvedArtworkUrl, item.playlistIndex)
+                    PlaylistItem(item.url.value, meta, downloadOptions, capaPronta, item.playlistIndex)
                 }
-
-                // Probe de disponibilidade antes de baixar (~1 s por URL, em IO): indisponíveis nem entram na fila
-                val disponibilidade = withContext(Dispatchers.IO) { ytDlpWrapper.checkAvailability(specs.map { it.url }) }
                 val (agendar, ignorados) = UnavailableSkipPolicy.partir(specs, disponibilidade.mapValues { it.value.available })
                 if (ignorados.isNotEmpty()) {
                     val nomes = ignorados.joinToString { it.meta.title.value }
@@ -313,10 +318,13 @@ class DownloadViewModel @Inject constructor(
                 }
 
                 // Playlist com mais de 1 item vai encadeada (serial): não esgota a cota de expedited do Android
-                if (agendar.size > 1) {
+                val ids = if (agendar.size > 1) {
                     scheduler.schedulePlaylist(folder, agendar)
                 } else {
-                    agendar.forEach { scheduler.schedule(VideoUrl(it.url), folder, it.meta, it.options, it.artworkUrl) }
+                    agendar.map { scheduler.schedule(VideoUrl(it.url), folder, it.meta, it.options, it.artworkUrl) }
+                }
+                if (capaPronta == null) {
+                    capa.gravarQuandoChegar(viewModelScope, ids) { pendentes, url -> downloadRepository.preencherCapaDosPendentes(pendentes, url) }
                 }
                 _inputState.update { it.copy(fetchedItems = emptyList(), urlInput = "", showDialog = false) }
             } catch (e: Exception) {

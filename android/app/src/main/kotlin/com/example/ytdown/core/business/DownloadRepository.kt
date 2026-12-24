@@ -41,6 +41,10 @@ class DownloadRepository @Inject constructor(
     /** Libera itens travados em "downloading" de um worker anterior abortado. */
     suspend fun resetStuckDownloading() = dao.resetStuckDownloading()
 
+    /** Capa do lote que chegou depois do enfileiramento (ver CapaEmParalelo). */
+    suspend fun preencherCapaDosPendentes(ids: List<String>, artworkUrl: String): Int =
+        dao.preencherCapaDosPendentes(ids, artworkUrl)
+
     suspend fun persist(item: DownloadItemEntity) = dao.upsert(item)
 
     /** Progresso atomico, sem regravar o status (ver DownloadDao). */

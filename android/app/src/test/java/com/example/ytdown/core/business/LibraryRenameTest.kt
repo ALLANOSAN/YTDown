@@ -30,6 +30,7 @@ class LibraryRenameTest {
         override suspend fun upsert(item: DownloadItemEntity) = TODO()
         override suspend fun updateProgressIfDownloading(id: String, progress: Double) = TODO()
         override suspend fun delete(item: DownloadItemEntity) = TODO()
+        override suspend fun preencherCapaDosPendentes(ids: List<String>, artworkUrl: String): Int = TODO()
         override suspend fun getById(id: String): DownloadItemEntity? = TODO()
         override suspend fun getNextPending(): DownloadItemEntity? = TODO()
         override suspend fun resetStuckDownloading() = TODO()

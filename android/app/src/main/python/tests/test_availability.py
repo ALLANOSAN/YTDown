@@ -61,6 +61,13 @@ def fabrica_fake(comportamento):
     return _fabrica, fake
 
 
+def _checar(urls, **kw):
+    """check_availability com a lista em JSON, como o Kotlin manda; devolve o payload lido."""
+    from availability import check_availability
+
+    return json.loads(check_availability(json.dumps(urls), **kw))
+
+
 class TestContratoCheckAvailability(unittest.TestCase):
     def test_fachada_expoe_check_availability(self):
         self.assertIn("check_availability", ytdown.__all__)
@@ -69,14 +76,8 @@ class TestContratoCheckAvailability(unittest.TestCase):
 
 class TestProbeOffline(unittest.TestCase):
     def test_video_indisponivel_nao_e_agendavel(self):
-        from availability import check_availability
-
-        fabrica, fake = fabrica_fake(
-            {URL_INDISPONIVEL_1: ("erro", MENSAGEM_YTDLP_INDISPONIVEL)}
-        )
-        saida = json.loads(
-            check_availability(json.dumps([URL_INDISPONIVEL_1]), _ydl_factory=fabrica)
-        )
+        fabrica, fake = fabrica_fake({URL_INDISPONIVEL_1: ("erro", MENSAGEM_YTDLP_INDISPONIVEL)})
+        saida = _checar([URL_INDISPONIVEL_1], _ydl_factory=fabrica)
         self.assertTrue(saida["success"])
         (resultado,) = saida["data"]["results"]
         self.assertEqual(resultado["url"], URL_INDISPONIVEL_1)
@@ -86,12 +87,8 @@ class TestProbeOffline(unittest.TestCase):
         self.assertEqual(fake.chamadas, [(URL_INDISPONIVEL_1, False, False)])
 
     def test_video_disponivel_passar(self):
-        from availability import check_availability
-
         fabrica, _ = fabrica_fake({URL_DISPONIVEL: ("ok", "Algum Titulo")})
-        saida = json.loads(
-            check_availability(json.dumps([URL_DISPONIVEL]), _ydl_factory=fabrica)
-        )
+        saida = _checar([URL_DISPONIVEL], _ydl_factory=fabrica)
         (resultado,) = saida["data"]["results"]
         self.assertTrue(resultado["available"])
         self.assertIsNone(resultado["reason"])
@@ -99,35 +96,23 @@ class TestProbeOffline(unittest.TestCase):
     def test_erro_transiente_nao_descarta_o_video(self):
         # Regra de seguranca: so pula o que e DEFINITIVAMENTE indisponivel.
         # Timeout/rede falhando nao pode sumir com video bom da fila.
-        from availability import check_availability
-
-        fabrica, _ = fabrica_fake(
-            {URL_DISPONIVEL: ("erro", "URLError: <urlopen error timed out>")}
-        )
-        saida = json.loads(
-            check_availability(json.dumps([URL_DISPONIVEL]), _ydl_factory=fabrica)
-        )
+        fabrica, _ = fabrica_fake({URL_DISPONIVEL: ("erro", "URLError: <urlopen error timed out>")})
+        saida = _checar([URL_DISPONIVEL], _ydl_factory=fabrica)
         (resultado,) = saida["data"]["results"]
         self.assertTrue(resultado["available"])
 
     def test_lista_vazia_ok_vazia(self):
-        from availability import check_availability
-
         fabrica, fake = fabrica_fake({})
-        saida = json.loads(check_availability(json.dumps([]), _ydl_factory=fabrica))
+        saida = _checar([], _ydl_factory=fabrica)
         self.assertTrue(saida["success"])
         self.assertEqual(saida["data"]["results"], [])
         self.assertEqual(fake.chamadas, [])
 
     def test_falha_na_fabrica_retorna_payload_de_falha(self):
-        from availability import check_availability
-
         def fabrica_quebrada(app_files_dir=None):
             raise RuntimeError("sem python?")
 
-        saida = json.loads(
-            check_availability(json.dumps([URL_DISPONIVEL]), _ydl_factory=fabrica_quebrada)
-        )
+        saida = _checar([URL_DISPONIVEL], _ydl_factory=fabrica_quebrada)
         self.assertFalse(saida["success"])
         self.assertIn("stage", saida)
 
@@ -138,11 +123,7 @@ class TestProbeOffline(unittest.TestCase):
 )
 class TestProbeRedeReal(unittest.TestCase):
     def test_indisponiveis_reais_sao_rejeitados(self):
-        from availability import check_availability
-
-        saida = json.loads(
-            check_availability(json.dumps([URL_INDISPONIVEL_1, URL_INDISPONIVEL_2]))
-        )
+        saida = _checar([URL_INDISPONIVEL_1, URL_INDISPONIVEL_2])
         self.assertTrue(saida["success"])
         for resultado in saida["data"]["results"]:
             with self.subTest(url=resultado["url"]):
@@ -150,9 +131,7 @@ class TestProbeRedeReal(unittest.TestCase):
                 self.assertIn("indispon", resultado["reason"].lower())
 
     def test_disponivel_real_passa(self):
-        from availability import check_availability
-
-        saida = json.loads(check_availability(json.dumps([URL_DISPONIVEL])))
+        saida = _checar([URL_DISPONIVEL])
         (resultado,) = saida["data"]["results"]
         self.assertTrue(resultado["available"])
 

@@ -12,6 +12,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ytdown
+from apoio import pasta_temporaria
+from download import _resolve_ffmpeg_binary
 from helpers import _failure_payload
 
 # Os 5 pontos que o Kotlin chama hoje (YtDlpWrapper.kt e PythonMetadataBridge.kt).
@@ -104,6 +106,10 @@ class TestResolucaoDoFFmpeg(unittest.TestCase):
     trava a regra de nomenclatura que o app depende.
     """
 
+    def setUp(self):
+        self.libdir = pasta_temporaria(self)
+        self.filesdir = pasta_temporaria(self)
+
     @staticmethod
     def _criar_binario(diretorio, nome):
         caminho = os.path.join(diretorio, nome)
@@ -113,59 +119,29 @@ class TestResolucaoDoFFmpeg(unittest.TestCase):
         return caminho
 
     def test_prefere_lib_ffmpeg_exe_so_no_diretorio_de_libs_nativas(self):
-        import tempfile
-
-        from download import _resolve_ffmpeg_binary
-
-        with tempfile.TemporaryDirectory() as libdir:
-            alvo = self._criar_binario(libdir, "libffmpeg_exe.so")
-            self.assertEqual(alvo, _resolve_ffmpeg_binary(libdir, None))
+        alvo = self._criar_binario(self.libdir, "libffmpeg_exe.so")
+        self.assertEqual(alvo, _resolve_ffmpeg_binary(self.libdir, None))
 
     def test_aceita_libffmpeg_so_quando_nao_ha_o_sufixo_exe(self):
-        import tempfile
-
-        from download import _resolve_ffmpeg_binary
-
-        with tempfile.TemporaryDirectory() as libdir:
-            alvo = self._criar_binario(libdir, "libffmpeg.so")
-            self.assertEqual(alvo, _resolve_ffmpeg_binary(libdir, None))
+        alvo = self._criar_binario(self.libdir, "libffmpeg.so")
+        self.assertEqual(alvo, _resolve_ffmpeg_binary(self.libdir, None))
 
     def test_lib_exe_so_ganha_de_libffmpeg_so(self):
-        import tempfile
-
-        from download import _resolve_ffmpeg_binary
-
-        with tempfile.TemporaryDirectory() as libdir:
-            preferido = self._criar_binario(libdir, "libffmpeg_exe.so")
-            self._criar_binario(libdir, "libffmpeg.so")
-            self.assertEqual(preferido, _resolve_ffmpeg_binary(libdir, None))
+        preferido = self._criar_binario(self.libdir, "libffmpeg_exe.so")
+        self._criar_binario(self.libdir, "libffmpeg.so")
+        self.assertEqual(preferido, _resolve_ffmpeg_binary(self.libdir, None))
 
     def test_cai_para_app_files_quando_nao_ha_lib_nativa(self):
-        import tempfile
-
-        from download import _resolve_ffmpeg_binary
-
-        with tempfile.TemporaryDirectory() as libdir, tempfile.TemporaryDirectory() as filesdir:
-            alvo = self._criar_binario(filesdir, "ffmpeg")
-            self.assertEqual(alvo, _resolve_ffmpeg_binary(libdir, filesdir))
+        alvo = self._criar_binario(self.filesdir, "ffmpeg")
+        self.assertEqual(alvo, _resolve_ffmpeg_binary(self.libdir, self.filesdir))
 
     def test_ignora_fallback_sem_permissao_de_execucao(self):
-        import tempfile
-
-        from download import _resolve_ffmpeg_binary
-
-        with tempfile.TemporaryDirectory() as libdir, tempfile.TemporaryDirectory() as filesdir:
-            caminho = self._criar_binario(filesdir, "ffmpeg")
-            os.chmod(caminho, 0o644)
-            self.assertIsNone(_resolve_ffmpeg_binary(libdir, filesdir))
+        caminho = self._criar_binario(self.filesdir, "ffmpeg")
+        os.chmod(caminho, 0o644)
+        self.assertIsNone(_resolve_ffmpeg_binary(self.libdir, self.filesdir))
 
     def test_sem_binario_nenhum_devolve_none_sem_estourar(self):
-        import tempfile
-
-        from download import _resolve_ffmpeg_binary
-
-        with tempfile.TemporaryDirectory() as libdir:
-            self.assertIsNone(_resolve_ffmpeg_binary(libdir, None))
+        self.assertIsNone(_resolve_ffmpeg_binary(self.libdir, None))
 
 
 if __name__ == "__main__":

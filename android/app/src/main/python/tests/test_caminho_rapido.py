@@ -156,6 +156,28 @@ class TestCaminhoRapido(unittest.TestCase):
         self.assertEqual(sobras, [])
         print(f"\n[caminho rapido local] download_video completo em {gasto:.2f} s")
 
+    def test_anuncio_espera_o_available_at_antes_das_partes(self):
+        # Com anuncio de 15 s, o googlevideo da 403 ate ele acabar: espera como o yt-dlp.
+        resposta = self._resposta_local()
+        resposta["adPlacements"] = [{"adPlacementRenderer": {
+            "config": {"adPlacementConfig": {"kind": "AD_PLACEMENT_KIND_START"}},
+            "renderer": {"instreamVideoAdRenderer": {"playerVars": "length_seconds=15"}},
+        }}]
+        with mock.patch.object(download.time, "sleep") as dormir:
+            r, _, _ = self._baixar({"IOS_PRODUCER": resposta})
+        self.assertTrue(r["success"], r)
+        esperas = [c.args[0] for c in dormir.call_args_list]
+        self.assertTrue(any(15 <= s <= 17.5 for s in esperas), esperas)
+
+    def test_sem_credencial_tambem_vai_pelo_caminho_rapido(self):
+        # ios_producer da o 140 sem token nenhum; qualquer recusa cai no yt-dlp.
+        r, _, _ = self._baixar({"IOS_PRODUCER": self._resposta_local()}, credencial=None)
+
+        self.assertTrue(r["success"], r)
+        self.assertEqual([p[0] for p in self.posts], ["IOS_PRODUCER"])
+        self.assertNotIn("serviceIntegrityDimensions", self.posts[0][1])
+        self.assertNotIn("X-Goog-Visitor-Id", self.posts[0][2])
+
     def test_audio_identico_ao_baixado(self):
         r, _, _ = self._baixar({"IOS_PRODUCER": self._resposta_local()})
         sonda = json.loads(subprocess.run(
@@ -238,13 +260,13 @@ class _YdlQueGuarda(YdlDeTeste):
 
 
 class TestSemCredencial(unittest.TestCase):
-    """Sem credencial (ou com uma quebrada) o download e exatamente o de antes."""
+    """Sem credencial (ou com uma quebrada) o yt-dlp nao recebe extractor_args."""
 
     def _baixar(self, credencial_json):
         tmp = pasta_temporaria(self)
         with mock.patch.object(download, "_get_yt_dlp_module") as m_mod, \
                 mock.patch.object(download, "_force_metadata_with_mutagen", return_value=True), \
-                mock.patch.object(innertube, "_postar", side_effect=AssertionError("sem credencial nao ha POST")):
+                mock.patch.object(innertube, "_postar", side_effect=AssertionError("sem ffmpeg nao ha caminho rapido")):
             m_mod.return_value.YoutubeDL = _YdlQueGuarda
             return json.loads(download.download_video(
                 URL, os.path.join(tmp, "x.%(ext)s"), format_type="audio", quality="128",
@@ -299,6 +321,13 @@ class TestCaminhoRapidoNaRede(unittest.TestCase):
             URL, saida, "audio", "128", None, self.app, None, None, None, None, "m4a", None, 4, credencial))
         return r, time.monotonic() - inicio
 
+    def test_caminho_rapido_sem_credencial(self):
+        with mock.patch.object(download, "_extrair_e_baixar", side_effect=AssertionError("caiu no yt-dlp")):
+            r, gasto = self._baixar(None)
+        print(f"\n[rede] download_video pelo caminho rapido sem credencial: {gasto:.2f} s")
+        self.assertTrue(r["success"], r)
+        self.assertNotEqual(_marca(r["filename"]), b"dash")
+
     def test_caminho_rapido_de_verdade(self):
         # ios_producer da o 140 com URL direta sem token (medido 24/12/2026): com qualquer
         # credencial o caminho rapido baixa sem o extract_info.
@@ -333,8 +362,10 @@ class TestCaminhoRapidoNaRede(unittest.TestCase):
         self.assertNotEqual(_marca(r["filename"]), b"dash")
 
     def test_download_sem_credencial_para_comparar(self):
-        r, gasto = self._baixar(None)
-        print(f"\n[rede] download_video sem credencial (yt-dlp): {gasto:.2f} s")
+        # Sem credencial o caminho rapido tambem vale; desligado aqui para medir so o yt-dlp.
+        with mock.patch.object(download, "_baixar_pelo_caminho_rapido", return_value=None):
+            r, gasto = self._baixar(None)
+        print(f"\n[rede] download_video so pelo yt-dlp: {gasto:.2f} s")
         self.assertTrue(r["success"], r)
 
 

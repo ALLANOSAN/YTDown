@@ -129,5 +129,36 @@ class TestUpdateIfNeeded(unittest.TestCase):
         self.assertEqual(result["stage"], "update_yt_dlp_if_needed")
 
 
+class TestCargaConcorrente(unittest.TestCase):
+    """2 downloads ao mesmo tempo chamavam _get_yt_dlp_module com o modulo ainda nao carregado:
+    as duas threads importavam o yt-dlp, e a do runtime limpa o sys.modules no meio da outra."""
+
+    def setUp(self):
+        self._antes = runtime._YT_DLP_MODULE
+        runtime._YT_DLP_MODULE = None
+        self.addCleanup(setattr, runtime, "_YT_DLP_MODULE", self._antes)
+
+    def test_duas_threads_carregam_uma_vez(self):
+        import threading
+        import time
+        cargas = []
+        modulo = object()
+
+        def importar_devagar(nome):
+            cargas.append(nome)
+            time.sleep(0.2)
+            return modulo
+
+        vistos = []
+        with mock.patch.object(runtime.importlib, "import_module", side_effect=importar_devagar):
+            threads = [threading.Thread(target=lambda: vistos.append(runtime._get_yt_dlp_module(None))) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(cargas, ["yt_dlp"])
+        self.assertEqual(vistos, [modulo] * 4)
+
+
 if __name__ == "__main__":
     unittest.main()

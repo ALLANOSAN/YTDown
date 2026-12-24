@@ -269,7 +269,7 @@ class TestInfo(unittest.TestCase):
         self.assertEqual(info["duration"], 203)
         self.assertEqual(info["uploader"], "Real 80s CCM")
         self.assertEqual(info["channel"], "Real 80s CCM")
-        self.assertEqual(info["thumbnail"], "https://i.ytimg.com/vi/CF9fH1gttaw/sddefault.jpg")
+        self.assertEqual(info["thumbnail"], "https://i.ytimg.com/vi/CF9fH1gttaw/maxresdefault.jpg")
         self.assertEqual(info["webpage_url"], "https://www.youtube.com/watch?v=CF9fH1gttaw")
         self.assertEqual(info["extractor_key"], "Youtube")
 
@@ -286,6 +286,8 @@ class TestInfo(unittest.TestCase):
         self.assertEqual(f["filesize"], int(self.formato["contentLength"]))
         self.assertEqual(f["http_headers"], {"User-Agent": "UA/1"})
         self.assertEqual(f["url"], self.formato["url"])
+        # Igual ao yt-dlp: o googlevideo estrangula Range maior que 10 MiB.
+        self.assertEqual(f["downloader_options"], {"http_chunk_size": 10 * 1024 * 1024})
 
     def test_token_gvs_vai_como_pot_na_url(self):
         f = innertube.montar_info(self.resposta, self.formato, "UA/1", pot="R1ZT+/=")["formats"][0]
@@ -413,6 +415,144 @@ class TestArgumentosDoExtrator(unittest.TestCase):
 
     def test_sem_credencial_nada(self):
         self.assertEqual(innertube.argumentos_do_extrator(None, {}), {})
+
+
+def _com_anuncio(resposta, segundos=15):
+    """[resposta] com um anuncio antes do video, no formato que o player manda (adPlacements)."""
+    r = copy.deepcopy(resposta)
+    r["adPlacements"] = [{"adPlacementRenderer": {
+        "config": {"adPlacementConfig": {"kind": "AD_PLACEMENT_KIND_START"}},
+        "renderer": {"instreamVideoAdRenderer": {"playerVars": f"length_seconds={segundos}&foo=1"}},
+    }}]
+    return r
+
+
+class TestEsperaDoAnuncio(unittest.TestCase):
+    """Com anuncio, o googlevideo da 403 ate o fim dele: o yt-dlp grava available_at e dorme."""
+
+    def _buscar(self, resposta, **kw):
+        clientes = {"ios_producer": _cliente("IOS_PRODUCER")}
+        return innertube.buscar_info("CF9fH1gttaw", {}, clientes, "m4a",
+                                     postar=lambda *a: copy.deepcopy(resposta), **kw)
+
+    def test_prazo_do_yt_dlp_vai_no_formato(self):
+        vistos = []
+
+        def prazo(resposta, video_id, cliente):
+            vistos.append((video_id, cliente, "adPlacements" in resposta))
+            return 1234567890
+
+        info = self._buscar(_com_anuncio(_resposta("ios_producer_ok")), prazo_do_anuncio=prazo)
+        self.assertEqual(info["formats"][0]["available_at"], 1234567890)
+        self.assertEqual(vistos, [("CF9fH1gttaw", "ios_producer", True)])
+
+    def test_sem_como_calcular_recusa_a_resposta_com_anuncio(self):
+        self.assertIsNone(self._buscar(_com_anuncio(_resposta("ios_producer_ok"))))
+
+    def test_sem_anuncio_nao_precisa_do_prazo(self):
+        info = self._buscar(_resposta("ios_producer_ok"))
+        self.assertEqual(info["formats"][0]["format_id"], "140")
+        self.assertFalse(info["formats"][0].get("available_at"))
+
+    def test_prazo_que_quebra_recusa(self):
+        def prazo(*a):
+            raise KeyError("mudou")
+        self.assertIsNone(self._buscar(_com_anuncio(_resposta("ios_producer_ok")), prazo_do_anuncio=prazo))
+
+    def test_com_a_funcao_do_yt_dlp_instalado(self):
+        try:
+            import yt_dlp
+        except ImportError:
+            self.skipTest("yt-dlp nao instalado")
+        import time
+        ie = yt_dlp.YoutubeDL({"quiet": True}).get_info_extractor("Youtube")
+        if not hasattr(ie, "_get_available_at_timestamp"):
+            self.skipTest("yt-dlp sem _get_available_at_timestamp")
+        antes = time.time()
+        info = self._buscar(_com_anuncio(_resposta("ios_producer_ok"), 15),
+                            prazo_do_anuncio=ie._get_available_at_timestamp)
+        self.assertGreaterEqual(info["formats"][0]["available_at"], antes + 15)
+        self.assertLessEqual(info["formats"][0]["available_at"], time.time() + 16)
+
+
+class TestFaixaTopic(unittest.TestCase):
+    """Video "Artista - Topic" (YouTube Music): a descricao auto-gerada traz faixa, artista,
+    album e ano, e o yt-dlp os le de la. ios_producer_topic e a resposta real do
+    3W7EpCb8Ojw (Lovedrive, Scorpions - Topic) de 24/12/2026, URLs e visitorData trocados."""
+
+    def setUp(self):
+        self.resposta = _resposta("ios_producer_topic")
+        self.info = innertube.montar_info(self.resposta, innertube.escolher_formato(self.resposta, "m4a"), "UA/1", pot=None)
+
+    def test_campos_de_musica_iguais_aos_do_yt_dlp(self):
+        # yt-dlp 2026.12.12 no mesmo video: track Lovedrive, artist Scorpions, album Lovedrive, 1979.
+        self.assertEqual(self.info["track"], "Lovedrive")
+        self.assertEqual(self.info["artists"], ["Scorpions"])
+        self.assertEqual(self.info["artist"], "Scorpions")
+        self.assertEqual(self.info["album"], "Lovedrive")
+        self.assertEqual(self.info["release_year"], 1979)
+        self.assertEqual(self.info["release_date"], "19790101")
+
+    def test_autor_sem_o_sufixo_topic(self):
+        self.assertEqual(self.info["uploader"], "Scorpions")
+        self.assertEqual(self.info["channel"], "Scorpions")
+
+    def test_tags_que_o_download_grava(self):
+        import helpers
+        self.assertEqual(helpers._resolve_metadata(self.info["title"], None, None, self.info),
+                         ("Lovedrive", "Scorpions", "Lovedrive"))
+
+    def test_miniatura_maxres_como_o_yt_dlp(self):
+        # A resposta so traz ate sddefault (640x480); o yt-dlp usa a maxresdefault. Em jpg: o
+        # MP4Cover so guarda JPEG/PNG.
+        self.assertEqual(self.info["thumbnail"], "https://i.ytimg.com/vi/3W7EpCb8Ojw/maxresdefault.jpg")
+        self.assertIn("https://i.ytimg.com/vi/3W7EpCb8Ojw/sddefault.jpg", [t["url"] for t in self.info["thumbnails"]])
+
+    def test_descricao_comum_nao_inventa_campos(self):
+        info = innertube.montar_info(_resposta("ios_producer_ok"),
+                                     innertube.escolher_formato(_resposta("ios_producer_ok"), "m4a"), "UA/1", pot=None)
+        for campo in ("track", "artist", "artists", "album", "release_year"):
+            self.assertNotIn(campo, info)
+
+    def test_varios_artistas(self):
+        texto = ("Provided to YouTube by X\n\nCancao · Fulano · Beltrano\n\nDisco\n\n℗ 2001 Selo\n\n"
+                 "Released on: 2001-05-02\n\nAuto-generated by YouTube.")
+        campos = innertube.campos_da_descricao(texto)
+        self.assertEqual(campos["artists"], ["Fulano", "Beltrano"])
+        self.assertEqual((campos["track"], campos["album"], campos["release_year"]), ("Cancao", "Disco", 2001))
+        self.assertEqual(innertube.campos_da_descricao("Video comum\nsem nada"), {})
+        self.assertEqual(innertube.campos_da_descricao(None), {})
+
+    def test_mesma_expressao_do_yt_dlp_instalado(self):
+        # Se o yt-dlp mudar a leitura da descricao, este teste avisa (so espacos podem diferir).
+        try:
+            import yt_dlp.extractor.youtube._video as video
+        except ImportError:
+            self.skipTest("yt-dlp nao instalado")
+        import ast
+        import inspect
+        import re
+        fonte = inspect.getsource(video)
+        marca = fonte.find("Youtube Music Auto-generated description")
+        if marca < 0:
+            self.skipTest("yt-dlp sem a leitura da descricao auto-gerada")
+        ini = fonte.index("r\'\'\'(?xs)", marca)
+        fim = fonte.index("\'\'\'", ini + 4) + 3
+        deles = ast.literal_eval(fonte[ini:fim])
+        self.assertEqual(re.sub(r"\s+", "", deles), re.sub(r"\s+", "", innertube._DESCRICAO_AUTO_GERADA.pattern))
+
+
+@unittest.skipUnless(os.environ.get("YTDOWN_NETWORK_TESTS") == "1", "rede: YTDOWN_NETWORK_TESTS=1")
+class TestFaixaTopicNaRede(unittest.TestCase):
+
+    def test_bate_com_o_yt_dlp(self):
+        import yt_dlp
+        info = innertube.buscar_info("3W7EpCb8Ojw", {}, innertube.clientes_do_yt_dlp(yt_dlp), "m4a")
+        self.assertIsNotNone(info, "caminho rapido nao deu o Lovedrive")
+        with yt_dlp.YoutubeDL({"quiet": True, "format": "140/bestaudio/best"}) as ydl:
+            ref = ydl.extract_info("https://www.youtube.com/watch?v=3W7EpCb8Ojw", download=False)
+        for campo in ("title", "track", "artist", "album", "release_year", "uploader", "channel"):
+            self.assertEqual(info.get(campo), ref.get(campo), campo)
 
 
 if __name__ == "__main__":

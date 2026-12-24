@@ -92,18 +92,12 @@ def _descarregar_yt_dlp():
 
 def _get_yt_dlp_module(app_files_dir=None):
     global _YT_DLP_MODULE
-    if app_files_dir:
-        runtime_pkg = _runtime_yt_dlp_dir(app_files_dir)
-        if os.path.isdir(runtime_pkg):
-            runtime_root = _runtime_root(app_files_dir)
-            if runtime_root not in sys.path:
-                sys.path.insert(0, runtime_root)
-            if _YT_DLP_MODULE is None:
-                _YT_DLP_MODULE = _import_yt_dlp_from_runtime(runtime_pkg)
-            return _YT_DLP_MODULE
-
+    runtime_pkg = _runtime_yt_dlp_dir(app_files_dir) if app_files_dir else None
+    do_runtime = bool(runtime_pkg) and os.path.isdir(runtime_pkg)
+    if do_runtime and _runtime_root(app_files_dir) not in sys.path:
+        sys.path.insert(0, _runtime_root(app_files_dir))
     if _YT_DLP_MODULE is None:
-        _YT_DLP_MODULE = importlib.import_module("yt_dlp")
+        _YT_DLP_MODULE = _import_yt_dlp_from_runtime(runtime_pkg) if do_runtime else importlib.import_module("yt_dlp")
     return _YT_DLP_MODULE
 
 
@@ -233,43 +227,46 @@ def check_yt_dlp_update(app_files_dir, force_remote=False, cache_hours=_DEFAULT_
     try:
         meta = _read_update_meta(app_files_dir)
         ultima_checagem = None if force_remote else _parse_iso_datetime(meta.get("last_check_at"))
-        if ultima_checagem is not None:
-            elapsed = datetime.now(timezone.utc) - ultima_checagem.astimezone(timezone.utc)
-            if elapsed.total_seconds() < cache_hours * 3600:
-                # Do cache só a versão publicada (precisa de rede). A instalada se lê
-                # agora: a guardada ficava velha e mantinha o aviso por horas.
-                current_version = _get_current_yt_dlp_version(app_files_dir)
-                latest_version = meta.get("latest_version", "unknown")
-                return json.dumps({
-                    "success": True,
-                    "current_version": current_version,
-                    "latest_version": latest_version,
-                    "update_available": _is_newer(latest_version, current_version),
-                    "cached": True,
-                })
+        em_cache = ultima_checagem is not None and (
+            datetime.now(timezone.utc) - ultima_checagem.astimezone(timezone.utc)
+        ).total_seconds() < cache_hours * 3600
 
+        # Do cache só a versão publicada (precisa de rede). A instalada se lê
+        # agora: a guardada ficava velha e mantinha o aviso por horas.
         current_version = _get_current_yt_dlp_version(app_files_dir)
-        latest_info = _fetch_latest_yt_dlp_info()
-        latest_version = latest_info["latest_version"]
+        latest_info = None if em_cache else _fetch_latest_yt_dlp_info()
+        latest_version = meta.get("latest_version", "unknown") if em_cache else latest_info["latest_version"]
         update_available = _is_newer(latest_version, current_version)
-        meta.update({
-            "last_check_at": datetime.now(timezone.utc).isoformat(),
-            "current_version": current_version,
-            "latest_version": latest_version,
-            "package_url": latest_info["package_url"],
-            "package_sha256": latest_info["package_sha256"],
-            "update_available": update_available,
-        })
-        _write_update_meta(app_files_dir, meta)
+        if not em_cache:
+            meta.update({
+                "last_check_at": datetime.now(timezone.utc).isoformat(),
+                "current_version": current_version,
+                "latest_version": latest_version,
+                "package_url": latest_info["package_url"],
+                "package_sha256": latest_info["package_sha256"],
+                "update_available": update_available,
+            })
+            _write_update_meta(app_files_dir, meta)
         return json.dumps({
             "success": True,
             "current_version": current_version,
             "latest_version": latest_version,
             "update_available": update_available,
-            "cached": False,
+            "cached": em_cache,
         })
     except Exception as e:
         return _falha_de_rede(e, "check_yt_dlp_update")
+
+
+def _resultado_da_atualizacao(updated, current_version, latest_version, update_available, message):
+    return json.dumps({
+        "success": True,
+        "updated": updated,
+        "current_version": current_version,
+        "latest_version": latest_version,
+        "update_available": update_available,
+        "message": message,
+    })
 
 
 def update_yt_dlp_if_needed(app_files_dir, force=False):
@@ -281,14 +278,7 @@ def update_yt_dlp_if_needed(app_files_dir, force=False):
         current_version = check_result.get("current_version", "unknown")
         latest_version = check_result.get("latest_version", current_version)
         if not force and not check_result.get("update_available", False):
-            return json.dumps({
-                "success": True,
-                "updated": False,
-                "current_version": current_version,
-                "latest_version": latest_version,
-                "update_available": False,
-                "message": "yt-dlp já está atualizado",
-            })
+            return _resultado_da_atualizacao(False, current_version, latest_version, False, "yt-dlp já está atualizado")
 
         meta = _read_update_meta(app_files_dir)
         package_url, package_sha256 = meta.get("package_url"), meta.get("package_sha256")
@@ -310,13 +300,9 @@ def update_yt_dlp_if_needed(app_files_dir, force=False):
             "update_available": update_available,
         })
         _write_update_meta(app_files_dir, meta)
-        return json.dumps({
-            "success": True,
-            "updated": installed_version != current_version,
-            "current_version": installed_version,
-            "latest_version": latest_version,
-            "update_available": update_available,
-            "message": "yt-dlp atualizado com sucesso",
-        })
+        return _resultado_da_atualizacao(
+            installed_version != current_version, installed_version, latest_version, update_available,
+            "yt-dlp atualizado com sucesso",
+        )
     except Exception as e:
         return _falha_de_rede(e, "update_yt_dlp_if_needed")

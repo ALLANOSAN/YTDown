@@ -11,6 +11,7 @@ from helpers import (
     _apply_cookies_file,
     _failure_payload,
     _is_retryable_network_error,
+    _USER_AGENT_DO_NAVEGADOR,
 )
 from logger import ChaquopyLogger
 from runtime import _get_yt_dlp_module
@@ -46,8 +47,7 @@ def _sondar(ydl, url):
                 f"Probe {'transiente' if transiente else 'inconclusivo'} para {url}: {e} — mantendo na fila",
                 category="FLOW",
             )
-            return {"url": url, "available": True, "reason": None}
-        return {"url": url, "available": False, "reason": motivo}
+        return {"url": url, "available": motivo is None, "reason": motivo}
 
 
 def _fabrica_padrao(app_files_dir):
@@ -58,9 +58,7 @@ def _fabrica_padrao(app_files_dir):
         "noplaylist": True,
         "socket_timeout": 20,
         "retries": 1,
-        "http_headers": {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        },
+        "http_headers": {"User-Agent": _USER_AGENT_DO_NAVEGADOR},
         # Sem player_client forçado: forçar ["android", "web"] fazia toda busca
         # falhar com "Requested format is not available" (sem PO token).
     }

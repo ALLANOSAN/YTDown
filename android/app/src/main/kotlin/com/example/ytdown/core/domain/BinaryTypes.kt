@@ -41,7 +41,8 @@ data class VideoPreviewItem(
 data class DownloadOptions(
     val type: DownloadType,
     val format: String, // Ex: "mp3", "mp4"
-    val quality: String // Ex: "192", "1080p"
+    val quality: String, // Ex: "192", "1080p"
+    val conexoes: Int = 4, // por arquivo (PreferenciasDeDownload); 1 = download normal do yt-dlp
 )
 
 enum class DownloadType(val value: String) {

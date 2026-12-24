@@ -77,6 +77,7 @@ class YtDlpWrapper @Inject constructor(
                     artworkUrl,
                     options.format,
                     progressCallback,
+                    options.conexoes,
                 ).toString(),
             )
             val success = result.optBoolean("success", false)

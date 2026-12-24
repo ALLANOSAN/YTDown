@@ -129,6 +129,8 @@ fun SettingsScreen(
                 )
             }
 
+            CartaoDeDownloads()
+
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.settings_export_library),
@@ -205,6 +207,47 @@ private fun importarCookies(context: android.content.Context, uri: android.net.U
     }
 } catch (e: Exception) {
     "Falha ao importar: ${e.message}"
+}
+
+/**
+ * Quantas musicas baixam ao mesmo tempo e se cada uma usa 4 conexoes: as mesmas opcoes do SnapTube
+ * (Wi-Fi e dados moveis de 1 a 10, padrao 2). Vale a partir do proximo download.
+ */
+@Composable
+private fun CartaoDeDownloads() {
+    val contexto = LocalContext.current.applicationContext
+    val preferencias = remember { com.example.ytdown.core.infrastructure.work.PreferenciasDeDownload(contexto) }
+    var wifi by remember { mutableIntStateOf(preferencias.simultaneos(emWifi = true)) }
+    var dados by remember { mutableIntStateOf(preferencias.simultaneos(emWifi = false)) }
+    var variasConexoes by remember { mutableStateOf(preferencias.variasConexoes) }
+    BentoCard(Modifier.fillMaxWidth(), "Downloads", "Músicas ao mesmo tempo", Icons.Default.Download) {
+        BarraDeQuantidade("No Wi-Fi", wifi) { wifi = it; preferencias.definirSimultaneos(emWifi = true, quantos = it) }
+        BarraDeQuantidade("Nos dados móveis", dados) { dados = it; preferencias.definirSimultaneos(emWifi = false, quantos = it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Várias conexões por música", color = Color.White, fontSize = 14.sp)
+                Text("Baixa cada arquivo em 4 partes ao mesmo tempo", color = TextSecondary, fontSize = 12.sp)
+            }
+            Switch(
+                checked = variasConexoes,
+                onCheckedChange = { variasConexoes = it; preferencias.variasConexoes = it },
+                colors = SwitchDefaults.colors(checkedTrackColor = YTDownPurple),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BarraDeQuantidade(rotulo: String, valor: Int, aoMudar: (Int) -> Unit) {
+    val maximo = com.example.ytdown.core.infrastructure.work.PreferenciasDeDownload.MAXIMO
+    Text("$rotulo: $valor ${if (valor == 1) "música" else "músicas"}", color = Color.White, fontSize = 14.sp)
+    Slider(
+        value = valor.toFloat(),
+        onValueChange = { aoMudar(it.toInt()) },
+        valueRange = 1f..maximo.toFloat(),
+        steps = maximo - 2,
+        colors = SliderDefaults.colors(thumbColor = YTDownPurple, activeTrackColor = YTDownPurple),
+    )
 }
 
 @Composable

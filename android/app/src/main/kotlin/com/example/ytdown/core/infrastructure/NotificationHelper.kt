@@ -7,6 +7,10 @@ import java.util.regex.Pattern
 
 /** Notificação de progresso do download, com caminhos do aparelho tirados do título. */
 class NotificationHelper(private val context: Context) {
+    private companion object {
+        const val GRUPO = "ytdown_downloads"
+    }
+
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val channelId = "download_channel"
     private val maxTitleLength = 50
@@ -26,17 +30,38 @@ class NotificationHelper(private val context: Context) {
         return if (clean.length > maxTitleLength) "${clean.take(maxTitleLength - 3)}..." else clean
     }
 
-    fun buildProgressNotification(title: String, progress: Int): Notification {
-        val safeTitle = sanitizeTitle(title)
-        val done = progress >= 100
-        return NotificationCompat.Builder(context, channelId)
-            .setContentTitle(if (done) "✅ Download concluído!" else "⬇️ $progress% - $safeTitle")
-            .setContentText(if (done) null else safeTitle)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setProgress(100, progress, progress <= 0)
-            .setOngoing(!done)
+    /**
+     * Resumo do grupo: a notificacao "dona" do servico em primeiro plano, que o Android exige. Com
+     * setGroupSummary ela nao aparece como linha propria, so agrupa as musicas abaixo do nome do app.
+     */
+    fun resumoDoGrupo(): Notification = NotificationCompat.Builder(context, channelId)
+        .setContentTitle("Baixando músicas")
+        .setSmallIcon(android.R.drawable.stat_sys_download)
+        .setGroup(GRUPO)
+        .setGroupSummary(true)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .build()
+
+    /** Uma notificacao por musica, como no SnapTube: barra de progresso e, no fim, concluido ou falhou. */
+    fun mostrarMusica(chave: String, titulo: String, progresso: Int?, terminou: Boolean = false, ok: Boolean = true) {
+        val nome = sanitizeTitle(titulo)
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(if (terminou) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
+            .setGroup(GRUPO)
             .setOnlyAlertOnce(true)
-            .setAutoCancel(done)
-            .build()
+            .setSilent(true)
+        if (terminou) {
+            builder.setContentTitle(nome).setContentText(if (ok) "Download concluído" else "Download falhou").setAutoCancel(true)
+        } else {
+            builder.setContentTitle(nome)
+                .setContentText(progresso?.let { "$it%" } ?: "Na fila")
+                .setProgress(100, progresso ?: 0, progresso == null || progresso <= 0)
+                .setOngoing(true)
+        }
+        manager.notify(idDaMusica(chave), builder.build())
     }
+
+    private fun idDaMusica(chave: String) = "musica:$chave".hashCode()
 }

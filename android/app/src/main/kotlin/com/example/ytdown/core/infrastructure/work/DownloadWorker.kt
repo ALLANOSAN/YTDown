@@ -25,7 +25,8 @@ constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val repository: DownloadRepository,
-    private val engine: DownloadEngine
+    private val engine: DownloadEngine,
+    private val preferencias: PreferenciasDeDownload,
 ) : CoroutineWorker(context, params) {
 
     private val notificationHelper = NotificationHelper(context)
@@ -38,8 +39,10 @@ constructor(
         .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "YTDown:WiFiLock")
 
     private val progressScope = CoroutineScope(Dispatchers.IO + Job())
-    private var lastProgressValue = -1
-    private var lastDbUpdateTime = 0L
+
+    // Por musica: com varias baixando juntas, um contador unico misturava o progresso de todas.
+    private val progressos = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val ultimaGravacao = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     override suspend fun doWork(): Result {
         // Libera itens travados de um worker anterior abortado
@@ -47,18 +50,21 @@ constructor(
 
         wakeLock.acquire(LOCK_TIMEOUT)
         wifiLock.acquire()
-        setForeground(createForegroundInfo("Preparando downloads…", 0))
+        setForeground(createForegroundInfo())
 
         return try {
-            var count = 0
-            while (true) {
-                val item = repository.nextPending() ?: break
-                // Re-adquire os locks caso tenham expirado durante a fila longa
-                if (!wakeLock.isHeld) wakeLock.acquire(LOCK_TIMEOUT)
-                if (!wifiLock.isHeld) wifiLock.acquire()
-                processItem(item)
-                count++
-            }
+            val count = ExecutorDeFila(preferencias.simultaneos(emWifi())).executar(
+                reservar = {
+                    // Marca "downloading" ANTES de ocupar a vaga: o proximo nextPending ja nao o ve.
+                    repository.nextPending()?.also { repository.persist(it.copy(status = "downloading", progress = 0.0)) }
+                },
+                processar = { item ->
+                    // Re-adquire os locks caso tenham expirado durante a fila longa
+                    if (!wakeLock.isHeld) wakeLock.acquire(LOCK_TIMEOUT)
+                    if (!wifiLock.isHeld) wifiLock.acquire()
+                    processItem(item)
+                },
+            )
             Log.d(FLOW, "Fila concluída. Itens processados: $count")
             Result.success()
         } catch (e: CancellationException) {
@@ -74,6 +80,13 @@ constructor(
         }
     }
 
+    /** Wi-Fi (ou cabo) ou dados moveis: cada um tem o seu numero de downloads simultaneos. */
+    private fun emWifi(): Boolean {
+        val cm = applicationContext.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val rede = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
+        return !rede.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
+    }
+
     /** Baixa UM item da fila e grava o status; falha pontual não para a fila (só o cancelamento). */
     private suspend fun processItem(item: DownloadItemEntity) {
         val id = item.id
@@ -82,23 +95,22 @@ constructor(
         val downloadOptions = DownloadOptions(
             type = if (item.type == 0) DownloadType.AUDIO else DownloadType.VIDEO,
             format = item.format.ifBlank { "mp3" },
-            quality = item.quality.ifBlank { "192" }
+            quality = item.quality.ifBlank { "192" },
+            conexoes = preferencias.conexoes,
         )
 
-        setForeground(createForegroundInfo(title, 0))
-        repository.find(id)?.let { repository.persist(it.copy(status = "downloading", progress = 0.0)) }
+        progressos[id] = 0
+        notificationHelper.mostrarMusica(id, title, 0)
 
-        // Sempre no cache privado: fora dele o Python levava Permission Denied.
-        val tempDownloadDir = File(applicationContext.cacheDir, "downloads").apply { if (!exists()) mkdirs() }
+        // Sempre no cache privado (fora dele o Python levava Permission Denied), uma pasta por musica:
+        // baixando varias juntas, duas com o mesmo nome se sobrescreveriam na pasta comum.
+        val tempDownloadDir = File(applicationContext.cacheDir, "downloads/$id").apply { if (!exists()) mkdirs() }
 
         try {
             val downloadResult = withTimeoutOrNull(30 * 60 * 1000L) {
                 engine.downloadAndTag(VideoUrl(item.url), tempDownloadDir, metadata, downloadOptions, item.artworkUrl) { progress ->
                     if (!progressScope.isActive) return@downloadAndTag
-                    if (progress != lastProgressValue) {
-                        lastProgressValue = progress
-                        progressScope.launch { updateProgress(id, title, progress) }
-                    }
+                    if (progressos.put(id, progress) != progress) progressScope.launch { updateProgress(id, title, progress) }
                 }
             }
             if (downloadResult == null) {
@@ -118,6 +130,10 @@ constructor(
         } catch (e: Exception) {
             LocalLogger.error("Erro no item $title: ${e.message}", e, FLOW)
             updateFinalStatus(id, success = false)
+        } finally {
+            progressos.remove(id)
+            ultimaGravacao.remove(id)
+            tempDownloadDir.deleteRecursively()
         }
     }
 
@@ -161,21 +177,22 @@ constructor(
         }
     }
 
-    // Id fixo: a fila inteira compartilha e atualiza a mesma notificação
-    private fun createForegroundInfo(title: String, progress: Int) = ForegroundInfo(
+    // Id fixo: o resumo do grupo e a notificacao dona do servico; cada musica tem a sua por baixo.
+    private fun createForegroundInfo() = ForegroundInfo(
         NOTIF_ID,
-        notificationHelper.buildProgressNotification(title, progress),
+        notificationHelper.resumoDoGrupo(),
         ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
     )
 
     private suspend fun updateProgress(id: String, title: String, progress: Int) {
         val currentTime = System.currentTimeMillis()
-        if (currentTime - lastDbUpdateTime > 1000 || progress >= 100) {
+        if (currentTime - (ultimaGravacao[id] ?: 0L) > 1000 || progress >= 100) {
             // Atômico e só com status "downloading": ler-e-regravar corria contra o status final.
             repository.updateProgress(id, progress.toDouble() / 100.0)
-            lastDbUpdateTime = currentTime
+            ultimaGravacao[id] = currentTime
         }
-        setForeground(createForegroundInfo(title, progress))
+        // Notificacao da musica no mesmo ritmo da gravacao no banco: o Android descarta atualizacoes demais.
+        if (ultimaGravacao[id] == currentTime) notificationHelper.mostrarMusica(id, title, progress)
     }
 
     private suspend fun updateFinalStatus(
@@ -185,6 +202,7 @@ constructor(
         exportedPath: String? = null
     ) {
         val item = repository.find(id) ?: return
+        notificationHelper.mostrarMusica(id, item.title.ifBlank { "Download" }, null, terminou = true, ok = success)
         repository.persist(
             item.copy(
                 status = if (success) "completed" else "failed",
@@ -197,6 +215,7 @@ constructor(
 
     companion object {
         private const val NOTIF_ID = 1001
+
         private const val FLOW = "DOWNLOAD_FLOW"
 
         /** Timeout do wakelock, re-adquirido a cada item da fila. */

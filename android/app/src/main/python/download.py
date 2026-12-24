@@ -1,4 +1,5 @@
 import json
+import sys
 import os
 import time
 from logger import ChaquopyLogger, log_failure
@@ -75,6 +76,125 @@ _FORMATO_PRONTO = {
 }
 
 _TENTATIVAS_DE_DOWNLOAD = 3
+
+# Varias conexoes por arquivo, como o SnapTube (download_threads_per_task = 4 no codigo dele): o
+# YouTube limita a velocidade por conexao, e o yt-dlp baixa arquivo comum numa conexao so.
+_PARTES_POR_ARQUIVO = 4
+_MINIMO_PARA_DIVIDIR = 512 * 1024
+
+
+def _extrair_e_baixar(ydl, url, partes, ao_progredir, ca_cert=None):
+    """Extrai com o yt-dlp e, se der, baixa o arquivo em [partes] conexoes antes de ele seguir.
+
+    O yt-dlp acha o arquivo ja baixado ("has already been downloaded") e faz so o acabamento
+    (FixupM4a, extrair audio). Sem condicao (formato fragmentado, sem tamanho, 1 parte, duble de
+    teste sem process_ie_result), o download e o normal do yt-dlp, sem extrair duas vezes.
+    """
+    if partes <= 1 or not hasattr(ydl, "process_ie_result"):
+        return ydl.extract_info(url, download=True)
+    info = ydl.extract_info(url, download=False)
+    if not info:
+        return info
+    alvo = _alvo_em_partes(info) if info.get("_type") != "playlist" else None
+    if alvo:
+        import ssl
+        contexto = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
+        destino = ydl.prepare_filename(info)
+        if _baixar_em_partes(*alvo, destino, partes=partes, ao_progredir=ao_progredir, contexto_ssl=contexto):
+            ChaquopyLogger.info(f"Baixado em {partes} conexoes: {os.path.basename(destino)}", category="FLOW")
+            _corrigir_m4a_dash(ydl, info, destino)
+    return ydl.process_ie_result(info, download=True)
+
+
+def _corrigir_m4a_dash(ydl, info, destino):
+    """O FixupM4a que o yt-dlp faria: com o arquivo ja baixado ele o pula, e o m4a ficava DASH
+    fragmentado (ftyp=dash), que nem todo player toca. Usa o mesmo pos-processador do yt-dlp
+    (do pacote que esta carregado, inclusive o atualizado em runtime). Falhou: apaga e o yt-dlp
+    baixa do jeito normal."""
+    if info.get("container") != "m4a_dash":
+        return
+    try:
+        pacote = sys.modules[type(ydl).__module__.split(".")[0]]
+        # vcodec/acodec decidem se e audio: sem eles o pos-processador acha que e video e pula.
+        pacote.postprocessor.FFmpegFixupM4aPP(ydl).run({
+            "filepath": destino, "container": "m4a_dash", "__files_to_move": {},
+            "vcodec": info.get("vcodec") or "none", "acodec": info.get("acodec") or "mp4a",
+        })
+    except Exception as e:
+        ChaquopyLogger.debug(f"FixupM4a do download em partes falhou ({e}); baixando normal", category="FLOW")
+        try:
+            os.remove(destino)
+        except OSError:
+            pass
+
+
+def _alvo_em_partes(info):
+    """(url, cabecalhos, tamanho) se o formato escolhido da para baixar em pedacos, senao None.
+
+    So arquivo comum por HTTP(S) com tamanho conhecido: fragmentado (m3u8/dash), video+audio
+    separados (requested_formats) ou pequeno demais ficam com o download normal do yt-dlp.
+    """
+    tamanho = info.get("filesize") or 0
+    if info.get("protocol") not in ("http", "https") or not info.get("url") or info.get("requested_formats"):
+        return None
+    if tamanho < _MINIMO_PARA_DIVIDIR:
+        return None
+    return info["url"], dict(info.get("http_headers") or {}), int(tamanho)
+
+
+def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQUIVO, ao_progredir=None, contexto_ssl=None):
+    """Baixa [url] em [partes] pedidos Range simultaneos direto no [destino]. True se deu certo.
+
+    Qualquer problema (servidor sem Range, tamanho diferente, erro de rede) apaga o arquivo e devolve
+    False: quem chama volta para o download normal do yt-dlp.
+    """
+    import threading
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+
+    passo = -(-tamanho // partes)
+    faixas = [(ini, min(ini + passo, tamanho) - 1) for ini in range(0, tamanho, passo)]
+    baixados = [0]
+    trava = threading.Lock()
+    ultimo = [-1]
+
+    def avisar(n):
+        with trava:
+            baixados[0] += n
+            pct = baixados[0] * 100 // tamanho
+            if ao_progredir and pct > ultimo[0]:
+                ultimo[0] = pct
+                ao_progredir(pct)
+
+    def baixar_faixa(ini, fim):
+        pedido = urllib.request.Request(url, headers={**cabecalhos, "Range": f"bytes={ini}-{fim}"})
+        with urllib.request.urlopen(pedido, timeout=60, context=contexto_ssl) as resposta, open(destino, "r+b") as f:
+            if resposta.status != 206:
+                raise IOError(f"servidor ignorou o Range (HTTP {resposta.status})")
+            f.seek(ini)
+            restante = fim - ini + 1
+            while restante > 0:
+                bloco = resposta.read(min(256 * 1024, restante))
+                if not bloco:
+                    raise IOError("conexao terminou antes do fim da parte")
+                f.write(bloco)
+                restante -= len(bloco)
+                avisar(len(bloco))
+
+    try:
+        with open(destino, "wb") as f:
+            f.truncate(tamanho)
+        with ThreadPoolExecutor(max_workers=len(faixas)) as executor:
+            for futuro in [executor.submit(baixar_faixa, ini, fim) for ini, fim in faixas]:
+                futuro.result()
+        return os.path.getsize(destino) == tamanho
+    except Exception as e:
+        ChaquopyLogger.debug(f"Download em partes desistiu ({e}); usando o normal do yt-dlp", category="FLOW")
+        try:
+            os.remove(destino)
+        except OSError:
+            pass
+        return False
 
 
 def _formato_de_audio(desired_codec):
@@ -180,6 +300,7 @@ def download_video(
     artwork_url=None,
     selected_format=None,
     progress_callback=None,
+    partes=_PARTES_POR_ARQUIVO,
 ):
     ChaquopyLogger.info(f"Iniciando download_video: {url}", category="FLOW")
 
@@ -220,6 +341,9 @@ def download_video(
                 progress_callback.onProgress(progress_data["percent"])
             except Exception:
                 pass
+
+    def avisar_progresso(pct):
+        progress_hook({"status": "downloading", "downloaded_bytes": pct, "total_bytes": 100})
 
     ffmpeg_bin = _resolve_ffmpeg_binary(native_lib_dir, app_files_dir, "ffmpeg")
     has_ffmpeg = bool(ffmpeg_bin and os.path.exists(ffmpeg_bin))
@@ -268,7 +392,7 @@ def download_video(
             # ignoreerrors o yt-dlp devolve o vídeo sem gravar o arquivo; pedir de
             # novo gera outro endereço. Vídeo indisponível volta None e não repete.
             for tentativa in range(1, _TENTATIVAS_DE_DOWNLOAD + 1):
-                downloaded_info = ydl.extract_info(url, download=True)
+                downloaded_info = _extrair_e_baixar(ydl, url, partes, avisar_progresso, ydl_opts.get("ca_cert"))
                 if not downloaded_info or downloaded_info.get("_type") == "playlist":
                     break
                 final_filename = _find_downloaded_file(ydl.prepare_filename(downloaded_info), format_type)

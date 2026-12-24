@@ -66,19 +66,28 @@ class CoverArtArchiveService @Inject constructor() {
         null
     }
 
-    /** URL da capa frontal de um release específico, lida do cabeçalho Location. */
+    /**
+     * URL da capa frontal de um release, lida do Location do 307. Sem desligar o redirecionamento o
+     * HttpURLConnection seguia o 307 sozinho, chegava no 200 e o Location vinha null: nunca funcionou.
+     */
     private suspend fun getCoverByRelease(releaseMBID: String): String? = try {
         delay(REQUEST_DELAY_MS)
-        get("$BASE_URL/release/$releaseMBID/front") { connection ->
+        get("$BASE_URL/release/$releaseMBID/front", seguirRedirecionamento = false) { connection ->
             if (connection.responseCode in setOf(200, 302, 307)) connection.getHeaderField("Location") else null
         }
     } catch (e: Exception) {
         null
     }
 
-    private fun <T> get(url: String, json: Boolean = false, ler: (HttpURLConnection) -> T): T {
+    private fun <T> get(
+        url: String,
+        json: Boolean = false,
+        seguirRedirecionamento: Boolean = true,
+        ler: (HttpURLConnection) -> T,
+    ): T {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
+            instanceFollowRedirects = seguirRedirecionamento
             setRequestProperty("User-Agent", USER_AGENT)
             if (json) setRequestProperty("Accept", "application/json")
             connectTimeout = TIMEOUT_MS

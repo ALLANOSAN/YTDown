@@ -1,11 +1,15 @@
 package com.example.ytdown
 
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.test.platform.app.InstrumentationRegistry
-import com.chaquo.python.Python
+import com.example.ytdown.Bancada.ORIGEM
+import com.example.ytdown.Bancada.ctx
+import com.example.ytdown.Bancada.gravarPython
+import com.example.ytdown.Bancada.lerPython
+import com.example.ytdown.Bancada.metadata
+import com.example.ytdown.Bancada.resolver
+import com.example.ytdown.Bancada.shellBytes
 import org.json.JSONObject
 import org.junit.*
 import org.junit.Assert.assertEquals
@@ -38,12 +42,6 @@ class BenchmarkDeTagsSafTest {
 
     companion object {
         private const val TAG = "BenchTagsSaf"
-        private const val RODADAS = 5
-        private const val ORIGEM = "/data/local/tmp/ytbench"
-        private const val PASTA = ".ytbench"
-
-        private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
-        private val resolver get() = ctx.contentResolver
 
         private lateinit var originais: File
         private lateinit var cache: File
@@ -59,21 +57,12 @@ class BenchmarkDeTagsSafTest {
             cache = File(raiz, "cache").apply { mkdirs() }
             capas = File(raiz, "capas").apply { mkdirs() }
 
-            val lista = shell("ls $ORIGEM").lines().map { it.trim() }.filter { it.endsWith(".m4a") }
+            val lista = Bancada.amostra()
             assertTrue("sem arquivos em $ORIGEM", lista.isNotEmpty())
             lista.forEach { File(originais, it).writeBytes(shellBytes("cat $ORIGEM/$it")) }
 
-            // A arvore que o usuario concedeu ao app pelo seletor de pastas.
-            val arvore = resolver.persistedUriPermissions
-                .firstOrNull { it.isWritePermission && it.uri.toString().contains("YTDown") }
-                ?.uri
-            requireNotNull(arvore) { "o app nao tem a pasta Music/YTDown concedida" }
-            val raizDoc = DocumentsContract.buildDocumentUriUsingTree(arvore, DocumentsContract.getTreeDocumentId(arvore))
-            val pasta = DocumentsContract.createDocument(resolver, raizDoc, DocumentsContract.Document.MIME_TYPE_DIR, PASTA)
-            requireNotNull(pasta) { "nao criou $PASTA" }
+            val pasta = Bancada.criarPastaOculta()
             pastaBench = pasta
-            // Primeiro o .nomedia: a varredura do app e o MediaStore pulam a pasta.
-            DocumentsContract.createDocument(resolver, pasta, "application/octet-stream", ".nomedia")
             for (nome in lista) {
                 val doc = DocumentsContract.createDocument(resolver, pasta, "audio/mp4", nome)
                 requireNotNull(doc) { "nao criou $nome" }
@@ -89,15 +78,6 @@ class BenchmarkDeTagsSafTest {
             pastaBench?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
             File(ctx.filesDir, "bench_saf").deleteRecursively()
         }
-
-        private fun shellBytes(cmd: String): ByteArray {
-            val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
-            return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
-        }
-
-        private fun shell(cmd: String) = String(shellBytes(cmd))
-
-        private fun metadata() = Python.getInstance().getModule("metadata")
     }
 
     private fun nomes() = documentos.keys.sorted()
@@ -151,19 +131,6 @@ class BenchmarkDeTagsSafTest {
             )
             check(r.optBoolean("success")) { "gravacao pelo descritor falhou: $r" }
         }
-    }
-
-    private fun lerPython(caminho: String): JSONObject =
-        JSONObject(metadata().callAttr("read_file_metadata", caminho).toString())
-
-    private fun gravarPython(caminho: String, capa: String) {
-        val r = JSONObject(
-            metadata().callAttr(
-                "rewrite_file_metadata",
-                caminho, "Titulo Bench", "Artista Bench", "Album Bench", capa, null, "1999", "7", "1",
-            ).toString()
-        )
-        check(r.optBoolean("success")) { "gravacao falhou: $r" }
     }
 
     private fun capaDe(nome: String) = File(capas, "$nome.jpg").absolutePath
@@ -232,37 +199,12 @@ class BenchmarkDeTagsSafTest {
         }
         Log.i(TAG, "correcao_ok arquivos=${lista.size}: leitura igual e gravacao byte a byte igual")
 
-        // --- Aquecimento, descartado ---
-        for (v in variantes) for (nome in lista) {
-            if (v.grava) restaurar(nome)
-            v.medir(nome)
-        }
-
-        // --- Medicao ---
-        val tempos = variantes.associate { it.nome to mutableListOf<Double>() }
-        for (rodada in 0 until RODADAS) {
-            val ordem = variantes.indices.map { variantes[(it + rodada) % variantes.size] }
-            for (v in ordem) for (nome in lista) {
-                if (v.grava) restaurar(nome)
-                val inicio = System.nanoTime()
-                v.medir(nome)
-                tempos.getValue(v.nome).add((System.nanoTime() - inicio) / 1e6)
-            }
-        }
-
-        val csv = StringBuilder("variante,ms\n")
-        for ((nome, ms) in tempos) {
-            ms.forEach { csv.append("$nome,%.3f\n".format(java.util.Locale.ROOT, it)) }
-            val o = ms.sorted()
-            Log.i(
-                TAG,
-                "%s n=%d mediana=%.1fms p95=%.1fms media=%.1fms".format(
-                    nome, o.size, o[o.size / 2], o[(o.size * 95) / 100], o.average(),
-                ),
-            )
-        }
-        val saida = File(ctx.getExternalFilesDir(null), "bench_tags_saf.csv")
-        saida.writeText(csv.toString())
-        Log.i(TAG, "csv=${saida.absolutePath}")
+        // --- Aquecimento, descartado; depois a medicao ---
+        val tempos = Bancada.medirEmRodadas(
+            variantes, { it.nome }, lista,
+            preparar = { v, nome -> if (v.grava) restaurar(nome) },
+            medir = { v, nome -> v.medir(nome) },
+        )
+        Bancada.relatar(TAG, tempos, "bench_tags_saf.csv")
     }
 }

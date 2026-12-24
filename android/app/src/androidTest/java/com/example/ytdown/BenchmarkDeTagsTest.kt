@@ -1,9 +1,12 @@
 package com.example.ytdown
 
-import android.os.ParcelFileDescriptor
 import android.util.Log
-import androidx.test.platform.app.InstrumentationRegistry
-import com.chaquo.python.Python
+import com.example.ytdown.Bancada.ORIGEM
+import com.example.ytdown.Bancada.ctx
+import com.example.ytdown.Bancada.gravarPython
+import com.example.ytdown.Bancada.lerPython
+import com.example.ytdown.Bancada.metadata
+import com.example.ytdown.Bancada.shellBytes
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
@@ -34,10 +37,7 @@ class BenchmarkDeTagsTest {
 
     companion object {
         private const val TAG = "BenchTags"
-        private const val RODADAS = 5
-        private const val ORIGEM = "/data/local/tmp/ytbench"
 
-        private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
         private lateinit var originais: File
         private lateinit var biblioteca: File
         private lateinit var cache: File
@@ -53,7 +53,7 @@ class BenchmarkDeTagsTest {
             capas = File(raiz, "capas").apply { mkdirs() }
 
             // O app nao le /data/local/tmp (SELinux); o shell le e entrega o conteudo.
-            val lista = shell("ls $ORIGEM").lines().map { it.trim() }.filter { it.endsWith(".m4a") }
+            val lista = Bancada.amostra()
             assertTrue("sem arquivos em $ORIGEM", lista.isNotEmpty())
             for (nome in lista) {
                 File(originais, nome).writeBytes(shellBytes("cat $ORIGEM/$nome"))
@@ -61,15 +61,6 @@ class BenchmarkDeTagsTest {
 
             PythonBridge.initializePython(ctx)
         }
-
-        private fun shellBytes(cmd: String): ByteArray {
-            val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
-            return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
-        }
-
-        private fun shell(cmd: String) = String(shellBytes(cmd))
-
-        private fun metadata() = Python.getInstance().getModule("metadata")
     }
 
     private fun arquivos() = originais.listFiles()!!.sortedBy { it.name }
@@ -91,19 +82,6 @@ class BenchmarkDeTagsTest {
     /** Copia de volta, como o openOutputStream(uri, "wt") do app. */
     private fun devolverComoOApp(temp: File, destino: File) {
         destino.outputStream().use { output -> temp.inputStream().use { it.copyTo(output) } }
-    }
-
-    private fun lerPython(caminho: String): JSONObject =
-        JSONObject(metadata().callAttr("read_file_metadata", caminho).toString())
-
-    private fun gravarPython(caminho: String, capa: String) {
-        val r = JSONObject(
-            metadata().callAttr(
-                "rewrite_file_metadata",
-                caminho, "Titulo Bench", "Artista Bench", "Album Bench", capa, null, "1999", "7", "1",
-            ).toString()
-        )
-        check(r.optBoolean("success")) { "gravacao falhou: $r" }
     }
 
     private interface Variante {
@@ -172,37 +150,11 @@ class BenchmarkDeTagsTest {
         }
 
         // Aquecimento: uma passada completa de cada variante, descartada.
-        for (v in variantes) for (f in lista) {
-            val alvo = File(biblioteca, f.name)
-            v.antes(alvo)
-            v.medir(alvo)
-        }
-
-        val tempos = variantes.associate { it.nome to mutableListOf<Double>() }
-        for (rodada in 0 until RODADAS) {
-            val ordem = variantes.indices.map { variantes[(it + rodada) % variantes.size] }
-            for (v in ordem) for (f in lista) {
-                val alvo = File(biblioteca, f.name)
-                v.antes(alvo)
-                val inicio = System.nanoTime()
-                v.medir(alvo)
-                tempos.getValue(v.nome).add((System.nanoTime() - inicio) / 1e6)
-            }
-        }
-
-        val csv = StringBuilder("variante,ms\n")
-        for ((nome, ms) in tempos) {
-            ms.forEach { csv.append("$nome,%.3f\n".format(java.util.Locale.ROOT, it)) }
-            val ordenado = ms.sorted()
-            Log.i(
-                TAG,
-                "%s n=%d mediana=%.1fms p95=%.1fms media=%.1fms".format(
-                    nome, ordenado.size, ordenado[ordenado.size / 2],
-                    ordenado[(ordenado.size * 95) / 100], ordenado.average(),
-                ),
-            )
-        }
-        File(ctx.getExternalFilesDir(null), "bench_tags.csv").writeText(csv.toString())
-        Log.i(TAG, "csv=" + File(ctx.getExternalFilesDir(null), "bench_tags.csv").absolutePath)
+        val tempos = Bancada.medirEmRodadas(
+            variantes, { it.nome }, lista.map { File(biblioteca, it.name) },
+            preparar = { v, alvo -> v.antes(alvo) },
+            medir = { v, alvo -> v.medir(alvo) },
+        )
+        Bancada.relatar(TAG, tempos, "bench_tags.csv")
     }
 }

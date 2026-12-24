@@ -86,12 +86,7 @@ fun MiniPlayer(viewModel: PlaybackViewModel, onClick: () -> Unit) {
                                 .background(Brush.verticalGradient(listOf(YTDownPurple, Color.DarkGray))),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                Icons.Default.MusicNote,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.5f),
-                                modifier = Modifier.size(24.dp),
-                            )
+                            Icon(Icons.Default.MusicNote, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
                         }
                     }
                 }

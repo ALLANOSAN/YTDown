@@ -129,9 +129,7 @@ class DownloadViewModel @Inject constructor(
     fun onTabSelected(index: Int) = _listState.update { it.copy(selectedTab = index) }
     fun clearSelectionMode() = _listState.update { it.copy(selectedIds = emptySet(), isSelectionMode = false) }
 
-    fun deleteRecentSearch(query: String) {
-        viewModelScope.launch { libraryRepository.deleteSearch(query) }
-    }
+    fun deleteRecentSearch(query: String) { viewModelScope.launch { libraryRepository.deleteSearch(query) } }
 
     /** Seleciona tudo o que a aba e a busca mostram; se já estava tudo selecionado, desmarca. */
     fun selectAllDownloads() {
@@ -154,16 +152,14 @@ class DownloadViewModel @Inject constructor(
         state.copy(selectedIds = selectedIds, isSelectionMode = selectedIds.isNotEmpty())
     }
 
-    fun onSelectAllItems() = _inputState.update { state ->
-        if (!state.isPlaylist) state else state.copy(fetchedItems = state.fetchedItems.map { it.copy(isSelected = true) })
-    }
+    fun onSelectAllItems() = marcarItens { it.copy(isSelected = true) }
 
-    fun onVideoSelected(item: VideoPreviewItem, selected: Boolean) = _inputState.update { state ->
-        if (!state.isPlaylist) {
-            state
-        } else {
-            state.copy(fetchedItems = state.fetchedItems.map { if (it.id == item.id) it.copy(isSelected = selected) else it })
-        }
+    fun onVideoSelected(item: VideoPreviewItem, selected: Boolean) =
+        marcarItens { if (it.id == item.id) it.copy(isSelected = selected) else it }
+
+    /** Marcar itens só vale numa playlist; com um vídeo só não há o que escolher. */
+    private fun marcarItens(transformar: (VideoPreviewItem) -> VideoPreviewItem) = _inputState.update { state ->
+        if (!state.isPlaylist) state else state.copy(fetchedItems = state.fetchedItems.map(transformar))
     }
 
     fun deleteSelectedDownloads() {
@@ -176,18 +172,12 @@ class DownloadViewModel @Inject constructor(
     }
 
     /** A linha some sozinha: o Flow do Room emite a lista sem ela. */
-    fun deleteDownload(id: String) {
-        viewModelScope.launch { downloadRepository.delete(id) }
-    }
+    fun deleteDownload(id: String) { viewModelScope.launch { downloadRepository.delete(id) } }
 
     /** Mesmo id; a lógica de refazer o pedido fica no [DownloadScheduler.retry]. */
-    fun retryDownload(item: DownloadItemEntity) {
-        viewModelScope.launch { scheduler.retry(item) }
-    }
+    fun retryDownload(item: DownloadItemEntity) { viewModelScope.launch { scheduler.retry(item) } }
 
-    fun retryAllFailed() {
-        viewModelScope.launch { scheduler.retryAll(failedDownloads.value) }
-    }
+    fun retryAllFailed() { viewModelScope.launch { scheduler.retryAll(failedDownloads.value) } }
 
     fun exportDownload(context: Context, id: String) {
         viewModelScope.launch {
@@ -270,9 +260,8 @@ class DownloadViewModel @Inject constructor(
 
         observabilityService.info(
             TAG,
-            "updateStateWithInfo isPlaylist=$isPlaylist artistField=${artistField ?: "missing"} " +
-                "albumField=${albumField ?: "missing"} uploaderName=${uploaderName ?: "missing"} " +
-                "playlistTitle=${playlistTitle ?: "missing"}",
+            "updateStateWithInfo isPlaylist=$isPlaylist artistField=${artistField ?: "missing"} albumField=${albumField ?: "missing"} " +
+                "uploaderName=${uploaderName ?: "missing"} playlistTitle=${playlistTitle ?: "missing"}",
         )
 
         _inputState.update { state ->
@@ -299,11 +288,7 @@ class DownloadViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val downloadOptions = DownloadOptions(
-                    type = currentState.selectedDownloadType,
-                    format = currentState.selectedFormat,
-                    quality = currentState.selectedQuality,
-                )
+                val downloadOptions = with(currentState) { DownloadOptions(selectedDownloadType, selectedFormat, selectedQuality) }
                 val artista = currentState.artistInput
                 val resolvedArtworkUrl = if (artista.isBlank()) {
                     null
@@ -323,10 +308,8 @@ class DownloadViewModel @Inject constructor(
                 val disponibilidade = withContext(Dispatchers.IO) { ytDlpWrapper.checkAvailability(specs.map { it.url }) }
                 val (agendar, ignorados) = UnavailableSkipPolicy.partir(specs, disponibilidade.mapValues { it.value.available })
                 if (ignorados.isNotEmpty()) {
-                    LocalLogger.debug(
-                        "${ignorados.size} indisponível(is) ignorado(s): " + ignorados.joinToString { it.meta.title.value },
-                        tag = "DOWNLOAD_FLOW",
-                    )
+                    val nomes = ignorados.joinToString { it.meta.title.value }
+                    LocalLogger.debug("${ignorados.size} indisponível(is) ignorado(s): $nomes", tag = "DOWNLOAD_FLOW")
                 }
 
                 // Playlist com mais de 1 item vai encadeada (serial): não esgota a cota de expedited do Android

@@ -7,11 +7,9 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chaquo.python.Python
 import org.json.JSONObject
-import org.junit.AfterClass
+import org.junit.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.BeforeClass
-import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
 

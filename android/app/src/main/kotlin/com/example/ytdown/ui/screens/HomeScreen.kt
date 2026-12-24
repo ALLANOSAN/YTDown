@@ -19,10 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -34,9 +31,7 @@ import com.example.ytdown.core.domain.VideoUrl
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.components.DownloadOptionsBottomSheet
 import com.example.ytdown.ui.components.ShimmerItem
-import com.example.ytdown.ui.theme.SurfaceDark
-import com.example.ytdown.ui.theme.TextSecondary
-import com.example.ytdown.ui.theme.YTDownPurple
+import com.example.ytdown.ui.theme.*
 import com.example.ytdown.utils.YouTubeUtils
 
 @Composable

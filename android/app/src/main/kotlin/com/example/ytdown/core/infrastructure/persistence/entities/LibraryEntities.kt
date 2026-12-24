@@ -1,9 +1,6 @@
 package com.example.ytdown.core.infrastructure.persistence.entities
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-import androidx.room.ForeignKey
-import androidx.room.Index
+import androidx.room.*
 import com.example.ytdown.core.domain.DownloadItemEntity
 
 @Entity(tableName = "favorites")

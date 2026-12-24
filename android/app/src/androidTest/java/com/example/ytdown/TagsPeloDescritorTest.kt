@@ -9,13 +9,11 @@ import com.example.ytdown.core.artwork.PythonMetadataBridge
 import com.example.ytdown.core.media.TagsPeloDescritor
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
-import org.junit.AfterClass
+import org.junit.*
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.BeforeClass
-import org.junit.Test
 import java.io.File
 
 /**

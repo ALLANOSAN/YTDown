@@ -9,11 +9,7 @@ import com.example.ytdown.core.business.LibrarySync
 import com.example.ytdown.core.domain.SongEntity
 import com.example.ytdown.core.infrastructure.persistence.DownloadDao
 import com.example.ytdown.core.metadata.MetadataExtractor
-import com.example.ytdown.core.artwork.AcaoDeCapa
-import com.example.ytdown.core.artwork.ArtworkPolicy
-import com.example.ytdown.core.artwork.FanArtTvService
-import com.example.ytdown.core.artwork.ArtworkCacheManager
-import com.example.ytdown.core.artwork.PythonMetadataBridge
+import com.example.ytdown.core.artwork.*
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
 import com.example.ytdown.services.*
 import com.example.ytdown.services.LastfmService

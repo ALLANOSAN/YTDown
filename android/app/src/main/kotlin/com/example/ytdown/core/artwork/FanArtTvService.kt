@@ -3,9 +3,7 @@ package com.example.ytdown.core.artwork
 import com.example.ytdown.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
+import okhttp3.*
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton

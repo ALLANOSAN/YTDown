@@ -6,9 +6,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.BeforeClass
-import org.junit.FixMethodOrder
-import org.junit.Test
+import org.junit.*
 import org.junit.runners.MethodSorters
 import java.io.File
 

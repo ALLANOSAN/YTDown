@@ -17,18 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ytdown.ui.DownloadViewModel
-import com.example.ytdown.ui.LibraryViewModel
-import com.example.ytdown.ui.PlaybackViewModel
-import com.example.ytdown.ui.SystemViewModel
+import com.example.ytdown.ui.*
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.business.AgrupamentoDaBiblioteca
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.ytdown.core.infrastructure.persistence.PlaylistWithCount
-import com.example.ytdown.ui.theme.SurfaceDark
-import com.example.ytdown.ui.theme.TextSecondary
-import com.example.ytdown.ui.theme.YTDownPurple
+import com.example.ytdown.ui.theme.*
 
 private val ABAS = listOf("Artistas", "Álbuns", "Músicas", "Playlists")
 

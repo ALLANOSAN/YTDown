@@ -8,9 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,9 +18,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.providers.DownloadDiagnosticsProvider
-import com.example.ytdown.ui.theme.SurfaceDark
-import com.example.ytdown.ui.theme.TextSecondary
-import com.example.ytdown.ui.theme.YTDownPurple
+import com.example.ytdown.ui.theme.*
 
 @Composable
 fun DownloadDiagnosticsScreen(

@@ -6,16 +6,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.navigation.NavHostController
-import androidx.navigation.NavType
+import androidx.navigation.*
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.navArgument
 import com.example.ytdown.core.audio.EqualizerViewModel
-import com.example.ytdown.ui.DownloadViewModel
-import com.example.ytdown.ui.LibraryViewModel
-import com.example.ytdown.ui.PlaybackViewModel
-import com.example.ytdown.ui.SystemViewModel
+import com.example.ytdown.ui.*
 import com.example.ytdown.ui.screens.*
 
 @Composable

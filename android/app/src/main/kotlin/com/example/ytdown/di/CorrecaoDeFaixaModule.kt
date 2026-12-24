@@ -1,9 +1,6 @@
 package com.example.ytdown.di
 
-import com.example.ytdown.core.business.AplicadorDeCandidato
-import com.example.ytdown.core.business.AplicadorViaImportProcessor
-import com.example.ytdown.core.business.FonteDeCandidatos
-import com.example.ytdown.core.business.FonteDeCandidatosMusicBrainz
+import com.example.ytdown.core.business.*
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn

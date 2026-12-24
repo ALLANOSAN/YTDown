@@ -1,11 +1,8 @@
 package com.example.ytdown.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.*
@@ -27,9 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ytdown.R
 import com.example.ytdown.services.StorageService
 import com.example.ytdown.ui.SystemViewModel
-import com.example.ytdown.ui.theme.SurfaceDark
-import com.example.ytdown.ui.theme.TextSecondary
-import com.example.ytdown.ui.theme.YTDownPurple
+import com.example.ytdown.ui.theme.*
 import java.io.File
 
 private val Verde = Color(0xFF388E3C)

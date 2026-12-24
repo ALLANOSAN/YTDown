@@ -3,10 +3,7 @@ package com.example.ytdown.core.infrastructure
 import android.util.LruCache
 import com.google.gson.Gson
 import com.google.gson.JsonObject
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder

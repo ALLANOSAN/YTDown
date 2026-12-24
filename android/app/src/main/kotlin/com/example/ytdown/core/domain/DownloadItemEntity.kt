@@ -1,8 +1,6 @@
 package com.example.ytdown.core.domain
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-import androidx.room.Index
+import androidx.room.*
 
 /**
  * Entidade de Download com Índices de Performance.

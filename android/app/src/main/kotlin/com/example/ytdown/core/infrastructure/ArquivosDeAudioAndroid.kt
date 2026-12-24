@@ -3,9 +3,7 @@ package com.example.ytdown.core.infrastructure
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.MediaStore
-import android.provider.OpenableColumns
+import android.provider.*
 import com.example.ytdown.core.business.ArquivosDeAudio
 import com.example.ytdown.utils.LocalLogger
 import dagger.hilt.android.qualifiers.ApplicationContext

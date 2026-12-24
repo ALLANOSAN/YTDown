@@ -7,10 +7,7 @@ import com.example.ytdown.core.audio.PlaybackController
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.utils.LocalLogger
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.*
 import javax.inject.Inject
 
 @HiltViewModel

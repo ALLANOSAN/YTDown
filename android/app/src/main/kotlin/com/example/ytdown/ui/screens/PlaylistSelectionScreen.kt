@@ -21,9 +21,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.ytdown.ui.DownloadViewModel
 import com.example.ytdown.ui.components.DownloadOptionsBottomSheet
-import com.example.ytdown.ui.theme.YTDownPurple
-import com.example.ytdown.ui.theme.SurfaceDark
-import com.example.ytdown.ui.theme.TextSecondary
+import com.example.ytdown.ui.theme.*
 
 @Composable
 fun PlaylistSelectionScreen(

@@ -1,8 +1,6 @@
 package com.example.ytdown.core.business
 
-import com.example.ytdown.core.artwork.AcaoDeReparo
-import com.example.ytdown.core.artwork.ArtworkCacheManager
-import com.example.ytdown.core.artwork.ReparoDeCapaPolicy
+import com.example.ytdown.core.artwork.*
 import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.utils.MetadataUtils

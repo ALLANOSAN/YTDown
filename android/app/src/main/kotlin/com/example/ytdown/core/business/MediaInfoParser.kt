@@ -1,9 +1,6 @@
 package com.example.ytdown.core.business
 
-import com.example.ytdown.core.domain.MediaTitle
-import com.example.ytdown.core.domain.VideoInfoJson
-import com.example.ytdown.core.domain.VideoPreviewItem
-import com.example.ytdown.core.domain.VideoUrl
+import com.example.ytdown.core.domain.*
 import com.example.ytdown.utils.MetadataUtils
 import org.json.JSONObject
 

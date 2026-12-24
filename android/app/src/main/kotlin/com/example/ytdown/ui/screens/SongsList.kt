@@ -1,20 +1,13 @@
 package com.example.ytdown.ui.screens
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderDelete
-import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,14 +23,8 @@ import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.ui.LibraryViewModel
 import com.example.ytdown.ui.PlaybackViewModel
-import com.example.ytdown.ui.components.ConfirmarExclusaoDialog
-import com.example.ytdown.ui.components.DownloadItemRow
-import com.example.ytdown.ui.components.ItemDoMenu
-import com.example.ytdown.ui.components.VermelhoDeApagar
-import com.example.ytdown.ui.components.StaggeredVerticalEntrance
-import com.example.ytdown.ui.theme.SurfaceDark
-import com.example.ytdown.ui.theme.TextSecondary
-import com.example.ytdown.ui.theme.YTDownPurple
+import com.example.ytdown.ui.components.*
+import com.example.ytdown.ui.theme.*
 
 @Composable
 fun SongsList(

@@ -4,10 +4,7 @@ import com.example.ytdown.DownloadMetadataManager
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.infrastructure.persistence.DownloadDao
 import com.example.ytdown.core.infrastructure.persistence.LibraryDao
-import com.example.ytdown.core.infrastructure.persistence.entities.FavoriteEntity
-import com.example.ytdown.core.infrastructure.persistence.entities.PlaylistEntity
-import com.example.ytdown.core.infrastructure.persistence.entities.PlaylistTrackEntity
-import com.example.ytdown.core.infrastructure.persistence.entities.SearchHistoryEntity
+import com.example.ytdown.core.infrastructure.persistence.entities.*
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton

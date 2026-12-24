@@ -27,14 +27,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.*
 import com.example.ytdown.core.domain.DownloadItemEntity
-import com.example.ytdown.ui.DownloadViewModel
-import com.example.ytdown.ui.SystemViewModel
-import com.example.ytdown.ui.PlaybackViewModel
+import com.example.ytdown.ui.*
 import com.example.ytdown.ui.components.DownloadItemRow
 import com.example.ytdown.ui.components.ShimmerItem
-import com.example.ytdown.ui.theme.SurfaceDark
-import com.example.ytdown.ui.theme.TextSecondary
-import com.example.ytdown.ui.theme.YTDownPurple
+import com.example.ytdown.ui.theme.*
 
 @Composable
 fun DownloadListScreen(

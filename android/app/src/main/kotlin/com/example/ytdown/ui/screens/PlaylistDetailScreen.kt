@@ -1,8 +1,6 @@
 package com.example.ytdown.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,14 +26,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.business.AgrupamentoDaBiblioteca
-import com.example.ytdown.ui.CorrecaoDeFaixaViewModel
-import com.example.ytdown.ui.DownloadViewModel
-import com.example.ytdown.ui.components.ConfirmarExclusaoDialog
-import com.example.ytdown.ui.components.EditarCampoDialog
-import com.example.ytdown.ui.components.ItemDoMenu
-import com.example.ytdown.ui.components.VermelhoDeApagar
-import com.example.ytdown.ui.PlaybackViewModel
-import com.example.ytdown.ui.SystemViewModel
+import com.example.ytdown.ui.*
+import com.example.ytdown.ui.components.*
 import com.example.ytdown.ui.theme.SurfaceDark
 import com.example.ytdown.ui.theme.TextSecondary
 

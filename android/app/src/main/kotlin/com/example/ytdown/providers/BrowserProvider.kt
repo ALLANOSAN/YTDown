@@ -1,10 +1,7 @@
 package com.example.ytdown.providers
 
 import com.example.ytdown.utils.YouTubeUtils
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.*
 
 data class BrowserState(
     val currentUrl: String = "https://m.youtube.com",

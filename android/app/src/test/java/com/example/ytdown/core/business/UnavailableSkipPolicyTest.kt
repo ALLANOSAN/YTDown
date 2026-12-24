@@ -1,11 +1,6 @@
 package com.example.ytdown.core.business
 
-import com.example.ytdown.core.domain.AlbumName
-import com.example.ytdown.core.domain.ArtistName
-import com.example.ytdown.core.domain.DownloadOptions
-import com.example.ytdown.core.domain.DownloadType
-import com.example.ytdown.core.domain.MediaMetadata
-import com.example.ytdown.core.domain.MediaTitle
+import com.example.ytdown.core.domain.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

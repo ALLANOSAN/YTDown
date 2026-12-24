@@ -91,7 +91,5 @@ class ApagadorDeArquivoAndroid @Inject constructor(
 class RegistroDaBibliotecaRoom @Inject constructor(
     private val dao: DownloadDao,
 ) : RegistroDaBiblioteca {
-    override suspend fun remover(id: String) {
-        dao.getById(id)?.let { dao.delete(it) }
-    }
+    override suspend fun remover(id: String) { dao.getById(id)?.let { dao.delete(it) } }
 }

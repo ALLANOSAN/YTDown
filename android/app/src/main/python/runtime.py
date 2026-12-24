@@ -7,6 +7,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import threading
 import zipfile
 import hashlib
 from datetime import datetime, timezone
@@ -21,6 +22,10 @@ from helpers import (
 _RUNTIME_ROOT_DIR = "runtime_packages"
 _UPDATE_META_FILENAME = "yt_dlp_update_meta.json"
 _YT_DLP_MODULE = None
+# Carga e descarga do yt-dlp numa thread por vez: com 2 downloads ao mesmo tempo os dois
+# achavam o modulo vazio e importavam juntos, e a carga do runtime limpa o sys.modules no meio
+# da outra. Reentrante: a carga do runtime chama _descarregar_yt_dlp por dentro.
+_TRAVA_DO_YT_DLP = threading.RLock()
 _DEFAULT_CHECK_CACHE_HOURS = 6
 
 
@@ -84,21 +89,23 @@ def _descarregar_yt_dlp():
     e extratores velhos: o app seguia usando 2026.12.06 e dizia "já está atualizado".
     """
     global _YT_DLP_MODULE
-    for nome in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
-        del sys.modules[nome]
-    _YT_DLP_MODULE = None
-    importlib.invalidate_caches()
+    with _TRAVA_DO_YT_DLP:
+        for nome in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
+            del sys.modules[nome]
+        _YT_DLP_MODULE = None
+        importlib.invalidate_caches()
 
 
 def _get_yt_dlp_module(app_files_dir=None):
     global _YT_DLP_MODULE
-    runtime_pkg = _runtime_yt_dlp_dir(app_files_dir) if app_files_dir else None
-    do_runtime = bool(runtime_pkg) and os.path.isdir(runtime_pkg)
-    if do_runtime and _runtime_root(app_files_dir) not in sys.path:
-        sys.path.insert(0, _runtime_root(app_files_dir))
-    if _YT_DLP_MODULE is None:
-        _YT_DLP_MODULE = _import_yt_dlp_from_runtime(runtime_pkg) if do_runtime else importlib.import_module("yt_dlp")
-    return _YT_DLP_MODULE
+    with _TRAVA_DO_YT_DLP:
+        runtime_pkg = _runtime_yt_dlp_dir(app_files_dir) if app_files_dir else None
+        do_runtime = bool(runtime_pkg) and os.path.isdir(runtime_pkg)
+        if do_runtime and _runtime_root(app_files_dir) not in sys.path:
+            sys.path.insert(0, _runtime_root(app_files_dir))
+        if _YT_DLP_MODULE is None:
+            _YT_DLP_MODULE = _import_yt_dlp_from_runtime(runtime_pkg) if do_runtime else importlib.import_module("yt_dlp")
+        return _YT_DLP_MODULE
 
 
 def _get_current_yt_dlp_version(app_files_dir=None):

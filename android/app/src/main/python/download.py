@@ -1,5 +1,4 @@
 import json
-import sys
 import os
 import time
 import innertube
@@ -138,7 +137,7 @@ def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_
                                  disponivel_em=formato.get("available_at"),
                                  teto=(formato.get("downloader_options") or {}).get("http_chunk_size")):
             return None
-        _corrigir_m4a_dash(ydl, formato, destino)
+        _corrigir_m4a_dash(ydl, formato, destino, modulo)
         if not os.path.exists(destino):
             return None
         ChaquopyLogger.info(f"Caminho rapido: baixado em {conexoes} conexoes sem o extract_info", category="FLOW")
@@ -162,7 +161,22 @@ def _prazo_do_anuncio(ydl):
     return calcular if callable(calcular) else None
 
 
-def _corrigir_m4a_dash(ydl, info, destino):
+def _pos_processador_m4a(ydl, modulo):
+    """O FFmpegFixupM4aPP do mesmo yt-dlp do [ydl], sem depender do sys.modules.
+
+    Uma atualizacao em runtime (runtime._descarregar_yt_dlp) limpa o sys.modules no meio de um
+    download; o pacote [modulo] e o modulo do YoutubeDL continuam vivos. Primeiro o [modulo]
+    recebido; senao, o nome que o proprio YoutubeDL.py importou do pacote dele.
+    """
+    classe = getattr(getattr(modulo, "postprocessor", None), "FFmpegFixupM4aPP", None)
+    if classe is None:
+        classe = type(ydl).__init__.__globals__.get("FFmpegFixupM4aPP")
+    if classe is None:
+        raise LookupError("FFmpegFixupM4aPP nao achado no yt-dlp carregado")
+    return classe
+
+
+def _corrigir_m4a_dash(ydl, info, destino, modulo=None):
     """O FixupM4a que o yt-dlp faria: com o arquivo ja baixado ele o pula, e o m4a ficava DASH
     fragmentado (ftyp=dash), que nem todo player toca. Usa o mesmo pos-processador do yt-dlp
     (do pacote que esta carregado, inclusive o atualizado em runtime). Falhou: apaga e o yt-dlp
@@ -170,9 +184,8 @@ def _corrigir_m4a_dash(ydl, info, destino):
     if info.get("container") != "m4a_dash":
         return
     try:
-        pacote = sys.modules[type(ydl).__module__.split(".")[0]]
         # vcodec/acodec decidem se e audio: sem eles o pos-processador acha que e video e pula.
-        pacote.postprocessor.FFmpegFixupM4aPP(ydl).run({
+        _pos_processador_m4a(ydl, modulo)(ydl).run({
             "filepath": destino, "container": "m4a_dash", "__files_to_move": {},
             "vcodec": info.get("vcodec") or "none", "acodec": info.get("acodec") or "mp4a",
         })

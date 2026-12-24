@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -195,6 +196,46 @@ class TestDownloadEmPartes(unittest.TestCase):
         download._baixar_em_partes(self.url, {}, len(CONTEUDO), self.destino, partes=4,
                                    disponivel_em=None, relogio=lambda: 1000.2, dormir=sonos.append)
         self.assertEqual(sonos, [])
+
+
+class TestFixupDepoisDaAtualizacao(unittest.TestCase):
+    """Uma atualizacao do yt-dlp no meio de um download limpa o sys.modules; o FixupM4a tem que
+    usar o pacote que o ydl ja tem, nao o sys.modules (antes: KeyError e arquivo apagado)."""
+
+    def test_usa_o_modulo_recebido(self):
+        chamadas = []
+
+        class Fixup:
+            def __init__(self, ydl):
+                pass
+
+            def run(self, info):
+                chamadas.append(info["filepath"])
+
+        from types import SimpleNamespace
+        modulo = SimpleNamespace(postprocessor=SimpleNamespace(FFmpegFixupM4aPP=Fixup))
+        pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, pasta, True)
+        destino = os.path.join(pasta, "a.m4a")
+        open(destino, "wb").close()
+        with mock.patch.dict(sys.modules):
+            for nome in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
+                del sys.modules[nome]
+            download._corrigir_m4a_dash(object(), {"container": "m4a_dash"}, destino, modulo=modulo)
+        self.assertEqual(chamadas, [destino])
+        self.assertTrue(os.path.exists(destino))
+
+    def test_sem_modulo_acha_pelo_proprio_ydl(self):
+        try:
+            import yt_dlp
+        except ImportError:
+            self.skipTest("yt-dlp nao instalado")
+        ydl = yt_dlp.YoutubeDL({"quiet": True})
+        with mock.patch.dict(sys.modules):
+            for nome in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
+                del sys.modules[nome]
+            classe = download._pos_processador_m4a(ydl, None)
+        self.assertEqual(classe.__name__, "FFmpegFixupM4aPP")
 
 
 if __name__ == "__main__":

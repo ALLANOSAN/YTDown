@@ -16,12 +16,12 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import metadata  # noqa: E402
+from apoio import pasta_temporaria  # noqa: E402
 
 TEM_FFMPEG = shutil.which("ffmpeg") is not None
 
@@ -36,10 +36,7 @@ def _jpeg(tamanho):
 class TestTagsPorDescritor(unittest.TestCase):
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
-
-    def tearDown(self):
-        shutil.rmtree(self.dir, ignore_errors=True)
+        self.dir = pasta_temporaria(self)
 
     def _audio(self, nome, codec):
         caminho = os.path.join(self.dir, nome)

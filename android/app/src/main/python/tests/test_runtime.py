@@ -5,15 +5,14 @@ update quando já atualizado, e integridade do meta json.
 """
 import json
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import runtime
+from apoio import pasta_temporaria
 
 
 class TestVersionLogic(unittest.TestCase):
@@ -35,10 +34,7 @@ class TestVersionLogic(unittest.TestCase):
 
 class TestCheckUpdate(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ytdlp_test_")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+        self.tmpdir = pasta_temporaria(self, "ytdlp_test_")
 
     def _meta_path(self):
         return os.path.join(
@@ -94,10 +90,7 @@ class TestCheckUpdate(unittest.TestCase):
 
 class TestUpdateIfNeeded(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ytdlp_test_")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+        self.tmpdir = pasta_temporaria(self, "ytdlp_test_")
 
     @mock.patch.object(runtime, "_get_current_yt_dlp_version", return_value="2026.08.11")
     @mock.patch.object(runtime, "_install_yt_dlp_package")

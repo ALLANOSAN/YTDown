@@ -22,7 +22,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import fetch
-from apoio import YdlDeTeste
+from apoio import YdlDeTeste, pasta_temporaria
 
 ALBUM_URL = (
     "https://www.youtube.com/watch?v=k1Mp96wxFjU"
@@ -169,14 +169,9 @@ class TestDownloadDeUmItemDaFila(unittest.TestCase):
     """Cada item da fila baixa UM vídeo para UM outtmpl fixo."""
 
     def setUp(self):
-        import tempfile
-        self.tmp = tempfile.mkdtemp()
+        self.tmp = pasta_temporaria(self)
         FakeYDLGravador.escritas = []
         FakeYDLGravador.capturado = {}
-
-    def tearDown(self):
-        import shutil
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _download(self, url):
         import download

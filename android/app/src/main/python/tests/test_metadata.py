@@ -127,23 +127,17 @@ class TestMetadataInjection(unittest.TestCase):
         from mutagen.mp4 import MP4
 
         m4a = self._make_m4a("track_num.m4a")
-        try:
-            for track, expected in (("B1", 1), ("5", 5), ("5/12", 5), ("A", None), ("", None)):
-                res = json.loads(
-                    rewrite_file_metadata(m4a, "T", "A", "L", None, None, "1974", track, None)
-                )
-                self.assertTrue(res.get("success"), f"track={track!r} falhou: {res}")
+        for track, expected in (("B1", 1), ("5", 5), ("5/12", 5), ("A", None), ("", None)):
+            res = json.loads(rewrite_file_metadata(m4a, "T", "A", "L", None, None, "1974", track, None))
+            self.assertTrue(res.get("success"), f"track={track!r} falhou: {res}")
 
-                audio = MP4(m4a)
-                self.assertEqual(audio["©nam"][0], "T", f"tags perdidas com track={track!r}")
-                trkn = audio.get("trkn")
-                if expected is None:
-                    self.assertIsNone(trkn, f"track={track!r} nao deveria gravar trkn")
-                else:
-                    self.assertEqual(trkn[0][0], expected, f"track={track!r}")
-        finally:
-            if os.path.exists(m4a):
-                os.remove(m4a)
+            audio = MP4(m4a)
+            self.assertEqual(audio["©nam"][0], "T", f"tags perdidas com track={track!r}")
+            trkn = audio.get("trkn")
+            if expected is None:
+                self.assertIsNone(trkn, f"track={track!r} nao deveria gravar trkn")
+            else:
+                self.assertEqual(trkn[0][0], expected, f"track={track!r}")
 
     def test_parse_mp4_number_respeita_o_limite_do_campo(self):
         """Achado por fuzzing (atheris).
@@ -169,36 +163,25 @@ class TestMetadataInjection(unittest.TestCase):
         from mutagen.mp4 import MP4
 
         m4a = self._make_m4a("track_huge.m4a")
-        try:
-            for track in ("65535", "65536", "999999999999", "9" * 5000):
-                res = json.loads(
-                    rewrite_file_metadata(m4a, "T", "A", "L", None, None, None, track, None)
-                )
-                self.assertTrue(res.get("success"), f"track={track[:12]}... falhou: {res}")
-                self.assertEqual(MP4(m4a)["©nam"][0], "T", f"tags perdidas com track={track[:12]}")
-        finally:
-            if os.path.exists(m4a):
-                os.remove(m4a)
+        for track in ("65535", "65536", "999999999999", "9" * 5000):
+            res = json.loads(rewrite_file_metadata(m4a, "T", "A", "L", None, None, None, track, None))
+            self.assertTrue(res.get("success"), f"track={track[:12]}... falhou: {res}")
+            self.assertEqual(MP4(m4a)["©nam"][0], "T", f"tags perdidas com track={track[:12]}")
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "precisa de ffmpeg para criar m4a")
     def test_disco_nao_numerico_nao_derruba_o_write_em_m4a(self):
         from mutagen.mp4 import MP4
 
         m4a = self._make_m4a("disc_num.m4a")
-        try:
-            res = json.loads(
-                rewrite_file_metadata(m4a, "T", "A", "L", None, None, None, None, "lado B")
-            )
-            self.assertTrue(res.get("success"), f"falhou: {res}")
-            self.assertEqual(MP4(m4a)["©nam"][0], "T")
-        finally:
-            if os.path.exists(m4a):
-                os.remove(m4a)
+        res = json.loads(rewrite_file_metadata(m4a, "T", "A", "L", None, None, None, None, "lado B"))
+        self.assertTrue(res.get("success"), f"falhou: {res}")
+        self.assertEqual(MP4(m4a)["©nam"][0], "T")
 
     def _make_m4a(self, name):
         import subprocess
 
         path = os.path.abspath(name)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
         subprocess.run(
             ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
              "-t", "1", "-c:a", "aac", path],
@@ -208,15 +191,9 @@ class TestMetadataInjection(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "precisa de ffmpeg para criar m4a")
     def test_rewrite_preserva_capa_em_m4a(self):
-        import subprocess
         from mutagen.mp4 import MP4
 
-        m4a = os.path.abspath("test_song.m4a")
-        subprocess.run(
-            ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
-             "-t", "1", "-c:a", "aac", m4a],
-            check=True, capture_output=True,
-        )
+        m4a = self._make_m4a("test_song.m4a")
         cover = self._write_cover_file("cover_m4a.jpg", b"KEEP")
         try:
             rewrite_file_metadata(m4a, "T", "A", "L", cover)

@@ -7,16 +7,14 @@ novo gera outro endereco do servidor e costuma funcionar.
 """
 import json
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import download  # noqa: E402
-from apoio import YdlDeTeste  # noqa: E402
+from apoio import YdlDeTeste, pasta_temporaria  # noqa: E402
 
 
 class FakeYDLQueRecusa(YdlDeTeste):
@@ -43,11 +41,8 @@ class FakeYDLQueRecusa(YdlDeTeste):
 class TestNovasTentativas(unittest.TestCase):
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        self.tmp = pasta_temporaria(self)
         FakeYDLQueRecusa.chamadas = 0
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _baixar(self, recusas):
         FakeYDLQueRecusa.recusas = recusas

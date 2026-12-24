@@ -2,6 +2,7 @@ import json
 import sys
 import os
 import time
+import innertube
 from logger import ChaquopyLogger, log_failure
 from runtime import _get_yt_dlp_module
 from helpers import (
@@ -104,6 +105,40 @@ def _extrair_e_baixar(ydl, url, partes, ao_progredir, ca_cert=None):
             ChaquopyLogger.info(f"Baixado em {partes} conexoes: {os.path.basename(destino)}", category="FLOW")
             _corrigir_m4a_dash(ydl, info, destino)
     return ydl.process_ie_result(info, download=True)
+
+
+def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_progredir, ca_cert=None):
+    """Com o PO token da WebView: pedido direto ao player (~0,2 s) no lugar do extract_info (~3 s).
+
+    O acabamento e o mesmo do _extrair_e_baixar: baixa em [partes] conexoes no nome que o
+    yt-dlp daria, roda o FixupM4a e entrega a info (com um formato so) ao process_ie_result,
+    que acha o arquivo pronto e so faz o pos-processamento (extrair audio) e devolve a info
+    processada. Arquivo final, nome e tags saem pelo mesmo codigo do fluxo de sempre.
+    Qualquer falha devolve None (sem deixar arquivo) e quem chama segue pelo yt-dlp.
+    """
+    if not hasattr(ydl, "process_ie_result"):
+        return None
+    try:
+        import ssl
+        contexto = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
+        info = innertube.buscar_info(
+            innertube.id_do_video(url), credencial, innertube.clientes_do_yt_dlp(modulo), codec, contexto_ssl=contexto)
+        if not info:
+            return None
+        formato = info["formats"][0]
+        destino = ydl.prepare_filename({**info, **formato})
+        conexoes = partes if formato["filesize"] >= _MINIMO_PARA_DIVIDIR else 1
+        if not _baixar_em_partes(formato["url"], formato["http_headers"], formato["filesize"], destino,
+                                 partes=conexoes, ao_progredir=ao_progredir, contexto_ssl=contexto):
+            return None
+        _corrigir_m4a_dash(ydl, formato, destino)
+        if not os.path.exists(destino):
+            return None
+        ChaquopyLogger.info(f"Caminho rapido: baixado em {conexoes} conexoes sem o extract_info", category="FLOW")
+        return ydl.process_ie_result(info, download=True)
+    except Exception as e:
+        ChaquopyLogger.debug(f"Caminho rapido desistiu ({type(e).__name__}: {e}); seguindo pelo yt-dlp", category="FLOW")
+        return None
 
 
 def _corrigir_m4a_dash(ydl, info, destino):
@@ -301,8 +336,13 @@ def download_video(
     selected_format=None,
     progress_callback=None,
     partes=_PARTES_POR_ARQUIVO,
+    credencial_json=None,
 ):
+    """[credencial_json]: {"visitor_data", "po_token_gvs", "po_token_player"} gerado pela WebView
+    BotGuard no Kotlin, ou None. Com ela tenta primeiro o caminho rapido (innertube.py) e, na volta
+    ao yt-dlp, passa os tokens pelo extractor_args. Sem ela o download e o de sempre."""
     ChaquopyLogger.info(f"Iniciando download_video: {url}", category="FLOW")
+    credencial = innertube.ler_credencial(credencial_json)
 
     # /playlist?list=X ignora noplaylist=True e as N faixas cairiam no mesmo
     # output_path. Recusa antes de baixar: o fetch_video_info expande a fila.
@@ -386,13 +426,26 @@ def download_video(
 
     try:
         ChaquopyLogger.info("Preparando módulo yt-dlp...", category="FLOW")
-        with _get_yt_dlp_module(app_files_dir).YoutubeDL(ydl_opts) as ydl:
+        modulo = _get_yt_dlp_module(app_files_dir)
+        # Caminho rapido so para audio com ffmpeg (o FixupM4a e a extracao precisam dele).
+        rapido = bool(credencial) and format_type == "audio" and has_ffmpeg
+        if credencial:
+            argumentos = innertube.argumentos_do_extrator(credencial, innertube.clientes_do_yt_dlp(modulo))
+            for chave, valor in argumentos.items():
+                ydl_opts.setdefault("extractor_args", {}).setdefault(chave, {}).update(valor)
+        with modulo.YoutubeDL(ydl_opts) as ydl:
             ChaquopyLogger.info("Extraindo informações e iniciando download...", category="FLOW")
             # O YouTube às vezes recusa o áudio (HTTP 403) e aceita em seguida. Com
             # ignoreerrors o yt-dlp devolve o vídeo sem gravar o arquivo; pedir de
             # novo gera outro endereço. Vídeo indisponível volta None e não repete.
             for tentativa in range(1, _TENTATIVAS_DE_DOWNLOAD + 1):
-                downloaded_info = _extrair_e_baixar(ydl, url, partes, avisar_progresso, ydl_opts.get("ca_cert"))
+                downloaded_info = None
+                if rapido and tentativa == 1:
+                    downloaded_info = _baixar_pelo_caminho_rapido(
+                        ydl, modulo, url, credencial, _resolve_audio_codec((selected_format or "").strip().lower(), quality),
+                        partes, avisar_progresso, ydl_opts.get("ca_cert"))
+                if not downloaded_info:
+                    downloaded_info = _extrair_e_baixar(ydl, url, partes, avisar_progresso, ydl_opts.get("ca_cert"))
                 if not downloaded_info or downloaded_info.get("_type") == "playlist":
                     break
                 final_filename = _find_downloaded_file(ydl.prepare_filename(downloaded_info), format_type)

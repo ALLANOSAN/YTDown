@@ -65,7 +65,7 @@ object BassCore {
         val ctx = lastContext ?: return false
         release()
         initialize(ctx, lastFrequency)
-        return isReady()
+        return isInitialized
     }
 
     /** Erros que indicam troca de saída de áudio (Bluetooth des/reconectou): exigem reinicializar. */
@@ -76,6 +76,4 @@ object BassCore {
         BASS.BASS_ERROR_REINIT,
         BASS.BASS_ERROR_START
     )
-
-    fun isReady(): Boolean = isInitialized
 }

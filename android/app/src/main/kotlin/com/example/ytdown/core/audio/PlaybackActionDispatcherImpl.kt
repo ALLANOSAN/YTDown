@@ -45,15 +45,9 @@ class PlaybackActionDispatcherImpl @Inject constructor(
 
     fun pause() = engine.pause()
 
-    fun playPause() = if (controller.isPlaying) pause() else resume()
-
     fun next() = controller.playNext()
 
     fun previous() = controller.playPrevious()
-
-    fun rewind() = engine.seekTo((controller.positionMs - 10000).coerceAtLeast(0))
-
-    fun forward() = engine.seekTo((controller.positionMs + 10000).coerceAtMost(controller.durationMs))
 
     fun seekTo(positionMs: Long) = engine.seekTo(positionMs)
 

@@ -120,12 +120,8 @@ abstract class ManutencaoWorker(
          */
         fun enfileirar(workManager: WorkManager, pedido: OneTimeWorkRequest.Builder, precisaDeRede: Boolean = false) {
             if (precisaDeRede) {
-                pedido.setConstraints(
-                    androidx.work.Constraints.Builder()
-                        .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
-                        .build()
-                )
-                pedido.setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 1, java.util.concurrent.TimeUnit.MINUTES)
+                pedido.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                pedido.setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, java.util.concurrent.TimeUnit.MINUTES)
             }
             workManager.enqueueUniqueWork(
                 FILA,

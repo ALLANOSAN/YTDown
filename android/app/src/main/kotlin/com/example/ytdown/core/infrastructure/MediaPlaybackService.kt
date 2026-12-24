@@ -190,8 +190,7 @@ class MediaPlaybackService : MediaSessionService() {
     }
 
     private fun acquireWakeLock() {
-        val lock = wakeLock ?: return
-        if (lock.isHeld) return
+        val lock = wakeLock?.takeUnless { it.isHeld } ?: return
         try {
             lock.acquire(10 * 60 * 1000L) // o Android exige timeout
         } catch (e: Exception) {
@@ -200,8 +199,7 @@ class MediaPlaybackService : MediaSessionService() {
     }
 
     private fun releaseWakeLock() {
-        val lock = wakeLock ?: return
-        if (!lock.isHeld) return
+        val lock = wakeLock?.takeIf { it.isHeld } ?: return
         try {
             lock.release()
         } catch (e: Exception) {

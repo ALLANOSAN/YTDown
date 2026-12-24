@@ -50,8 +50,7 @@ class BatchMetadataFixWorker @AssistedInject constructor(
 
     /** False quando o arquivo não foi encontrado. */
     private suspend fun corrigir(song: DownloadItemEntity): Boolean {
-        val targetPath = caminhoParaReparo(song)
-        if (targetPath == null) {
+        val targetPath = caminhoParaReparo(song) ?: run {
             Log.w(TAG, "Arquivo não encontrado: ${song.title}")
             return false
         }

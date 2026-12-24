@@ -17,19 +17,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import availability  # noqa: E402
 import fetch  # noqa: E402
+from apoio import YdlDeTeste  # noqa: E402
 
 
-class _YdlQueGuardaOpcoes:
+class _YdlQueGuardaOpcoes(YdlDeTeste):
     opcoes = None
 
     def __init__(self, opts):
         _YdlQueGuardaOpcoes.opcoes = opts
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
 
     def extract_info(self, url, download=False, **kw):
         return {"_type": "video", "id": "x", "title": "T", "formats": []}

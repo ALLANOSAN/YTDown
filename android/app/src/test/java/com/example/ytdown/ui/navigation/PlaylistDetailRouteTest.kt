@@ -68,9 +68,7 @@ class PlaylistDetailRouteTest {
     fun `grupo com nome null abre como Desconhecido sem crash`() {
         val controlador = controlador()
 
-        controlador.navigate(
-            Screen.PlaylistDetail.createRoute(AgrupamentoDaBiblioteca.chave("null"))
-        )
+        controlador.navigate(Screen.PlaylistDetail.createRoute(AgrupamentoDaBiblioteca.chave("null")))
 
         assertEquals("Desconhecido", tituloEntregue(controlador))
     }

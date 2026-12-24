@@ -1,7 +1,6 @@
 package com.example.ytdown.ui
 
-import com.example.ytdown.core.business.AplicadorDeCandidato
-import com.example.ytdown.core.business.FonteDeCandidatos
+import com.example.ytdown.core.business.*
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
 import com.example.ytdown.services.CandidatoDeAlbum
@@ -27,15 +26,9 @@ class CorrecaoDeFaixaViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private val faixa = DownloadItemEntity(
-        id = "42",
-        url = "https://youtu.be/x",
-        title = "Scorpions - Send Me an Angel (Official Video)",
-        outputPath = "/musica/angel.m4a",
-        status = "completed",
-        progress = 1.0,
-        artist = "Scorpions",
-        album = "Send Me an Angel / Wind of Change",
+    private val faixa = faixaConcluida(
+        id = "42", url = "https://youtu.be/x", title = "Scorpions - Send Me an Angel (Official Video)",
+        outputPath = "/musica/angel.m4a", artist = "Scorpions", album = "Send Me an Angel / Wind of Change",
     )
 
     private fun candidato(album: String, sugerido: Boolean = false) = CandidatoDeAlbum(

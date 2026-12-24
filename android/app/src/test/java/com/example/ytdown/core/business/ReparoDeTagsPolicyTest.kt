@@ -15,6 +15,17 @@ import org.junit.Test
  */
 class ReparoDeTagsPolicyTest {
 
+    /** Item limpo e com capa do "Love on the Line"; cada teste muda so o que importa. */
+    private fun decidir(
+        title: String = "Love on the Line",
+        artist: String = "Whitecross",
+        album: String = "Love on the Line",
+        temCapa: Boolean = true,
+        albumDoMusicBrainz: String?,
+    ) = ReparoDeTagsPolicy.decidir(
+        title = title, artist = artist, album = album, temCapa = temCapa, albumDoMusicBrainz = albumDoMusicBrainz,
+    )
+
     /**
      * A quebra que este teste pega: tratar "tem capa e parece limpo" como prova
      * de que o album esta certo deixa a coletanea gravada para sempre.
@@ -23,13 +34,7 @@ class ReparoDeTagsPolicyTest {
     fun `album divergente do MusicBrainz precisa de reparo mesmo parecendo limpo`() {
         assertEquals(
             AcaoDeReparo.REESCREVER,
-            ReparoDeTagsPolicy.decidir(
-                title = "Love on the Line",
-                artist = "Whitecross",
-                album = "Heavy Righteous Metal",
-                temCapa = true,
-                albumDoMusicBrainz = "Love on the Line",
-            )
+            decidir(album = "Heavy Righteous Metal", albumDoMusicBrainz = "Love on the Line"),
         )
     }
 
@@ -41,16 +46,7 @@ class ReparoDeTagsPolicyTest {
      */
     @Test
     fun `MusicBrainz mudo nao autoriza reparo de item limpo`() {
-        assertEquals(
-            AcaoDeReparo.SEM_FONTE,
-            ReparoDeTagsPolicy.decidir(
-                title = "Love on the Line",
-                artist = "Whitecross",
-                album = "Love on the Line",
-                temCapa = true,
-                albumDoMusicBrainz = null,
-            )
-        )
+        assertEquals(AcaoDeReparo.SEM_FONTE, decidir(albumDoMusicBrainz = null))
     }
 
     /**
@@ -60,16 +56,7 @@ class ReparoDeTagsPolicyTest {
      */
     @Test
     fun `album que confere com o MusicBrainz nao gera trabalho`() {
-        assertEquals(
-            AcaoDeReparo.NADA,
-            ReparoDeTagsPolicy.decidir(
-                title = "Love on the Line",
-                artist = "Whitecross",
-                album = "Love on the Line",
-                temCapa = true,
-                albumDoMusicBrainz = "Love on the Line",
-            )
-        )
+        assertEquals(AcaoDeReparo.NADA, decidir(albumDoMusicBrainz = "Love on the Line"))
     }
 
     /**
@@ -81,13 +68,7 @@ class ReparoDeTagsPolicyTest {
     fun `titulo sujo precisa de reparo mesmo sem resposta do MusicBrainz`() {
         assertEquals(
             AcaoDeReparo.REESCREVER,
-            ReparoDeTagsPolicy.decidir(
-                title = "Track 07 My Love",
-                artist = "Whitecross",
-                album = "Triumphant Return",
-                temCapa = true,
-                albumDoMusicBrainz = null,
-            )
+            decidir(title = "Track 07 My Love", album = "Triumphant Return", albumDoMusicBrainz = null),
         )
     }
 
@@ -97,15 +78,6 @@ class ReparoDeTagsPolicyTest {
      */
     @Test
     fun `item sem capa precisa de reparo`() {
-        assertEquals(
-            AcaoDeReparo.REESCREVER,
-            ReparoDeTagsPolicy.decidir(
-                title = "Love on the Line",
-                artist = "Whitecross",
-                album = "Love on the Line",
-                temCapa = false,
-                albumDoMusicBrainz = "Love on the Line",
-            )
-        )
+        assertEquals(AcaoDeReparo.REESCREVER, decidir(temCapa = false, albumDoMusicBrainz = "Love on the Line"))
     }
 }

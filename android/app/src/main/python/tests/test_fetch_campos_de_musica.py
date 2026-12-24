@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import fetch
+from apoio import YdlDeTeste
 
 URL = "https://www.youtube.com/watch?v=abc123"
 
@@ -30,17 +31,11 @@ def _video_de_fa():
     }
 
 
-class FakeYDL:
+class FakeYDL(YdlDeTeste):
     info = None
 
     def __init__(self, opts):
         pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
 
     def extract_info(self, url, download=False, **kw):
         return FakeYDL.info

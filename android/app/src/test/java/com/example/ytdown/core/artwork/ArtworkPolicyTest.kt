@@ -22,11 +22,7 @@ class ArtworkPolicyTest {
     fun `capa so no cache precisa ser embutida no arquivo`() {
         assertEquals(
             AcaoDeCapa.EMBUTIR_DO_CACHE,
-            ArtworkPolicy.decidir(
-                tagsLimpas = true,
-                capaNoArquivo = false,
-                capaNoCache = true,
-            )
+            ArtworkPolicy.decidir(tagsLimpas = true, capaNoArquivo = false, capaNoCache = true)
         )
     }
 

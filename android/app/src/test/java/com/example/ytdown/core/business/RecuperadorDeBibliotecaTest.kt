@@ -1,7 +1,6 @@
 package com.example.ytdown.core.business
 
 import com.example.ytdown.core.artwork.ArtworkCacheManager
-import com.example.ytdown.core.domain.DownloadItemEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,19 +24,6 @@ import java.io.File
 @Config(manifest = Config.NONE)
 class RecuperadorDeBibliotecaTest {
 
-    private class BibliotecaFake(val lista: List<DownloadItemEntity>) : BibliotecaDeAudio {
-        val atualizados = mutableListOf<DownloadItemEntity>()
-        override suspend fun itens() = lista
-        override suspend fun atualizar(item: DownloadItemEntity) { atualizados.add(item) }
-    }
-
-    private class EnriquecedorFake : EnriquecedorDeItem {
-        val chamadas = mutableListOf<Pair<String, String?>>()
-        override suspend fun enriquecer(audioPath: String, title: String?, artist: String?, album: String?, downloadId: String?) {
-            chamadas.add(audioPath to downloadId)
-        }
-    }
-
     private class LeitorFake(val porCaminho: Map<String, ByteArray>) : LeitorDeCabecalho {
         override suspend fun ler(caminho: String, bytes: Int) = porCaminho[caminho]
     }
@@ -56,9 +42,8 @@ class RecuperadorDeBibliotecaTest {
     }
 
     private fun faixa(id: String, title: String = "Faixa $id", album: String? = "Disco", capa: String? = null) =
-        DownloadItemEntity(
-            id = id, url = "", title = title, status = "completed", progress = 1.0,
-            outputPath = "/storage/Music/YTDown", exportedPath = "content://media/external_primary/audio/media/$id",
+        faixaConcluida(
+            id = id, title = title, outputPath = "/storage/Music/YTDown", exportedPath = "content://media/external_primary/audio/media/$id",
             artist = "Fruto Sagrado", album = album, albumArtPath = capa,
         )
 
@@ -68,7 +53,7 @@ class RecuperadorDeBibliotecaTest {
     @Test
     fun `so o m4a estragado passa pelo enriquecimento, pelo endereco content`() = runTest {
         val biblioteca = BibliotecaFake(listOf(faixa("1"), faixa("2")))
-        val enriquecedor = EnriquecedorFake()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val leitor = LeitorFake(mapOf(
             "content://media/external_primary/audio/media/1" to m4aEstragado,
             "content://media/external_primary/audio/media/2" to m4aSadio,
@@ -85,7 +70,7 @@ class RecuperadorDeBibliotecaTest {
         val contaminada = File(pastaDeCapas, cache.getCacheKey("David Carvalho", "") + ".jpg").absolutePath
         val item = faixa("1", title = "Desesperado", album = "YTDown", capa = contaminada)
         val biblioteca = BibliotecaFake(listOf(item))
-        val enriquecedor = EnriquecedorFake()
+        val enriquecedor = EnriquecedorFake(completa = false)
 
         val resumo = recuperador(biblioteca, enriquecedor, LeitorFake(mapOf(item.exportedPath!! to m4aSadio)))
             .recuperar { _, _ -> }
@@ -103,7 +88,7 @@ class RecuperadorDeBibliotecaTest {
             faixa("1", title = "Desesperado", album = "YTDown", capa = daFaixa),
             faixa("2", album = "O Segredo", capa = doDisco),
         ))
-        val enriquecedor = EnriquecedorFake()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val leitor = LeitorFake(biblioteca.lista.associate { it.exportedPath!! to m4aSadio })
 
         recuperador(biblioteca, enriquecedor, leitor).recuperar { _, _ -> }

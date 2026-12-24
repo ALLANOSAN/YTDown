@@ -54,16 +54,9 @@ class LibraryRenameTest {
         }
     }
 
-    private fun faixa(id: String, titulo: String) = DownloadItemEntity(
-        id = id,
-        url = "https://youtu.be/$id",
-        title = titulo,
-        outputPath = "/musica/$titulo.m4a",
-        status = "completed",
-        progress = 1.0,
-        artist = "Whitecross",
-        album = "Triumphant Return",
-        albumArtPath = "/cache/capa-do-disco.jpg",
+    private fun faixa(id: String, titulo: String) = faixaConcluida(
+        id = id, url = "https://youtu.be/$id", title = titulo, outputPath = "/musica/$titulo.m4a",
+        artist = "Whitecross", album = "Triumphant Return", albumArtPath = "/cache/capa-do-disco.jpg",
     )
 
     /**
@@ -80,10 +73,7 @@ class LibraryRenameTest {
 
         assertEquals(2, reescritor.chamadas.size)
         reescritor.chamadas.forEach {
-            assertNull(
-                "a foto do artista nao pode virar capa do album",
-                it.artworkUrl,
-            )
+            assertNull("a foto do artista nao pode virar capa do album", it.artworkUrl)
             assertEquals("White Cross", it.artista)
         }
     }

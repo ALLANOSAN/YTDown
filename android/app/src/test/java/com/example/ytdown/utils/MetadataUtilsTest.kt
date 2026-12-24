@@ -16,10 +16,7 @@ class MetadataUtilsTest {
 
     @Test
     fun `remove numero de faixa e sufixo de formato do nome de arquivo`() {
-        assertEquals(
-            "Get Back To The Bible",
-            MetadataUtils.cleanFilenameTitle("02 Get Back To The Bible(m4a 128k)")
-        )
+        assertEquals("Get Back To The Bible", MetadataUtils.cleanFilenameTitle("02 Get Back To The Bible(m4a 128k)"))
     }
 
     @Test
@@ -34,10 +31,7 @@ class MetadataUtilsTest {
 
     @Test
     fun `preserva numero que faz parte do titulo`() {
-        assertEquals(
-            "50 Ways to Leave Your Lover",
-            MetadataUtils.cleanFilenameTitle("50 Ways to Leave Your Lover")
-        )
+        assertEquals("50 Ways to Leave Your Lover", MetadataUtils.cleanFilenameTitle("50 Ways to Leave Your Lover"))
         assertEquals("99 Problems", MetadataUtils.cleanFilenameTitle("99 Problems"))
     }
 
@@ -99,10 +93,7 @@ class MetadataUtilsTest {
     fun `remove sufixo gerado com underscore`() {
         assertEquals("Some Song", MetadataUtils.normalizeMetadataText("Some Song_a1b2c3d4"))
         assertEquals("Some Song", MetadataUtils.normalizeMetadataText("Some Song-a1b2c3d4"))
-        assertEquals(
-            "Some Song",
-            MetadataUtils.normalizeMetadataText("Some Song_550e8400-e29b-41d4-a716-446655440000")
-        )
+        assertEquals("Some Song", MetadataUtils.normalizeMetadataText("Some Song_550e8400-e29b-41d4-a716-446655440000"))
     }
 
     @Test
@@ -120,9 +111,7 @@ class MetadataUtilsTest {
     @Test
     fun `titulo com lixo de nome de arquivo precisa de reparo`() {
         assertTrue(
-            MetadataUtils.needsMetadataRepair(
-                "02 Get Back To The Bible(m4a 128k)", "Petra", "Petra", hasArtwork = true
-            )
+            MetadataUtils.needsMetadataRepair("02 Get Back To The Bible(m4a 128k)", "Petra", "Petra", hasArtwork = true)
         )
         assertTrue(MetadataUtils.needsMetadataRepair("01. Song Name", "A", "B", hasArtwork = true))
         assertTrue(MetadataUtils.needsMetadataRepair("Song [320kbps]", "A", "B", hasArtwork = true))
@@ -131,11 +120,7 @@ class MetadataUtilsTest {
 
     @Test
     fun `metadado limpo e completo nao precisa de reparo`() {
-        assertFalse(
-            MetadataUtils.needsMetadataRepair(
-                "Get Back to the Bible", "Petra", "Petra", hasArtwork = true
-            )
-        )
+        assertFalse(MetadataUtils.needsMetadataRepair("Get Back to the Bible", "Petra", "Petra", hasArtwork = true))
     }
 
     /** Se marcar titulo legitimo como sujo, todo scan reprocessa tudo e martela o MusicBrainz. */
@@ -184,10 +169,7 @@ class MetadataUtilsTest {
      */
     @Test
     fun `remove prefixo do artista mesmo com caixa diferente`() {
-        assertEquals(
-            "Love On The Line",
-            MetadataUtils.stripArtistPrefix("WHITECROSS - Love On The Line", "Whitecross")
-        )
+        assertEquals("Love On The Line", MetadataUtils.stripArtistPrefix("WHITECROSS - Love On The Line", "Whitecross"))
     }
 
     /**
@@ -223,10 +205,7 @@ class MetadataUtilsTest {
      */
     @Test
     fun `palavra que apenas comeca com Track e preservada`() {
-        assertEquals(
-            "Tracks of My Tears",
-            MetadataUtils.cleanFilenameTitle("Tracks of My Tears")
-        )
+        assertEquals("Tracks of My Tears", MetadataUtils.cleanFilenameTitle("Tracks of My Tears"))
         assertEquals("Track Star", MetadataUtils.cleanFilenameTitle("Track Star"))
     }
 
@@ -248,9 +227,7 @@ class MetadataUtilsTest {
     @Test
     fun `titulo com rotulo de faixa e marcado para reparo`() {
         assertTrue(
-            MetadataUtils.needsMetadataRepair(
-                "Track 07 My Love", "Whitecross", "Triumphant Return", hasArtwork = true
-            )
+            MetadataUtils.needsMetadataRepair("Track 07 My Love", "Whitecross", "Triumphant Return", hasArtwork = true)
         )
     }
 

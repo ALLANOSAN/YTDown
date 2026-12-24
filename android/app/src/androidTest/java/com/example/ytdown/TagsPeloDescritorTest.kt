@@ -1,10 +1,13 @@
 package com.example.ytdown
 
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
-import androidx.test.platform.app.InstrumentationRegistry
 import com.chaquo.python.Python
+import com.example.ytdown.Bancada.ORIGEM
+import com.example.ytdown.Bancada.ctx
+import com.example.ytdown.Bancada.metadata
+import com.example.ytdown.Bancada.resolver
+import com.example.ytdown.Bancada.shellBytes
 import com.example.ytdown.core.artwork.PythonMetadataBridge
 import com.example.ytdown.core.media.TagsPeloDescritor
 import kotlinx.coroutines.runBlocking
@@ -31,9 +34,6 @@ import java.io.File
 class TagsPeloDescritorTest {
 
     companion object {
-        private const val ORIGEM = "/data/local/tmp/ytbench"
-        private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
-        private val resolver get() = ctx.contentResolver
         private var pasta: Uri? = null
         private lateinit var trabalho: File
 
@@ -42,11 +42,7 @@ class TagsPeloDescritorTest {
         fun preparar() {
             PythonBridge.initializePython(ctx)
             trabalho = File(ctx.filesDir, "teste_descritor").apply { deleteRecursively(); mkdirs() }
-            val arvore = resolver.persistedUriPermissions
-                .first { it.isWritePermission && it.uri.toString().contains("YTDown") }.uri
-            val raiz = DocumentsContract.buildDocumentUriUsingTree(arvore, DocumentsContract.getTreeDocumentId(arvore))
-            pasta = DocumentsContract.createDocument(resolver, raiz, DocumentsContract.Document.MIME_TYPE_DIR, ".ytbench")
-            DocumentsContract.createDocument(resolver, pasta!!, "application/octet-stream", ".nomedia")
+            pasta = Bancada.criarPastaOculta()
         }
 
         @JvmStatic
@@ -55,19 +51,13 @@ class TagsPeloDescritorTest {
             pasta?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
             trabalho.deleteRecursively()
         }
-
-        private fun shellBytes(cmd: String): ByteArray {
-            val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
-            return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
-        }
     }
 
     private val tags = TagsPeloDescritor(ctx, PythonMetadataBridge())
-    private fun metadata() = Python.getInstance().getModule("metadata")
 
     /** Uma faixa real da amostra com o artista do album apagado (o caso das 275). */
     private fun faixaSemArtistaDoAlbum(): ByteArray {
-        val nome = String(shellBytes("ls $ORIGEM")).lines().first { it.trim().endsWith(".m4a") }.trim()
+        val nome = Bancada.amostra().first()
         val local = File(trabalho, "base.m4a").apply { writeBytes(shellBytes("cat $ORIGEM/$nome")) }
         val mp4 = Python.getInstance().getModule("mutagen.mp4").callAttr("MP4", local.absolutePath)
         mp4.callAttr("pop", "aART", null)

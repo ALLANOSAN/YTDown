@@ -27,35 +27,14 @@ class MusicBrainzReleasePickerTest {
     private val whitecrossLoveOnTheLine = JSONArray(
         """
         [{ "id": "31e6cbe0-d0aa-4505-ab7a-262b692acadc", "title": "Love on the Line", "releases": [
-          {
-            "id": "d44c85bf-1ce7-41c4-9c70-ea817ccec6c6",
-            "title": "Heavy Righteous Metal",
-            "date": "1988",
-            "release-group": {
-              "id": "94d66b27-e8ee-34bc-a9be-c44dca26867b",
-              "primary-type": "Album",
-              "secondary-types": ["Compilation"]
-            }
-          },
-          {
-            "id": "1e35af1d-3a76-4d9f-ac08-51589031276f",
-            "title": "Love on the Line",
-            "date": "1988",
-            "release-group": {
-              "id": "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
-              "primary-type": "Album"
-            }
-          },
-          {
-            "id": "b205355d-9dc2-4eeb-a937-f90fc71ed62e",
-            "title": "Ready to Rock",
-            "date": null,
-            "release-group": {
-              "id": "1a4f8c1a-8170-3751-9300-a0fe9cf8362e",
-              "primary-type": "Album",
-              "secondary-types": ["Compilation"]
-            }
-          }
+          {"id": "d44c85bf-1ce7-41c4-9c70-ea817ccec6c6", "title": "Heavy Righteous Metal", "date": "1988",
+           "release-group": {"id": "94d66b27-e8ee-34bc-a9be-c44dca26867b",
+             "primary-type": "Album", "secondary-types": ["Compilation"]}},
+          {"id": "1e35af1d-3a76-4d9f-ac08-51589031276f", "title": "Love on the Line", "date": "1988",
+           "release-group": {"id": "6ee6832e-69d5-4e57-8f8c-96fbb67283bf", "primary-type": "Album"}},
+          {"id": "b205355d-9dc2-4eeb-a937-f90fc71ed62e", "title": "Ready to Rock", "date": null,
+           "release-group": {"id": "1a4f8c1a-8170-3751-9300-a0fe9cf8362e",
+             "primary-type": "Album", "secondary-types": ["Compilation"]}}
         ]}]
         """.trimIndent()
     )

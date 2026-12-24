@@ -26,9 +26,7 @@ class AudioFocusPolicyTest {
     fun `perda transitoria pausa`() {
         assertEquals(
             AudioFocusAction.PAUSE,
-            AudioFocusPolicy.onFocusChange(
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, wasPlaying = true
-            ),
+            AudioFocusPolicy.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, wasPlaying = true),
         )
     }
 
@@ -36,9 +34,7 @@ class AudioFocusPolicyTest {
     fun `perda transitoria com duck abaixa o volume em vez de pausar`() {
         assertEquals(
             AudioFocusAction.DUCK,
-            AudioFocusPolicy.onFocusChange(
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK, wasPlaying = true
-            ),
+            AudioFocusPolicy.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK, wasPlaying = true),
         )
     }
 
@@ -60,9 +56,6 @@ class AudioFocusPolicyTest {
 
     @Test
     fun `codigo desconhecido nao faz nada`() {
-        assertEquals(
-            AudioFocusAction.NONE,
-            AudioFocusPolicy.onFocusChange(9999, wasPlaying = true),
-        )
+        assertEquals(AudioFocusAction.NONE, AudioFocusPolicy.onFocusChange(9999, wasPlaying = true))
     }
 }

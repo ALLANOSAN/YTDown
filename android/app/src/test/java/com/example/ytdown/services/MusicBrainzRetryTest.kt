@@ -2,6 +2,7 @@ package com.example.ytdown.services
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,9 +31,8 @@ class MusicBrainzRetryTest {
      * para cada URL e registra o que foi pedido. Mora em test sources — a classe
      * de producao nao ganha nada so para o teste existir.
      */
-    private class FakeHttpClient(
-        private val respostasBusca: MutableList<HttpResponse>,
-    ) : MusicBrainzHttpClient {
+    private class FakeHttpClient(vararg respostas: HttpResponse) : MusicBrainzHttpClient {
+        private val respostasBusca = respostas.toMutableList()
         val urlsPedidas = mutableListOf<String>()
 
         override suspend fun get(url: String): HttpResponse {
@@ -46,6 +46,11 @@ class MusicBrainzRetryTest {
 
     private val corpoOcupado =
         """{"error": "The MusicBrainz web server is currently busy. Please try again later."}"""
+    private val ocupado = HttpResponse(503, corpoOcupado)
+    private val semResultado = HttpResponse(200, """{"count":0,"offset":0,"recordings":[]}""")
+
+    private fun TestScope.servico(http: MusicBrainzHttpClient) =
+        MusicBrainzService(http, StandardTestDispatcher(testScheduler))
 
     /** Resposta real da API para `recording:"Love on the Line" AND artist:"Whitecross"`. */
     private val corpoBusca = """
@@ -70,16 +75,8 @@ class MusicBrainzRetryTest {
 
     @Test
     fun `insiste depois do rate limit e devolve o album em vez de nulo`() = runTest {
-        val http = FakeHttpClient(
-            mutableListOf(
-                HttpResponse(200, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(200, corpoBusca),
-            )
-        )
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
-
-        val resultado = service.searchRecording("Love on the Line", "Whitecross")
+        val http = FakeHttpClient(HttpResponse(200, corpoOcupado), ocupado, HttpResponse(200, corpoBusca))
+        val resultado = servico(http).searchRecording("Love on the Line", "Whitecross")
 
         assertEquals("Love on the Line", resultado?.album)
         assertEquals(3, http.urlsPedidas.count { it.contains("/recording/") })
@@ -87,11 +84,8 @@ class MusicBrainzRetryTest {
 
     @Test
     fun `busca sem resultado nao gasta tentativa extra`() = runTest {
-        val semResultado = """{"count":0,"offset":0,"recordings":[]}"""
-        val http = FakeHttpClient(mutableListOf(HttpResponse(200, semResultado)))
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
-
-        val resultado = service.searchRecording("Faixa Que Nao Existe", "Whitecross")
+        val http = FakeHttpClient(semResultado)
+        val resultado = servico(http).searchRecording("Faixa Que Nao Existe", "Whitecross")
 
         assertNull(resultado)
         assertEquals(1, http.urlsPedidas.count { it.contains("/recording/") })
@@ -99,19 +93,8 @@ class MusicBrainzRetryTest {
 
     @Test
     fun `desiste depois de esgotar as tentativas em vez de insistir para sempre`() = runTest {
-        val http = FakeHttpClient(
-            mutableListOf(
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-            )
-        )
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
-
-        val resultado = service.searchRecording("Love on the Line", "Whitecross")
+        val http = FakeHttpClient(*Array(6) { ocupado })
+        val resultado = servico(http).searchRecording("Love on the Line", "Whitecross")
 
         assertNull(resultado)
         assertEquals(5, http.urlsPedidas.count { it.contains("/recording/") })
@@ -124,18 +107,8 @@ class MusicBrainzRetryTest {
      */
     @Test
     fun `aguenta uma rajada de 503 maior antes de desistir`() = runTest {
-        val http = FakeHttpClient(
-            mutableListOf(
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(503, corpoOcupado),
-                HttpResponse(200, corpoBusca),
-            )
-        )
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
-
-        val resultado = service.searchRecording("Love on the Line", "Whitecross")
+        val http = FakeHttpClient(ocupado, ocupado, ocupado, ocupado, HttpResponse(200, corpoBusca))
+        val resultado = servico(http).searchRecording("Love on the Line", "Whitecross")
 
         assertEquals("Love on the Line", resultado?.album)
     }
@@ -146,21 +119,16 @@ class MusicBrainzRetryTest {
      */
     @Test
     fun `servidor fora vira SemResposta e nao nulo`() = runTest {
-        val http = FakeHttpClient(MutableList(5) { HttpResponse(503, corpoOcupado) })
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
-
-        val resultado = service.consultarRecording("Love on the Line", "Whitecross")
+        val http = FakeHttpClient(*Array(5) { ocupado })
+        val resultado = servico(http).consultarRecording("Love on the Line", "Whitecross")
 
         assertEquals(BuscaDeGravacao.SemResposta, resultado)
     }
 
     @Test
     fun `busca vazia vira NaoEncontrada`() = runTest {
-        val semResultado = """{"count":0,"offset":0,"recordings":[]}"""
-        val http = FakeHttpClient(mutableListOf(HttpResponse(200, semResultado)))
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
-
-        val resultado = service.consultarRecording("Faixa Que Nao Existe", "Whitecross")
+        val http = FakeHttpClient(semResultado)
+        val resultado = servico(http).consultarRecording("Faixa Que Nao Existe", "Whitecross")
 
         assertEquals(BuscaDeGravacao.NaoEncontrada, resultado)
     }
@@ -170,17 +138,14 @@ class MusicBrainzRetryTest {
         val http = object : MusicBrainzHttpClient {
             override suspend fun get(url: String): HttpResponse = throw java.io.IOException("sem rede")
         }
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
 
-        assertEquals(BuscaDeGravacao.SemResposta, service.consultarRecording("Love on the Line", "Whitecross"))
+        assertEquals(BuscaDeGravacao.SemResposta, servico(http).consultarRecording("Love on the Line", "Whitecross"))
     }
 
     @Test
     fun `achado vira Encontrada com o album`() = runTest {
-        val http = FakeHttpClient(mutableListOf(HttpResponse(200, corpoBusca)))
-        val service = MusicBrainzService(http, StandardTestDispatcher(testScheduler))
-
-        val resultado = service.consultarRecording("Love on the Line", "Whitecross")
+        val http = FakeHttpClient(HttpResponse(200, corpoBusca))
+        val resultado = servico(http).consultarRecording("Love on the Line", "Whitecross")
 
         assertEquals("Love on the Line", (resultado as BuscaDeGravacao.Encontrada).gravacao.album)
     }

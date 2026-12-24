@@ -9,80 +9,61 @@ para o arquivo quando ele existir.
 """
 import os
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import helpers
+from apoio import YdlDeTeste, pasta_temporaria
 
 
 class TestApplyCookiesFile(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="cookies_test_")
+        self.tmpdir = pasta_temporaria(self, "cookies_test_")
 
-    def tearDown(self):
-        import shutil
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
-
-    def _write_cookies(self):
+    def _write_cookies(self, conteudo="# Netscape HTTP Cookie File\n"):
         path = os.path.join(self.tmpdir, "cookies.txt")
-        with open(path, "w") as f:
-            f.write("# Netscape HTTP Cookie File\n")
+        with open(path, "wb" if isinstance(conteudo, bytes) else "w") as f:
+            f.write(conteudo)
         return path
+
+    def _aplicar(self, opts=None, pasta=None):
+        """Opts depois de helpers._apply_cookies_file (pasta padrao: self.tmpdir)."""
+        opts = {} if opts is None else opts
+        helpers._apply_cookies_file(opts, pasta or self.tmpdir)
+        return opts
 
     def test_cookiefile_apontado_quando_arquivo_existe(self):
         path = self._write_cookies()
-        opts = {}
-        helpers._apply_cookies_file(opts, self.tmpdir)
-        self.assertEqual(opts["cookiefile"], path)
+        self.assertEqual(self._aplicar()["cookiefile"], path)
 
     def test_sem_arquivo_nao_mexe_nas_opts(self):
-        opts = {"format": "bestaudio/best"}
-        helpers._apply_cookies_file(opts, self.tmpdir)
-        self.assertNotIn("cookiefile", opts)
+        self.assertNotIn("cookiefile", self._aplicar({"format": "bestaudio/best"}))
 
     def test_diretorio_inexistente_nao_falha(self):
-        opts = {}
-        helpers._apply_cookies_file(opts, os.path.join(self.tmpdir, "nope"))
-        self.assertNotIn("cookiefile", opts)
+        self.assertNotIn("cookiefile", self._aplicar(pasta=os.path.join(self.tmpdir, "nope")))
 
     def test_cookies_vazio_ou_invalido_nao_seta_cookiefile(self):
         """RED: cookies.txt corrompido/truncado fazia o yt-dlp falhar TODA
         a playlist ('does not look like a Netscape format cookies file').
         O helper deve validar o formato antes de apontar o cookiefile."""
-        path = os.path.join(self.tmpdir, "cookies.txt")
         # arquivo vazio (caso real: import corrompido)
-        open(path, "w").close()
-        opts = {}
-        helpers._apply_cookies_file(opts, self.tmpdir)
-        self.assertNotIn("cookiefile", opts, "cookies vazio não pode ser usado")
+        self._write_cookies("")
+        self.assertNotIn("cookiefile", self._aplicar(), "cookies vazio não pode ser usado")
 
         # lixo binário / truncado
-        with open(path, "wb") as f:
-            f.write(b"\x00\x01\x02\xff\xfe\xfd" * 10)
-        opts = {}
-        helpers._apply_cookies_file(opts, self.tmpdir)
-        self.assertNotIn("cookiefile", opts, "cookies binário não pode ser usado")
+        self._write_cookies(b"\x00\x01\x02\xff\xfe\xfd" * 10)
+        self.assertNotIn("cookiefile", self._aplicar(), "cookies binário não pode ser usado")
 
     def test_cookies_netscape_valido_seta_cookiefile(self):
-        path = os.path.join(self.tmpdir, "cookies.txt")
-        with open(path, "w") as f:
-            f.write("# Netscape HTTP Cookie File\n")
-            f.write(".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc123\n")
-        opts = {}
-        helpers._apply_cookies_file(opts, self.tmpdir)
-        self.assertEqual(opts["cookiefile"], path)
+        path = self._write_cookies("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc123\n")
+        self.assertEqual(self._aplicar()["cookiefile"], path)
 
     def test_cookies_sem_header_netscape_nao_seta(self):
         """Arquivo texto mas sem o header # Netscape não é aceitável."""
-        path = os.path.join(self.tmpdir, "cookies.txt")
-        with open(path, "w") as f:
-            f.write("SID=abc123; HSID=xyz; (formato errado de outra extensao)\n")
-        opts = {}
-        helpers._apply_cookies_file(opts, self.tmpdir)
-        self.assertNotIn("cookiefile", opts)
+        self._write_cookies("SID=abc123; HSID=xyz; (formato errado de outra extensao)\n")
+        self.assertNotIn("cookiefile", self._aplicar())
 
     def test_download_opts_recebe_cookiefile(self):
         """download_video deve propagar o cookiefile nas ydl_opts."""
@@ -91,15 +72,9 @@ class TestApplyCookiesFile(unittest.TestCase):
 
         captured = {}
 
-        class FakeYDL:
+        class FakeYDL(YdlDeTeste):
             def __init__(self, opts):
                 captured["opts"] = opts
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
 
             def extract_info(self, *a, **kw):
                 return {"_type": "video", "title": "t", "id": "1", "formats": [], "thumbnail": None}
@@ -133,15 +108,9 @@ class TestApplyCookiesFile(unittest.TestCase):
 
         captured = {}
 
-        class FakeYDL:
+        class FakeYDL(YdlDeTeste):
             def __init__(self, opts):
                 captured["opts"] = opts
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
 
             def extract_info(self, *a, **kw):
                 return None

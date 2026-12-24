@@ -21,11 +21,7 @@ class DownloadTitlePolicyTest {
     @Test
     fun `playlist mantem o titulo de cada faixa`() {
         val titulos = faixasDoAlbum.map { faixa ->
-            DownloadTitlePolicy.resolveItemTitle(
-                sharedTitle = "Beyond Belief",
-                itemTitle = faixa,
-                isPlaylist = true,
-            )
+            DownloadTitlePolicy.resolveItemTitle(sharedTitle = "Beyond Belief", itemTitle = faixa, isPlaylist = true)
         }
 
         assertEquals(faixasDoAlbum, titulos)

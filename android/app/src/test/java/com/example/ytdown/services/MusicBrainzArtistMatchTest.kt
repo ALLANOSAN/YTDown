@@ -82,9 +82,7 @@ class MusicBrainzArtistMatchTest {
 
     @Test
     fun `artista com The na frente ainda e o mesmo artista`() {
-        val recordings = JSONArray(
-            "[" + recording("scorpions", "Blackout", "Scorpions", "Blackout", "1982") + "]"
-        )
+        val recordings = JSONArray("[" + recording("scorpions", "Blackout", "Scorpions", "Blackout", "1982") + "]")
 
         val escolha = MusicBrainzService.pickOriginalRecording(recordings, "The Scorpions", "Blackout")
 

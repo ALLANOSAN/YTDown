@@ -10,8 +10,6 @@ O escritor atual tambem apagava o que existia: `str(artist)` gravava o texto
 """
 import json
 import os
-import shutil
-import tempfile
 import unittest
 
 from mutagen.id3 import ID3, TIT2, TPE1, TPE2
@@ -19,17 +17,15 @@ from mutagen.mp4 import MP4
 
 from metadata import completar_artista_do_album, rewrite_file_metadata
 from tests.test_artwork_roundtrip import M4A_SILENCIOSO
+from apoio import pasta_temporaria
 
 
 class TestArtistaDoAlbumM4A(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
+        self.dir = pasta_temporaria(self)
         self.audio = os.path.join(self.dir, "faixa.m4a")
         with open(self.audio, "wb") as f:
             f.write(M4A_SILENCIOSO)
-
-    def tearDown(self):
-        shutil.rmtree(self.dir, ignore_errors=True)
 
     def _gravar(self, **tags):
         audio = MP4(self.audio)
@@ -104,16 +100,13 @@ class TestArtistaDoAlbumM4A(unittest.TestCase):
 
 class TestArtistaDoAlbumMP3(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
+        self.dir = pasta_temporaria(self)
         self.audio = os.path.join(self.dir, "faixa.mp3")
         tags = ID3()
         tags.add(TIT2(encoding=3, text="Mais alto"))
         tags.add(TPE1(encoding=3, text="Oficina G3"))
         tags.add(TPE2(encoding=3, text=""))
         tags.save(self.audio, v2_version=3)
-
-    def tearDown(self):
-        shutil.rmtree(self.dir, ignore_errors=True)
 
     def test_completa_TPE2_vazio_com_o_artista_da_faixa(self):
         payload = json.loads(completar_artista_do_album(self.audio))

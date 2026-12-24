@@ -101,9 +101,7 @@ class TestArtworkRoundtripM4A(unittest.TestCase):
         # Caminho ABSOLUTO de proposito: `_download_thumbnail_bytes` so aceita
         # arquivo local quando o caminho e absoluto, e e assim que o
         # MediaImportProcessor chama (cachedFile.absolutePath).
-        rewrite_file_metadata(
-            self.audio, "Titulo", "Artista", "Album", os.path.abspath(self.cover),
-        )
+        rewrite_file_metadata(self.audio, "Titulo", "Artista", "Album", os.path.abspath(self.cover))
 
         depois = json.loads(read_file_metadata(self.audio))
         self.assertTrue(

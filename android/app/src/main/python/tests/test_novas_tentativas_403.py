@@ -7,18 +7,17 @@ novo gera outro endereco do servidor e costuma funcionar.
 """
 import json
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import download  # noqa: E402
+from apoio import YdlDeTeste, pasta_temporaria  # noqa: E402
 
 
-class FakeYDLQueRecusa:
+class FakeYDLQueRecusa(YdlDeTeste):
     """Nas primeiras [recusas] chamadas devolve o video sem gravar o arquivo."""
 
     recusas = 0
@@ -26,12 +25,6 @@ class FakeYDLQueRecusa:
 
     def __init__(self, opts):
         self.opts = opts
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
 
     def prepare_filename(self, info):
         return self.opts["outtmpl"].replace("%(ext)s", "m4a")
@@ -48,11 +41,8 @@ class FakeYDLQueRecusa:
 class TestNovasTentativas(unittest.TestCase):
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        self.tmp = pasta_temporaria(self)
         FakeYDLQueRecusa.chamadas = 0
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _baixar(self, recusas):
         FakeYDLQueRecusa.recusas = recusas

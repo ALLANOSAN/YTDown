@@ -16,6 +16,9 @@ import org.junit.Test
  */
 class ReparoDeCapaPolicyTest {
 
+    private fun decidir(atual: String?, doMusicBrainz: String?, temCapa: Boolean) =
+        ReparoDeCapaPolicy.decidir(albumAtual = atual, albumDoMusicBrainz = doMusicBrainz, temCapa = temCapa)
+
     /**
      * A quebra que este teste pega: tratar "tem capa" como "capa certa" deixa
      * a capa de coletanea gravada para sempre.
@@ -24,11 +27,7 @@ class ReparoDeCapaPolicyTest {
     fun `album divergente do MusicBrainz significa capa de outro album`() {
         assertEquals(
             AcaoDeReparo.REESCREVER,
-            ReparoDeCapaPolicy.decidir(
-                albumAtual = "Heavy Righteous Metal",
-                albumDoMusicBrainz = "Love on the Line",
-                temCapa = true,
-            )
+            decidir(atual = "Heavy Righteous Metal", doMusicBrainz = "Love on the Line", temCapa = true),
         )
     }
 
@@ -43,19 +42,11 @@ class ReparoDeCapaPolicyTest {
     fun `diferenca so de apostrofo ou caixa nao e capa errada`() {
         assertEquals(
             AcaoDeReparo.NADA,
-            ReparoDeCapaPolicy.decidir(
-                albumAtual = "It's My Life",
-                albumDoMusicBrainz = "It\u2019s My Life",
-                temCapa = true,
-            )
+            decidir(atual = "It's My Life", doMusicBrainz = "It\u2019s My Life", temCapa = true),
         )
         assertEquals(
             AcaoDeReparo.NADA,
-            ReparoDeCapaPolicy.decidir(
-                albumAtual = "Enough Is Enough",
-                albumDoMusicBrainz = "Enough is Enough",
-                temCapa = true,
-            )
+            decidir(atual = "Enough Is Enough", doMusicBrainz = "Enough is Enough", temCapa = true),
         )
     }
 
@@ -67,22 +58,8 @@ class ReparoDeCapaPolicyTest {
      */
     @Test
     fun `MusicBrainz sem resposta nao autoriza mexer na capa`() {
-        assertEquals(
-            AcaoDeReparo.SEM_FONTE,
-            ReparoDeCapaPolicy.decidir(
-                albumAtual = "Love on the Line",
-                albumDoMusicBrainz = null,
-                temCapa = false,
-            )
-        )
-        assertEquals(
-            AcaoDeReparo.SEM_FONTE,
-            ReparoDeCapaPolicy.decidir(
-                albumAtual = "Love on the Line",
-                albumDoMusicBrainz = null,
-                temCapa = true,
-            )
-        )
+        assertEquals(AcaoDeReparo.SEM_FONTE, decidir(atual = "Love on the Line", doMusicBrainz = null, temCapa = false))
+        assertEquals(AcaoDeReparo.SEM_FONTE, decidir(atual = "Love on the Line", doMusicBrainz = null, temCapa = true))
     }
 
     /**
@@ -94,11 +71,7 @@ class ReparoDeCapaPolicyTest {
     fun `album confere mas sem capa e caso de buscar`() {
         assertEquals(
             AcaoDeReparo.BUSCAR,
-            ReparoDeCapaPolicy.decidir(
-                albumAtual = "Love on the Line",
-                albumDoMusicBrainz = "Love on the Line",
-                temCapa = false,
-            )
+            decidir(atual = "Love on the Line", doMusicBrainz = "Love on the Line", temCapa = false),
         )
     }
 
@@ -106,11 +79,7 @@ class ReparoDeCapaPolicyTest {
     fun `album confere e com capa nao gera trabalho`() {
         assertEquals(
             AcaoDeReparo.NADA,
-            ReparoDeCapaPolicy.decidir(
-                albumAtual = "Love on the Line",
-                albumDoMusicBrainz = "Love on the Line",
-                temCapa = true,
-            )
+            decidir(atual = "Love on the Line", doMusicBrainz = "Love on the Line", temCapa = true),
         )
     }
 }

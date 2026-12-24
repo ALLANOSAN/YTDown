@@ -5,15 +5,23 @@ update quando já atualizado, e integridade do meta json.
 """
 import json
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import runtime
+from apoio import pasta_temporaria
+
+
+def _ultima(versao):
+    """O que _fetch_latest_yt_dlp_info devolve; um dict novo por teste."""
+    return {
+        "latest_version": versao,
+        "package_url": "https://example.com/yt_dlp.whl",
+        "package_sha256": "abc123",
+    }
 
 
 class TestVersionLogic(unittest.TestCase):
@@ -35,10 +43,7 @@ class TestVersionLogic(unittest.TestCase):
 
 class TestCheckUpdate(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ytdlp_test_")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+        self.tmpdir = pasta_temporaria(self, "ytdlp_test_")
 
     def _meta_path(self):
         return os.path.join(
@@ -46,11 +51,7 @@ class TestCheckUpdate(unittest.TestCase):
         )
 
     @mock.patch.object(runtime, "_get_current_yt_dlp_version", return_value="2026.01.01")
-    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value={
-        "latest_version": "2026.08.11",
-        "package_url": "https://example.com/yt_dlp.whl",
-        "package_sha256": "abc123",
-    })
+    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value=_ultima("2026.08.11"))
     def test_check_sem_cache_detecta_update(self, mock_fetch, mock_ver):
         result = json.loads(runtime.check_yt_dlp_update(self.tmpdir))
         self.assertTrue(result["success"])
@@ -81,11 +82,7 @@ class TestCheckUpdate(unittest.TestCase):
         mock_fetch.assert_not_called()
 
     @mock.patch.object(runtime, "_get_current_yt_dlp_version", return_value="2026.01.01")
-    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value={
-        "latest_version": "2026.01.01",
-        "package_url": "https://example.com/yt_dlp.whl",
-        "package_sha256": "abc123",
-    })
+    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value=_ultima("2026.01.01"))
     def test_check_ja_atualizado(self, mock_fetch, mock_ver):
         result = json.loads(runtime.check_yt_dlp_update(self.tmpdir))
         self.assertTrue(result["success"])
@@ -94,18 +91,11 @@ class TestCheckUpdate(unittest.TestCase):
 
 class TestUpdateIfNeeded(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ytdlp_test_")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+        self.tmpdir = pasta_temporaria(self, "ytdlp_test_")
 
     @mock.patch.object(runtime, "_get_current_yt_dlp_version", return_value="2026.08.11")
     @mock.patch.object(runtime, "_install_yt_dlp_package")
-    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value={
-        "latest_version": "2026.08.11",
-        "package_url": "https://example.com/yt_dlp.whl",
-        "package_sha256": "abc123",
-    })
+    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value=_ultima("2026.08.11"))
     def test_update_ja_atualizado_nao_instala(self, mock_fetch, mock_install, mock_ver):
         result = json.loads(runtime.update_yt_dlp_if_needed(self.tmpdir))
         self.assertTrue(result["success"])
@@ -115,11 +105,7 @@ class TestUpdateIfNeeded(unittest.TestCase):
     @mock.patch.object(runtime, "_get_current_yt_dlp_version",
                        side_effect=["2026.01.01", "2026.08.11"])
     @mock.patch.object(runtime, "_install_yt_dlp_package")
-    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value={
-        "latest_version": "2026.08.11",
-        "package_url": "https://example.com/yt_dlp.whl",
-        "package_sha256": "abc123",
-    })
+    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value=_ultima("2026.08.11"))
     def test_update_disponivel_instala_e_atualiza_meta(self, mock_fetch, mock_install, mock_ver):
         result = json.loads(runtime.update_yt_dlp_if_needed(self.tmpdir))
         self.assertTrue(result["success"])
@@ -132,11 +118,7 @@ class TestUpdateIfNeeded(unittest.TestCase):
 
     @mock.patch.object(runtime, "_install_yt_dlp_package",
                        side_effect=Exception("falha de rede simulada"))
-    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value={
-        "latest_version": "2026.08.11",
-        "package_url": "https://example.com/yt_dlp.whl",
-        "package_sha256": "abc123",
-    })
+    @mock.patch.object(runtime, "_fetch_latest_yt_dlp_info", return_value=_ultima("2026.08.11"))
     def test_update_falha_retorna_payload_erro(self, mock_fetch, mock_install):
         # versão atual fixa antiga: primeiro check retorna antiga, mas a instalação falha
         with mock.patch.object(runtime, "_get_current_yt_dlp_version",

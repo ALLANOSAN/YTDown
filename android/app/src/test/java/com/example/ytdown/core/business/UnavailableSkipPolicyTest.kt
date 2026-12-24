@@ -33,11 +33,7 @@ class UnavailableSkipPolicyTest {
     @Test
     fun `indisponiveis vao para ignorados e disponiveis para agendar`() {
         val itens = listOf(spec("url-boa-1"), spec("url-ruim"), spec("url-boa-2"))
-        val disponibilidade = mapOf(
-            "url-boa-1" to true,
-            "url-ruim" to false,
-            "url-boa-2" to true
-        )
+        val disponibilidade = mapOf("url-boa-1" to true, "url-ruim" to false, "url-boa-2" to true)
 
         val particao = UnavailableSkipPolicy.partir(itens, disponibilidade)
 

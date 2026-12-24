@@ -1,7 +1,7 @@
 package com.example.ytdown.core.audio
 
 import com.example.ytdown.core.artwork.ArtworkRotationController
-import com.example.ytdown.core.domain.DownloadItemEntity
+import com.example.ytdown.core.business.faixaConcluida
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -30,14 +30,7 @@ class BassMediaSessionAdapterPlaylistTest {
     }
     private val despachante = Mockito.mock(PlaybackActionDispatcherImpl::class.java)
 
-    private fun faixa(i: Int) = DownloadItemEntity(
-        id = "faixa-$i",
-        url = "",
-        title = "Faixa $i",
-        outputPath = "/tmp/faixa-$i.mp3",
-        status = "completed",
-        progress = 1.0,
-    )
+    private fun faixa(i: Int) = faixaConcluida(id = "faixa-$i", title = "Faixa $i", outputPath = "/tmp/faixa-$i.mp3")
 
     private val adaptador by lazy {
         BassMediaSessionAdapter(controlador, despachante, ArtworkRotationController())

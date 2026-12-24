@@ -34,6 +34,7 @@ class LibraryRenameTest {
         override suspend fun getById(id: String): DownloadItemEntity? = TODO()
         override suspend fun getNextPending(): DownloadItemEntity? = TODO()
         override suspend fun resetStuckDownloading() = TODO()
+        override suspend fun marcarBaixandoSeNaFila(id: String): Int = TODO()
         override fun getRecentlyAdded(limit: Int): Flow<List<DownloadItemEntity>> = TODO()
         override fun getDistinctArtists(): Flow<List<String>> = TODO()
         override fun getDistinctAlbums(): Flow<List<String>> = TODO()

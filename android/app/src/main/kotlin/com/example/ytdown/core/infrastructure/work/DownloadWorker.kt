@@ -59,8 +59,9 @@ constructor(
         return try {
             val count = ExecutorDeFila(preferencias.simultaneos(emWifi())).executar(
                 reservar = {
-                    // Marca "downloading" ANTES de ocupar a vaga: o proximo nextPending ja nao o ve.
-                    repository.nextPending()?.also { repository.persist(it.copy(status = "downloading", progress = 0.0)) }
+                    // Marca "downloading" ANTES de ocupar a vaga (o proximo ja nao o ve), num UPDATE
+                    // atomico: regravar a linha lida apagava a capa que chegasse no meio.
+                    repository.reservarProximo()
                 },
                 processar = { item ->
                     // Re-adquire os locks caso tenham expirado durante a fila longa
@@ -105,6 +106,16 @@ constructor(
         // PO token do BotGuard (como o SnapTube): passa pelo bot-check do IP marcado. Sem ele (null,
         // timeout de 15 s) o yt-dlp tenta sozinho, como antes.
         val credencial = IdDoVideo.de(item.url)?.let { poToken.obter(it) }
+        // A capa do lote (CapaEmParalelo) pode chegar depois da reserva; o PO token leva segundos,
+        // então relê aqui: antes, o arquivo saía com a miniatura do YouTube.
+        val capa = try {
+            repository.capaAtual(id) ?: item.artworkUrl
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LocalLogger.debug("Capa do banco ilegível para $title: ${e.message}", tag = FLOW)
+            item.artworkUrl
+        }
         val downloadOptions = DownloadOptions(
             type = if (item.type == 0) DownloadType.AUDIO else DownloadType.VIDEO,
             format = item.format.ifBlank { "mp3" },
@@ -119,7 +130,7 @@ constructor(
 
         try {
             val downloadResult = withTimeoutOrNull(30 * 60 * 1000L) {
-                engine.downloadAndTag(VideoUrl(item.url), tempDownloadDir, metadata, downloadOptions, item.artworkUrl) { progress ->
+                engine.downloadAndTag(VideoUrl(item.url), tempDownloadDir, metadata, downloadOptions, capa) { progress ->
                     if (!progressScope.isActive) return@downloadAndTag
                     if (progressos.put(id, progress) != progress) progressScope.launch { updateProgress(id, title, progress) }
                 }

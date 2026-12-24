@@ -35,8 +35,20 @@ class DownloadRepository @Inject constructor(
 
     suspend fun find(id: String): DownloadItemEntity? = dao.getById(id)
 
-    /** Próximo item "pending"/"queued" na ordem de inserção. */
-    suspend fun nextPending(): DownloadItemEntity? = dao.getNextPending()
+    /**
+     * Tira o próximo da fila e o marca "downloading" com um UPDATE atômico, depois relê a linha
+     * (com a capa que tiver chegado no meio). Se outro o tirou antes, tenta o seguinte.
+     */
+    suspend fun reservarProximo(): DownloadItemEntity? {
+        repeat(TENTATIVAS_DE_RESERVA) {
+            val proximo = dao.getNextPending() ?: return null
+            if (dao.marcarBaixandoSeNaFila(proximo.id) == 1) return dao.getById(proximo.id)
+        }
+        return null
+    }
+
+    /** Capa gravada agora no banco (pode ter chegado depois da reserva); vazia vira null. */
+    suspend fun capaAtual(id: String): String? = dao.getById(id)?.artworkUrl?.takeIf { it.isNotBlank() }
 
     /** Libera itens travados em "downloading" de um worker anterior abortado. */
     suspend fun resetStuckDownloading() = dao.resetStuckDownloading()
@@ -58,5 +70,9 @@ class DownloadRepository @Inject constructor(
             runCatching { File(item.outputPath).takeIf { it.isFile }?.delete() }
         }
         item.exportedPath?.let { storage.deleteFromPublicCollection(it) }
+    }
+
+    private companion object {
+        const val TENTATIVAS_DE_RESERVA = 5
     }
 }

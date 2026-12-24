@@ -38,12 +38,13 @@ interface DownloadDao {
     suspend fun delete(item: DownloadItemEntity)
 
     /**
-     * Capa do lote que chegou depois do enfileiramento: só nos itens ainda na fila e sem capa
-     * (quem já está "downloading" leu a linha antes). Devolve quantos mudaram.
+     * Capa do lote que chegou depois do enfileiramento: só nos itens sem capa que ainda não
+     * terminaram. Inclui "downloading": o worker reserva o item em milissegundos, antes de a capa
+     * chegar, e relê a capa do banco logo antes de chamar o download. Devolve quantos mudaram.
      */
     @Query(
         "UPDATE downloads SET artworkUrl = :artworkUrl " +
-            "WHERE id IN (:ids) AND status IN ('pending','queued') AND (artworkUrl IS NULL OR artworkUrl = '')",
+            "WHERE id IN (:ids) AND status IN ('pending','queued','downloading') AND (artworkUrl IS NULL OR artworkUrl = '')",
     )
     suspend fun preencherCapaDosPendentes(ids: List<String>, artworkUrl: String): Int
 
@@ -57,6 +58,13 @@ interface DownloadDao {
      */
     @Query("SELECT * FROM downloads WHERE status IN ('pending','queued') ORDER BY createdAt ASC LIMIT 1")
     suspend fun getNextPending(): DownloadItemEntity?
+
+    /**
+     * Reserva atômica: marca "downloading" só se o item ainda está na fila. Ler e regravar a
+     * entidade inteira apagava a capa que chegasse entre as duas chamadas. Devolve 1 se reservou.
+     */
+    @Query("UPDATE downloads SET status = 'downloading', progress = 0.0 WHERE id = :id AND status IN ('pending','queued')")
+    suspend fun marcarBaixandoSeNaFila(id: String): Int
 
     /** Resgata itens travados em "downloading" (worker morto sem graça) para "pending". */
     @Query("UPDATE downloads SET status = 'pending', progress = 0.0 WHERE status = 'downloading'")

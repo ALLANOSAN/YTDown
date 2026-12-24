@@ -14,8 +14,9 @@ import kotlinx.coroutines.launch
  *
  * Antes o lote só entrava na fila depois da busca (~1,5 s medido no aparelho em 24/12/2026).
  * Agora quem enfileira pergunta [jaPronta] (não suspende): se a capa já chegou vai no item;
- * se não, os itens saem sem ela e [gravarQuandoChegar] preenche os que ainda estão na fila.
- * Item que já começou a baixar fica sem esta capa — o EnriquecimentoWorker busca a sua depois.
+ * se não, os itens saem sem ela e [gravarQuandoChegar] preenche os que ainda não terminaram.
+ * O worker relê a capa logo antes de chamar o download (depois do PO token), então mesmo o item
+ * já reservado a usa se ela chegou a tempo; se chegou depois, o EnriquecimentoWorker busca a sua.
  */
 class CapaEmParalelo(scope: CoroutineScope, buscar: suspend () -> String?) {
     private val pedido: Deferred<String?> = scope.async {

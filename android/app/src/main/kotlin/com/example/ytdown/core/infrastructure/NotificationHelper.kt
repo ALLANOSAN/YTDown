@@ -3,10 +3,11 @@ package com.example.ytdown.core.infrastructure
 import android.app.*
 import android.content.Context
 import androidx.core.app.NotificationCompat
+import com.example.ytdown.core.infrastructure.work.PainelDeMusicas
 import java.util.regex.Pattern
 
 /** Notificação de progresso do download, com caminhos do aparelho tirados do título. */
-class NotificationHelper(private val context: Context) {
+class NotificationHelper(private val context: Context) : PainelDeMusicas {
     private companion object {
         const val GRUPO = "ytdown_downloads"
     }
@@ -44,8 +45,14 @@ class NotificationHelper(private val context: Context) {
         .setSilent(true)
         .build()
 
+    override fun progresso(id: String, titulo: String, progresso: Int) = mostrarMusica(id, titulo, progresso)
+
+    override fun final(id: String, titulo: String, ok: Boolean) = mostrarMusica(id, titulo, null, terminou = true, ok = ok)
+
+    override fun cancelar(id: String) = manager.cancel(idDaMusica(id))
+
     /** Uma notificacao por musica, como no SnapTube: barra de progresso e, no fim, concluido ou falhou. */
-    fun mostrarMusica(chave: String, titulo: String, progresso: Int?, terminou: Boolean = false, ok: Boolean = true) {
+    private fun mostrarMusica(chave: String, titulo: String, progresso: Int?, terminou: Boolean = false, ok: Boolean = true) {
         val nome = sanitizeTitle(titulo)
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(if (terminou) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)

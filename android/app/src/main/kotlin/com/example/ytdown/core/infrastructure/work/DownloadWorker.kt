@@ -33,6 +33,7 @@ constructor(
 ) : CoroutineWorker(context, params) {
 
     private val notificationHelper = NotificationHelper(context)
+    private val notificacoes = NotificacoesDaFila(notificationHelper)
 
     private val wakeLock = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YTDown:DownloadLock")
@@ -78,6 +79,9 @@ constructor(
             Result.failure()
         } finally {
             progressScope.cancel()
+            // Parado pelo WorkManager (rede caiu): nenhuma "Música X 45%" fica presa na barra.
+            notificacoes.largarTodas()
+            ultimaGravacao.clear()
             if (wakeLock.isHeld) wakeLock.release()
             if (wifiLock.isHeld) wifiLock.release()
         }
@@ -96,7 +100,7 @@ constructor(
         val title = item.title.ifBlank { "Download" }
         val metadata = MediaMetadata(MediaTitle(title), ArtistName(item.artist ?: ""), AlbumName(item.album ?: ""))
         progressos[id] = 0
-        notificationHelper.mostrarMusica(id, title, 0)
+        notificacoes.comecar(id, title)
 
         // PO token do BotGuard (como o SnapTube): passa pelo bot-check do IP marcado. Sem ele (null,
         // timeout de 15 s) o yt-dlp tenta sozinho, como antes.
@@ -138,6 +142,8 @@ constructor(
             LocalLogger.error("Erro no item $title: ${e.message}", e, FLOW)
             updateFinalStatus(id, success = false)
         } finally {
+            // Sem status final (cancelado no meio): a notificação "ongoing" sai daqui.
+            notificacoes.largar(id)
             progressos.remove(id)
             ultimaGravacao.remove(id)
             tempDownloadDir.deleteRecursively()
@@ -192,6 +198,8 @@ constructor(
     )
 
     private suspend fun updateProgress(id: String, title: String, progress: Int) {
+        // Coroutine atrasada, depois do status final: não grava nem repinta.
+        if (!notificacoes.ativa(id)) return
         val currentTime = System.currentTimeMillis()
         if (currentTime - (ultimaGravacao[id] ?: 0L) > 1000 || progress >= 100) {
             // Atômico e só com status "downloading": ler-e-regravar corria contra o status final.
@@ -199,7 +207,7 @@ constructor(
             ultimaGravacao[id] = currentTime
         }
         // Notificacao da musica no mesmo ritmo da gravacao no banco: o Android descarta atualizacoes demais.
-        if (ultimaGravacao[id] == currentTime) notificationHelper.mostrarMusica(id, title, progress)
+        if (ultimaGravacao[id] == currentTime) notificacoes.progresso(id, title, progress)
     }
 
     private suspend fun updateFinalStatus(
@@ -209,7 +217,7 @@ constructor(
         exportedPath: String? = null
     ) {
         val item = repository.find(id) ?: return
-        notificationHelper.mostrarMusica(id, item.title.ifBlank { "Download" }, null, terminou = true, ok = success)
+        notificacoes.terminar(id, item.title.ifBlank { "Download" }, ok = success)
         repository.persist(
             item.copy(
                 status = if (success) "completed" else "failed",

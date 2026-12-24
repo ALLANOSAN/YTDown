@@ -41,7 +41,7 @@ class _Protocolo(enum.Enum):
     HLS = "hls"
 
 
-def _cliente(nome, versao="1.0", js=False, auth=False, gvs=None, player=None, prioridade=0, ua="UA/1"):
+def _cliente(nome, versao="1.0", js=False, auth=False, gvs=None, player=None, prioridade=0, ua="UA/1", web=False):
     # Mesmo formato do INNERTUBE_CLIENTS do yt-dlp (depois do build_innertube_clients).
     return {
         "INNERTUBE_CONTEXT": {"client": {"clientName": nome, "clientVersion": versao, "userAgent": ua, "hl": "en"}},
@@ -53,6 +53,8 @@ def _cliente(nome, versao="1.0", js=False, auth=False, gvs=None, player=None, pr
         "PLAYER_PO_TOKEN_POLICY": player or _politica(),
         "PLAYER_PARAMS": None,
         "priority": prioridade,
+        # web=True: cliente do WEBPO_CLIENTS, para o qual o token da WebView vale.
+        innertube.ACEITA_TOKEN_WEB: web,
     }
 
 
@@ -93,23 +95,32 @@ class TestOrdemDosClientes(unittest.TestCase):
     def setUp(self):
         exige_com_player = _politica(True, True, not_required_with_player_token=True)
         self.clientes = {
-            "web": _cliente("WEB", js=True, gvs=_politica(True, True), prioridade=40),
+            "web": _cliente("WEB", js=True, gvs=_politica(True, True), prioridade=40, web=True),
             "web_creator": _cliente("WEB_CREATOR", js=True, auth=True),
             "android": _cliente("ANDROID", gvs=exige_com_player, player=_politica(recommended=True), prioridade=20),
             "ios": _cliente("IOS", gvs=exige_com_player, player=_politica(recommended=True), prioridade=10),
             "ios_producer": _cliente("IOS_PRODUCER", prioridade=10),
             "_interno": _cliente("X"),
+            # Hipotetico: cliente WebPO que desse URL sem JS.
+            "web_sem_js": _cliente("WEB_SEM_JS", gvs=_politica(True, True), prioridade=30, web=True),
         }
 
     def test_sem_token_so_quem_nao_exige(self):
         self.assertEqual(innertube.ordem_dos_clientes(self.clientes, {"visitor_data": None}), ["ios_producer"])
 
-    def test_com_token_quem_nao_exige_vem_primeiro_e_depois_a_prioridade_do_yt_dlp(self):
-        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, CREDENCIAL), ["ios_producer", "android", "ios"])
+    def test_token_web_nao_serve_para_cliente_de_app(self):
+        # O token da WebView e WebPO: android/ios exigem outro e ficam de fora.
+        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, CREDENCIAL), ["ios_producer", "web_sem_js"])
+
+    def test_quem_aceita_o_token_vem_depois_de_quem_nao_exige(self):
+        self.clientes["android"][innertube.ACEITA_TOKEN_WEB] = True
+        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, CREDENCIAL),
+                         ["ios_producer", "web_sem_js", "android"])
 
     def test_so_o_token_de_player_basta_quando_a_politica_dispensa_o_gvs(self):
+        self.clientes["android"][innertube.ACEITA_TOKEN_WEB] = True
         so_player = {"visitor_data": "v", "po_token_gvs": None, "po_token_player": "P"}
-        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, so_player), ["ios_producer", "android", "ios"])
+        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, so_player), ["ios_producer", "android"])
 
     def test_nunca_cliente_que_precisa_do_js_nem_de_login(self):
         ordem = innertube.ordem_dos_clientes(self.clientes, CREDENCIAL)
@@ -125,6 +136,15 @@ class TestOrdemDosClientes(unittest.TestCase):
         for nome in ordem:
             self.assertFalse(clientes[nome]["REQUIRE_JS_PLAYER"], nome)
             self.assertFalse(clientes[nome]["REQUIRE_AUTH"], nome)
+        # Lido do WEBPO_CLIENTS do yt-dlp: o token da WebView vale para web/mweb/tv, nao para app.
+        self.assertTrue(clientes["web"][innertube.ACEITA_TOKEN_WEB])
+        self.assertTrue(clientes["mweb"][innertube.ACEITA_TOKEN_WEB])
+        self.assertFalse(clientes["ios"][innertube.ACEITA_TOKEN_WEB])
+        self.assertFalse(clientes["android_vr"][innertube.ACEITA_TOKEN_WEB])
+        self.assertNotIn("android_vr", ordem)
+        self.assertNotIn("ios", ordem)
+        self.assertNotIn(innertube.ACEITA_TOKEN_WEB, yt_dlp.extractor.youtube._base.INNERTUBE_CLIENTS["web"],
+                         "nao pode sujar o dicionario do yt-dlp")
 
     def test_modulo_que_nao_e_o_yt_dlp(self):
         self.assertEqual(innertube.clientes_do_yt_dlp(object()), {})
@@ -134,7 +154,7 @@ class TestPedido(unittest.TestCase):
 
     def setUp(self):
         self.cfg = _cliente("IOS", versao="21.26.4", ua="com.google.ios.youtube/21.26.4",
-                            gvs=_politica(True, True, True), player=_politica(recommended=True))
+                            gvs=_politica(True, True, True), player=_politica(recommended=True), web=True)
 
     def test_contexto_e_cabecalhos_do_cliente(self):
         url, corpo, cab = innertube.montar_pedido(self.cfg, "CF9fH1gttaw", CREDENCIAL)
@@ -154,6 +174,11 @@ class TestPedido(unittest.TestCase):
     def test_token_de_player_vai_no_service_integrity_dimensions(self):
         _, corpo, _ = innertube.montar_pedido(self.cfg, "x", CREDENCIAL)
         self.assertEqual(corpo["serviceIntegrityDimensions"], {"poToken": CREDENCIAL["po_token_player"]})
+
+    def test_cliente_que_nao_aceita_o_token_web_nao_recebe(self):
+        self.cfg[innertube.ACEITA_TOKEN_WEB] = False
+        _, corpo, _ = innertube.montar_pedido(self.cfg, "x", CREDENCIAL)
+        self.assertNotIn("serviceIntegrityDimensions", corpo)
 
     def test_cliente_que_nao_usa_token_de_player_nao_recebe(self):
         _, corpo, _ = innertube.montar_pedido(_cliente("IOS_PRODUCER"), "x", CREDENCIAL)
@@ -276,8 +301,8 @@ class TestBuscarInfo(unittest.TestCase):
         exige = _politica(True, True, not_required_with_player_token=True)
         return {
             "ios_producer": _cliente("IOS_PRODUCER", prioridade=10),
-            "android_vr": _cliente("ANDROID_VR", gvs=exige, player=_politica(recommended=True), prioridade=20),
-            "ios": _cliente("IOS", gvs=exige, player=_politica(recommended=True), prioridade=10),
+            "android_vr": _cliente("ANDROID_VR", gvs=exige, player=_politica(recommended=True), prioridade=20, web=True),
+            "ios": _cliente("IOS", gvs=exige, player=_politica(recommended=True), prioridade=10, web=True),
         }
 
     def _buscar(self, respostas, credencial=CREDENCIAL, codec="m4a"):
@@ -353,15 +378,17 @@ class TestArgumentosDoExtrator(unittest.TestCase):
         exige = _politica(True, True, not_required_with_player_token=True)
         clientes = {
             "ios": _cliente("IOS", gvs=exige, player=_politica(recommended=True)),
-            "web": _cliente("WEB", js=True, gvs=_politica(True, True)),
+            "mweb": _cliente("MWEB", js=True, gvs=_politica(True, True), player=_politica(recommended=True), web=True),
+            "web": _cliente("WEB", js=True, gvs=_politica(True, True), web=True),
             "visionos": _cliente("VISIONOS"),
-            "_x": _cliente("X", gvs=exige),
+            "_x": _cliente("X", gvs=exige, web=True),
         }
         args = innertube.argumentos_do_extrator(CREDENCIAL, clientes)["youtube"]
 
         self.assertEqual(args["visitor_data"], ["VISITANTE123"])
+        # ios nao: o token WebPO nao vale para cliente de app.
         self.assertEqual(sorted(args["po_token"]), sorted([
-            "ios.gvs+" + CREDENCIAL["po_token_gvs"], "ios.player+" + CREDENCIAL["po_token_player"],
+            "mweb.gvs+" + CREDENCIAL["po_token_gvs"], "mweb.player+" + CREDENCIAL["po_token_player"],
             "web.gvs+" + CREDENCIAL["po_token_gvs"],
         ]))
         self.assertNotIn("player_client", args)
@@ -376,6 +403,13 @@ class TestArgumentosDoExtrator(unittest.TestCase):
         self.assertEqual(ie._get_config_po_token("web", _PoTokenContext.GVS), SO_GVS["po_token_gvs"])
         self.assertEqual(ie._configuration_arg("visitor_data", casesense=True), ["VISITANTE123"])
         self.assertEqual(ie._configuration_arg("player_client"), [])
+        self.assertIsNone(ie._get_config_po_token("ios", _PoTokenContext.GVS))
+        self.assertIsNone(ie._get_config_po_token("android_vr", _PoTokenContext.GVS))
+
+    def test_log_diz_o_que_cada_cliente_mandou(self):
+        self.assertEqual(innertube.resumo_dos_formatos(_resposta("ios_sem_url")),
+                         "audio [139,140,251]: 0 com url, 0 com signatureCipher, 3 sem nada; sabr=sim")
+        self.assertIn("2 com url", innertube.resumo_dos_formatos(_resposta("ios_producer_ok")))
 
     def test_sem_credencial_nada(self):
         self.assertEqual(innertube.argumentos_do_extrator(None, {}), {})

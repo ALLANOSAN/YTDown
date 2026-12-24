@@ -192,7 +192,9 @@ class TestCaminhoRapido(unittest.TestCase):
         self.assertGreaterEqual(len(self.posts), 2, "tinha que tentar os clientes do caminho rapido")
         args = vistos["args"]["youtube"]
         self.assertEqual(args["visitor_data"], ["VISITANTE123"])
-        self.assertIn("ios.gvs+R1ZTVE9LRU4tMTIzNDU2Nzg=", args["po_token"])
+        # Token WebPO so para os clientes web (WEBPO_CLIENTS), nunca para os de app.
+        self.assertIn("web.gvs+R1ZTVE9LRU4tMTIzNDU2Nzg=", args["po_token"])
+        self.assertFalse([t for t in args["po_token"] if t.startswith(("ios", "android"))], args["po_token"])
         self.assertNotIn("player_client", args)
 
     def test_servidor_sem_range_cai_no_yt_dlp(self):
@@ -280,7 +282,9 @@ class TestCaminhoRapidoNaRede(unittest.TestCase):
         # rapido devolve None nesse trecho e nao atrasa a volta para o yt-dlp.
         import yt_dlp
         clientes = innertube.clientes_do_yt_dlp(yt_dlp)
-        sem_tokens = {n: c for n, c in clientes.items() if n in ("android", "android_vr", "ios")}
+        # Marcados como se aceitassem o token, so para forcar o pedido e medir a resposta.
+        sem_tokens = {n: {**c, innertube.ACEITA_TOKEN_WEB: True} for n, c in clientes.items()
+                      if n in ("android", "android_vr", "ios")}
         credencial_falsa = {"visitor_data": None, "po_token_gvs": None, "po_token_player": "nao-vale"}
         inicio = time.monotonic()
         info = innertube.buscar_info("CF9fH1gttaw", credencial_falsa, sem_tokens, "m4a")

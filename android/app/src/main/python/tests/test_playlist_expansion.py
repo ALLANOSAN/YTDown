@@ -203,14 +203,8 @@ class TestDownloadDeUmItemDaFila(unittest.TestCase):
         antes de baixar, senão as N faixas caem no mesmo arquivo em silêncio."""
         payload = self._download(PLAYLIST_PURA_URL)
 
-        self.assertFalse(
-            payload.get("success"),
-            "URL de playlist não cabe em um único output_path",
-        )
-        self.assertEqual(
-            FakeYDLGravador.escritas, [],
-            "deve recusar ANTES de baixar qualquer byte",
-        )
+        self.assertFalse(payload.get("success"), "URL de playlist não cabe em um único output_path")
+        self.assertEqual(FakeYDLGravador.escritas, [], "deve recusar ANTES de baixar qualquer byte")
         self.assertIn("playlist", payload.get("error", "").lower())
 
 

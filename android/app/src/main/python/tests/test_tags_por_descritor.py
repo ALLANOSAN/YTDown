@@ -59,19 +59,19 @@ class TestTagsPorDescritor(unittest.TestCase):
         shutil.copyfile(origem, destino)
         return destino
 
-    def _ler_pelo_descritor(self, caminho):
-        fd = os.open(caminho, os.O_RDONLY)
+    def _pelo_descritor(self, funcao, caminho, *args, modo=os.O_RDWR):
+        """Chama a variante _fd com um descritor aberto aqui e fechado depois."""
+        fd = os.open(caminho, modo)
         try:
-            return json.loads(metadata.read_file_metadata_fd(fd, caminho))
+            return json.loads(funcao(fd, caminho, *args))
         finally:
             os.close(fd)
 
+    def _ler_pelo_descritor(self, caminho):
+        return self._pelo_descritor(metadata.read_file_metadata_fd, caminho, modo=os.O_RDONLY)
+
     def _gravar_pelo_descritor(self, caminho, *args):
-        fd = os.open(caminho, os.O_RDWR)
-        try:
-            return json.loads(metadata.rewrite_file_metadata_fd(fd, caminho, *args))
-        finally:
-            os.close(fd)
+        return self._pelo_descritor(metadata.rewrite_file_metadata_fd, caminho, *args)
 
     def _bytes(self, caminho):
         with open(caminho, "rb") as f:
@@ -149,11 +149,7 @@ class TestTagsPorDescritor(unittest.TestCase):
     # ---- completar artista do album ----
 
     def _completar_pelo_descritor(self, caminho):
-        fd = os.open(caminho, os.O_RDWR)
-        try:
-            return json.loads(metadata.completar_artista_do_album_fd(fd, caminho))
-        finally:
-            os.close(fd)
+        return self._pelo_descritor(metadata.completar_artista_do_album_fd, caminho)
 
     def _m4a_sem_artista_do_album(self, nome):
         from mutagen.mp4 import MP4
@@ -199,12 +195,7 @@ class TestTagsPorDescritor(unittest.TestCase):
         txt = os.path.join(self.dir, "x.txt")
         with open(txt, "wb") as f:
             f.write(b"nada")
-        fd = os.open(txt, os.O_RDWR)
-        try:
-            resultado = json.loads(metadata.rewrite_file_metadata_fd(fd, txt, "T", "A", "L"))
-        finally:
-            os.close(fd)
-        self.assertFalse(resultado["success"])
+        self.assertFalse(self._gravar_pelo_descritor(txt, "T", "A", "L")["success"])
 
 
 if __name__ == "__main__":

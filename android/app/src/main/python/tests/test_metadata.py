@@ -57,9 +57,7 @@ class TestMetadataInjection(unittest.TestCase):
         with open(cover, "wb") as f:
             f.write(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
         try:
-            written = json.loads(
-                rewrite_file_metadata(self.test_file, "T", "A", "L", cover)
-            )
+            written = json.loads(rewrite_file_metadata(self.test_file, "T", "A", "L", cover))
             self.assertTrue(written.get("success"), f"write falhou: {written}")
 
             tags = ID3(self.test_file)

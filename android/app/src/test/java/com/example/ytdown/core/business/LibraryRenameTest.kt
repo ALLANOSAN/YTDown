@@ -54,16 +54,9 @@ class LibraryRenameTest {
         }
     }
 
-    private fun faixa(id: String, titulo: String) = DownloadItemEntity(
-        id = id,
-        url = "https://youtu.be/$id",
-        title = titulo,
-        outputPath = "/musica/$titulo.m4a",
-        status = "completed",
-        progress = 1.0,
-        artist = "Whitecross",
-        album = "Triumphant Return",
-        albumArtPath = "/cache/capa-do-disco.jpg",
+    private fun faixa(id: String, titulo: String) = faixaConcluida(
+        id = id, url = "https://youtu.be/$id", title = titulo, outputPath = "/musica/$titulo.m4a",
+        artist = "Whitecross", album = "Triumphant Return", albumArtPath = "/cache/capa-do-disco.jpg",
     )
 
     /**

@@ -1,6 +1,5 @@
 package com.example.ytdown.core.business
 
-import com.example.ytdown.core.domain.DownloadItemEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,10 +29,8 @@ class ExclusaoDeMusicaTest {
         }
     }
 
-    private fun musica(exportado: String?, saida: String = "/storage/emulated/0/Music/YTDown") = DownloadItemEntity(
-        id = "m1", url = "u", title = "Creed", outputPath = saida, status = "completed", progress = 1.0,
-        exportedPath = exportado,
-    )
+    private fun musica(exportado: String?, saida: String = "/storage/emulated/0/Music/YTDown") =
+        faixaConcluida(id = "m1", url = "u", title = "Creed", outputPath = saida, exportedPath = exportado)
 
     private val saf = "content://com.android.externalstorage.documents/tree/primary%3AMusic%2FYTDown/document/primary%3AMusic%2FYTDown%2Fnull%20-%20YTDown%20-%20Petra%20-%20Creed.m4a"
 

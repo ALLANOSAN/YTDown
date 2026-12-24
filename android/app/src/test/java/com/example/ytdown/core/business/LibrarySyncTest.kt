@@ -1,6 +1,5 @@
 package com.example.ytdown.core.business
 
-import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.domain.SongEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,9 +17,8 @@ class LibrarySyncTest {
         album: String? = "Album Antigo",
         albumArtPath: String? = null,
         artistArtPath: String? = null
-    ) = DownloadItemEntity(
-        id = "id1", url = "", title = title, outputPath = "/x.mp3",
-        status = "completed", progress = 1.0, artist = artist, album = album,
+    ) = faixaConcluida(
+        id = "id1", title = title, outputPath = "/x.mp3", artist = artist, album = album,
         albumArtPath = albumArtPath, artistArtPath = artistArtPath
     )
 

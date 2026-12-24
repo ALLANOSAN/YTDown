@@ -40,15 +40,9 @@ class RenomeadorDeArquivosTest {
     }
 
     private fun item(id: String, title: String, artist: String?, arquivo: String, exportado: String? = null) =
-        DownloadItemEntity(
-            id = id,
-            url = "https://youtu.be/$id",
-            title = title,
-            outputPath = arquivo,
-            status = "completed",
-            progress = 1.0,
-            artist = artist,
-            exportedPath = exportado,
+        faixaConcluida(
+            id = id, url = "https://youtu.be/$id", title = title, outputPath = arquivo,
+            artist = artist, exportedPath = exportado,
         )
 
     @Test

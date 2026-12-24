@@ -1,6 +1,5 @@
 package com.example.ytdown.core.business
 
-import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
 import com.example.ytdown.services.BuscaDeGravacao
 import kotlinx.coroutines.test.runTest
@@ -16,11 +15,6 @@ import java.io.File
  */
 class RetomadaDoReparoTest {
 
-    private class BibliotecaFake(private val lista: List<DownloadItemEntity>) : BibliotecaDeAudio {
-        override suspend fun itens(): List<DownloadItemEntity> = lista
-        override suspend fun atualizar(item: DownloadItemEntity) = Unit
-    }
-
     /** Responde as [comRede] primeiras consultas; depois, sem resposta. */
     private class LookupQueCai(private val comRede: Int) : RecordingLookup {
         val titulos = mutableListOf<String>()
@@ -31,18 +25,12 @@ class RetomadaDoReparoTest {
         }
     }
 
-    private class EnriquecedorFake : EnriquecedorDeItem {
-        override suspend fun enriquecer(audioPath: String, title: String?, artist: String?, album: String?, downloadId: String?) = Unit
-        override suspend fun completarArtistaDoAlbum(audioPath: String, gravacao: MusicBrainzRecording?) = true
-    }
-
     private val arquivo: File = File.createTempFile("faixa", ".m4a").apply { deleteOnExit() }
 
     private fun itens(n: Int) = (1..n).map {
-        DownloadItemEntity(
+        faixaConcluida(
             id = "$it", url = "u", title = "Faixa $it", outputPath = arquivo.absolutePath,
-            status = "completed", progress = 1.0, artist = "Petra", album = "Beat the System",
-            albumArtPath = "/capa.jpg",
+            artist = "Petra", album = "Beat the System", albumArtPath = "/capa.jpg",
         )
     }
 

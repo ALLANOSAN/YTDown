@@ -3,7 +3,6 @@ package com.example.ytdown.core.business
 import com.example.ytdown.core.artwork.ArtworkCacheManager
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
 import com.example.ytdown.services.BuscaDeGravacao
-import com.example.ytdown.core.domain.DownloadItemEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,16 +24,6 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE)
 class ArtworkEnricherTest {
-
-    private class BibliotecaFake(
-        var itens: MutableList<DownloadItemEntity>,
-    ) : BibliotecaDeAudio {
-        val atualizados = mutableListOf<DownloadItemEntity>()
-        override suspend fun itens(): List<DownloadItemEntity> = itens
-        override suspend fun atualizar(item: DownloadItemEntity) {
-            atualizados.add(item)
-        }
-    }
 
     private class LookupFake(private val porTitulo: Map<String, MusicBrainzRecording?>) :
         RecordingLookup {
@@ -86,25 +75,20 @@ class ArtworkEnricherTest {
         arquivoDeAudio = File(ctx.cacheDir, "faixa.m4a").apply { writeBytes(byteArrayOf(0)) }
     }
 
-    private fun item() = DownloadItemEntity(
-        id = "1",
-        url = "https://youtu.be/x",
-        title = "Love on the Line",
-        status = "completed",
-        progress = 1.0,
-        outputPath = arquivoDeAudio.absolutePath,
+    private fun item() = faixaConcluida(
+        id = "1", url = "https://youtu.be/x", title = "Love on the Line", outputPath = arquivoDeAudio.absolutePath,
         artist = "Whitecross",
         // Album errado gravado pelo codigo antigo, que pegava releases[0].
         album = "Heavy Righteous Metal",
         albumArtPath = "/cache/antigo.jpg",
     )
 
-    private fun enricher(
+    private suspend fun varrer(
         biblioteca: BibliotecaDeAudio,
         lookup: RecordingLookup,
         capas: CoverSource,
         escritor: TagWriter,
-    ) = ArtworkEnricher(biblioteca, lookup, capas, escritor, cache)
+    ) = ArtworkEnricher(biblioteca, lookup, capas, escritor, cache).enrichAll { _, _ -> }
 
     /**
      * A quebra que este teste pega: seguir em frente sem resposta do MusicBrainz
@@ -118,15 +102,15 @@ class ArtworkEnricherTest {
         cache.saveToAlbumCache(
             cache.getCacheKey("Whitecross", "Heavy Righteous Metal"), capaDaColetanea
         )
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
+        val biblioteca = BibliotecaFake(listOf(item()))
         val escritor = EscritorFake()
 
-        val resultado = enricher(
+        val resultado = varrer(
             biblioteca,
             LookupFake(mapOf("Love on the Line" to null)),
             FonteDeCapaFake(),
             escritor,
-        ).enrichAll { _, _ -> }
+        )
 
         assertEquals("nada pode ter sido gravado no arquivo", 0, escritor.gravacoes.size)
         assertEquals("o item nao pode contar como atualizado", 0, resultado.atualizados)
@@ -143,23 +127,21 @@ class ArtworkEnricherTest {
         cache.saveToAlbumCache(
             cache.getCacheKey("Whitecross", "Heavy Righteous Metal"), capaDaColetanea
         )
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
+        val biblioteca = BibliotecaFake(listOf(item()))
         val escritor = EscritorFake()
-        val mb = MusicBrainzRecording(
-            title = "Love on the Line",
-            artist = "Whitecross",
-            album = "Love on the Line",
+        val mb = gravacao(
+            "Love on the Line", "Whitecross", "Love on the Line",
             releaseId = "1e35af1d-3a76-4d9f-ac08-51589031276f",
             releaseGroupId = "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
             artistId = "51f24fe4-6cb7-477a-a6ed-6be19abf99bb",
         )
 
-        val resultado = enricher(
+        val resultado = varrer(
             biblioteca,
             LookupFake(mapOf("Love on the Line" to mb)),
             FonteDeCapaFake(porRelease = capaCerta),
             escritor,
-        ).enrichAll { _, _ -> }
+        )
 
         assertEquals(1, escritor.gravacoes.size)
         val (caminho, album, capa) = escritor.gravacoes.single()
@@ -181,25 +163,18 @@ class ArtworkEnricherTest {
      */
     @Test
     fun `sem capa em nenhuma fonte o arquivo nao e tocado`() = runTest {
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
+        val biblioteca = BibliotecaFake(listOf(item()))
         val escritor = EscritorFake()
-        val mb = MusicBrainzRecording(
-            title = "Love on the Line",
-            artist = "Whitecross",
-            album = "Love on the Line",
-            releaseId = null,
-            releaseGroupId = null,
-            artistId = null,
-        )
+        val mb = gravacao("Love on the Line", "Whitecross", "Love on the Line")
 
         val lookup = LookupFake(mapOf("Love on the Line" to mb))
 
-        val resultado = enricher(
+        val resultado = varrer(
             biblioteca,
             lookup,
             FonteDeCapaFake(porRelease = null, alternativa = null),
             escritor,
-        ).enrichAll { _, _ -> }
+        )
 
         assertEquals(0, escritor.gravacoes.size)
         assertEquals(0, resultado.atualizados)
@@ -220,23 +195,16 @@ class ArtworkEnricherTest {
      */
     @Test
     fun `cai para a fonte alternativa quando o Cover Art Archive nao tem`() = runTest {
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
+        val biblioteca = BibliotecaFake(listOf(item()))
         val escritor = EscritorFake()
-        val mb = MusicBrainzRecording(
-            title = "Love on the Line",
-            artist = "Whitecross",
-            album = "Love on the Line",
-            releaseId = null,
-            releaseGroupId = null,
-            artistId = null,
-        )
+        val mb = gravacao("Love on the Line", "Whitecross", "Love on the Line")
 
-        enricher(
+        varrer(
             biblioteca,
             LookupFake(mapOf("Love on the Line" to mb)),
             FonteDeCapaFake(porRelease = null, alternativa = capaCerta),
             escritor,
-        ).enrichAll { _, _ -> }
+        )
 
         val capa = escritor.gravacoes.single().third
         assertEquals(capaCerta.toList(), File(capa!!).readBytes().toList())
@@ -250,24 +218,21 @@ class ArtworkEnricherTest {
      */
     @Test
     fun `foto do artista vai para o banco mas nunca para o arquivo`() = runTest {
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
+        val biblioteca = BibliotecaFake(listOf(item()))
         val escritor = EscritorFake()
         val fotoDaBanda = byteArrayOf(7, 7, 7)
-        val mb = MusicBrainzRecording(
-            title = "Love on the Line",
-            artist = "Whitecross",
-            album = "Love on the Line",
-            releaseId = null,
+        val mb = gravacao(
+            "Love on the Line", "Whitecross", "Love on the Line",
             releaseGroupId = "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
             artistId = "51f24fe4-6cb7-477a-a6ed-6be19abf99bb",
         )
 
-        enricher(
+        varrer(
             biblioteca,
             LookupFake(mapOf("Love on the Line" to mb)),
             FonteDeCapaFake(porRelease = capaCerta, artista = fotoDaBanda),
             escritor,
-        ).enrichAll { _, _ -> }
+        )
 
         val gravadoNoArquivo = File(escritor.gravacoes.single().third!!).readBytes().toList()
         assertEquals("o arquivo tem de receber a capa, nao a foto", capaCerta.toList(), gravadoNoArquivo)
@@ -284,12 +249,11 @@ class ArtworkEnricherTest {
     @Test
     fun `arquivo que sumiu do disco conta como falha e nao consulta a rede`() = runTest {
         val sumido = item().copy(outputPath = "/nao/existe/faixa.m4a")
-        val biblioteca = BibliotecaFake(mutableListOf(sumido))
+        val biblioteca = BibliotecaFake(listOf(sumido))
         val lookup = LookupFake(emptyMap())
         val escritor = EscritorFake()
 
-        val resultado = enricher(biblioteca, lookup, FonteDeCapaFake(), escritor)
-            .enrichAll { _, _ -> }
+        val resultado = varrer(biblioteca, lookup, FonteDeCapaFake(), escritor)
 
         assertEquals(1, resultado.falhas)
         assertEquals(0, resultado.pulados)
@@ -304,15 +268,11 @@ class ArtworkEnricherTest {
     @Test
     fun `falha em um item nao interrompe a varredura`() = runTest {
         val bom = item().copy(id = "2", title = "Enough Is Enough")
-        val biblioteca = BibliotecaFake(mutableListOf(item(), bom))
+        val biblioteca = BibliotecaFake(listOf(item(), bom))
         val escritor = EscritorFake()
-        val mb = MusicBrainzRecording(
-            title = "Enough Is Enough",
-            artist = "Whitecross",
-            album = "Whitecross",
-            releaseId = null,
+        val mb = gravacao(
+            "Enough Is Enough", "Whitecross", "Whitecross",
             releaseGroupId = "d5db8fca-4f67-309d-a75a-57686f28e819",
-            artistId = null,
         )
         val lookup = object : RecordingLookup {
             override suspend fun buscar(title: String, artist: String): MusicBrainzRecording? {
@@ -321,8 +281,7 @@ class ArtworkEnricherTest {
             }
         }
 
-        val resultado = enricher(biblioteca, lookup, FonteDeCapaFake(porRelease = capaCerta), escritor)
-            .enrichAll { _, _ -> }
+        val resultado = varrer(biblioteca, lookup, FonteDeCapaFake(porRelease = capaCerta), escritor)
 
         assertEquals(1, resultado.falhas)
         assertEquals("a faixa seguinte tem de ser processada", 1, resultado.atualizados)
@@ -339,16 +298,14 @@ class ArtworkEnricherTest {
      */
     @Test
     fun `sem resultado com artista, busca so por titulo e confere o artista`() = runTest {
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
+        val biblioteca = BibliotecaFake(listOf(item()))
         val escritor = EscritorFake()
-        val mb = MusicBrainzRecording(
-            title = "Love on the Line",
+        val mb = gravacao(
+            "Love on the Line",
             // Caixa diferente de proposito: o guard tem de aceitar.
-            artist = "WHITECROSS",
-            album = "Love on the Line",
-            releaseId = null,
+            "WHITECROSS",
+            "Love on the Line",
             releaseGroupId = "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
-            artistId = null,
         )
         val lookup = object : RecordingLookup {
             val consultas = mutableListOf<Pair<String, String>>()
@@ -358,8 +315,7 @@ class ArtworkEnricherTest {
             }
         }
 
-        val resultado = enricher(biblioteca, lookup, FonteDeCapaFake(porRelease = capaCerta), escritor)
-            .enrichAll { _, _ -> }
+        val resultado = varrer(biblioteca, lookup, FonteDeCapaFake(porRelease = capaCerta), escritor)
 
         assertEquals(listOf("Whitecross", ""), lookup.consultas.map { it.second })
         assertEquals(1, resultado.atualizados)
@@ -373,23 +329,18 @@ class ArtworkEnricherTest {
      */
     @Test
     fun `busca so por titulo e recusada quando o artista diverge`() = runTest {
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
+        val biblioteca = BibliotecaFake(listOf(item()))
         val escritor = EscritorFake()
-        val deOutraBanda = MusicBrainzRecording(
-            title = "Love on the Line",
-            artist = "Def Leppard",
-            album = "High'n'Dry",
-            releaseId = null,
+        val deOutraBanda = gravacao(
+            "Love on the Line", "Def Leppard", "High'n'Dry",
             releaseGroupId = "outro-grupo",
-            artistId = null,
         )
         val lookup = object : RecordingLookup {
             override suspend fun buscar(title: String, artist: String): MusicBrainzRecording? =
                 if (artist.isBlank()) deOutraBanda else null
         }
 
-        val resultado = enricher(biblioteca, lookup, FonteDeCapaFake(porRelease = capaCerta), escritor)
-            .enrichAll { _, _ -> }
+        val resultado = varrer(biblioteca, lookup, FonteDeCapaFake(porRelease = capaCerta), escritor)
 
         assertEquals("nada pode ser gravado a partir de outra banda", 0, escritor.gravacoes.size)
         assertEquals(1, resultado.pulados)
@@ -406,23 +357,21 @@ class ArtworkEnricherTest {
             exportedPath = "content://com.android.providers.downloads.documents/document/123",
             outputPath = arquivoDeAudio.absolutePath
         )
-        val biblioteca = BibliotecaFake(mutableListOf(saf))
+        val biblioteca = BibliotecaFake(listOf(saf))
         val escritor = EscritorFake()
-        val mb = MusicBrainzRecording(
-            title = "Love on the Line",
-            artist = "Whitecross",
-            album = "Love on the Line",
+        val mb = gravacao(
+            "Love on the Line", "Whitecross", "Love on the Line",
             releaseId = "1e35af1d-3a76-4d9f-ac08-51589031276f",
             releaseGroupId = "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
             artistId = "51f24fe4-6cb7-477a-a6ed-6be19abf99bb",
         )
 
-        val resultado = enricher(
+        val resultado = varrer(
             biblioteca,
             LookupFake(mapOf("Love on the Line" to mb)),
             FonteDeCapaFake(porRelease = capaCerta),
             escritor,
-        ).enrichAll { _, _ -> }
+        )
 
         assertEquals(0, resultado.falhas)
         assertEquals(1, resultado.atualizados)
@@ -439,22 +388,19 @@ class ArtworkEnricherTest {
      */
     @Test
     fun `escrita recusada pelo Mutagen nao atualiza a biblioteca`() = runTest {
-        val biblioteca = BibliotecaFake(mutableListOf(item()))
-        val mb = MusicBrainzRecording(
-            title = "Love on the Line",
-            artist = "Whitecross",
-            album = "Love on the Line",
+        val biblioteca = BibliotecaFake(listOf(item()))
+        val mb = gravacao(
+            "Love on the Line", "Whitecross", "Love on the Line",
             releaseId = "1e35af1d-3a76-4d9f-ac08-51589031276f",
             releaseGroupId = "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
-            artistId = null,
         )
 
-        val resultado = enricher(
+        val resultado = varrer(
             biblioteca,
             LookupFake(mapOf("Love on the Line" to mb)),
             FonteDeCapaFake(porRelease = capaCerta),
             EscritorFake(sucesso = false),
-        ).enrichAll { _, _ -> }
+        )
 
         assertEquals(0, resultado.atualizados)
         assertEquals(1, resultado.falhas)
@@ -464,7 +410,7 @@ class ArtworkEnricherTest {
     /** Servidor fora: a varredura de capas tambem para depois de 3 seguidas. */
     @Test
     fun `MusicBrainz fora do ar pausa a varredura de capas`() = runTest {
-        val itens = (1..6).map { item().copy(id = "$it", title = "Faixa $it") }.toMutableList()
+        val itens = (1..6).map { item().copy(id = "$it", title = "Faixa $it") }
         var consultas = 0
         val fora = object : RecordingLookup {
             override suspend fun buscar(title: String, artist: String): MusicBrainzRecording? = null
@@ -474,8 +420,7 @@ class ArtworkEnricherTest {
             }
         }
 
-        val resultado = enricher(BibliotecaFake(itens), fora, FonteDeCapaFake(), EscritorFake())
-            .enrichAll { _, _ -> }
+        val resultado = varrer(BibliotecaFake(itens), fora, FonteDeCapaFake(), EscritorFake())
 
         assertEquals("sem resposta nao tenta a busca so por titulo", 3, consultas)
         assertEquals(3, resultado.semResposta)

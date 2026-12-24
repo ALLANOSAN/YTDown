@@ -16,59 +16,32 @@ import java.io.File
  */
 class MetadataRepairerTest {
 
-    private class BibliotecaFake(private val lista: List<DownloadItemEntity>) : BibliotecaDeAudio {
-        override suspend fun itens(): List<DownloadItemEntity> = lista
-        override suspend fun atualizar(item: DownloadItemEntity) = Unit
-    }
-
     private class LookupFake(private val resposta: MusicBrainzRecording?) : RecordingLookup {
         override suspend fun buscar(title: String, artist: String) = resposta
     }
 
-    private class EnriquecedorFake : EnriquecedorDeItem {
-        val enriquecidos = mutableListOf<String>()
-        override suspend fun enriquecer(
-            audioPath: String,
-            title: String?,
-            artist: String?,
-            album: String?,
-            downloadId: String?,
-        ) {
-            enriquecidos.add(title.orEmpty())
-        }
-
-        val completados = mutableListOf<String>()
-        val gravacoesCompletadas = mutableListOf<MusicBrainzRecording?>()
-        override suspend fun completarArtistaDoAlbum(audioPath: String, gravacao: MusicBrainzRecording?): Boolean {
-            completados.add(audioPath)
-            gravacoesCompletadas.add(gravacao)
-            return true
-        }
-    }
-
     private val arquivo: File = File.createTempFile("faixa", ".m4a").apply { deleteOnExit() }
 
-    private fun item() = DownloadItemEntity(
-        id = "1",
-        url = "https://youtu.be/x",
-        title = "Love on the Line",
-        outputPath = arquivo.absolutePath,
-        status = "completed",
-        progress = 1.0,
+    private fun item() = faixaConcluida(
+        id = "1", url = "https://youtu.be/x", title = "Love on the Line", outputPath = arquivo.absolutePath,
         artist = "Whitecross",
         // Album de coletanea gravado pelo codigo antigo, que pegava releases[0].
         album = "Heavy Righteous Metal",
         albumArtPath = "/cache/capa-da-coletanea.jpg",
     )
 
-    private val albumDeVerdade = MusicBrainzRecording(
-        title = "Love on the Line",
-        artist = "Whitecross",
-        album = "Love on the Line",
+    private val albumDeVerdade = gravacao(
+        "Love on the Line", "Whitecross", "Love on the Line",
         releaseId = "1e35af1d-3a76-4d9f-ac08-51589031276f",
         releaseGroupId = "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
         artistId = "51f24fe4-6cb7-477a-a6ed-6be19abf99bb",
     )
+
+    private suspend fun reparar(
+        itens: List<DownloadItemEntity>,
+        lookup: RecordingLookup,
+        enriquecedor: EnriquecedorDeItem = EnriquecedorFake(),
+    ) = MetadataRepairer(BibliotecaFake(itens), lookup, enriquecedor).repairAll { _, _ -> }
 
     /**
      * A quebra que este teste pega: o guard antigo (`needsMetadataRepair`) da o
@@ -79,13 +52,9 @@ class MetadataRepairerTest {
     fun `item com album de coletanea e reparado em vez de pulado`() = runTest {
         val enriquecedor = EnriquecedorFake()
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(listOf(item())),
-            LookupFake(albumDeVerdade),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        val resumo = reparar(listOf(item()), LookupFake(albumDeVerdade), enriquecedor)
 
-        assertEquals(listOf("Love on the Line"), enriquecedor.enriquecidos)
+        assertEquals(listOf("Love on the Line"), enriquecedor.titulos)
         assertEquals(1, resumo.repaired)
         assertEquals(0, resumo.skipped)
     }
@@ -100,13 +69,9 @@ class MetadataRepairerTest {
         val enriquecedor = EnriquecedorFake()
         val jaCerto = item().copy(album = "Love on the Line")
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(listOf(jaCerto)),
-            LookupFora(),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        val resumo = reparar(listOf(jaCerto), LookupFora(), enriquecedor)
 
-        assertEquals(0, enriquecedor.enriquecidos.size)
+        assertEquals(0, enriquecedor.titulos.size)
         // Silencio nao e "ja estava completo": contado como skipped, a tela
         // dizia "Nada a fazer: as N musicas ja tem tags e capa" justamente
         // quando o MusicBrainz nao respondeu e nada foi conferido.
@@ -124,21 +89,6 @@ class MetadataRepairerTest {
             resposta.takeIf { artist == artista && title == titulo }
     }
 
-    private class EnriquecedorQueGuarda : EnriquecedorDeItem {
-        val artistas = mutableListOf<String?>()
-        val titulos = mutableListOf<String?>()
-        override suspend fun enriquecer(
-            audioPath: String,
-            title: String?,
-            artist: String?,
-            album: String?,
-            downloadId: String?,
-        ) {
-            artistas.add(artist)
-            titulos.add(title)
-        }
-    }
-
     /**
      * Visto no aparelho: o canal "David Carvalho" gravado como artista de
      * faixas do Fruto Sagrado. A busca com o artista errado volta vazia e o
@@ -146,22 +96,15 @@ class MetadataRepairerTest {
      */
     @Test
     fun `artista errado e corrigido pelo artista que o titulo traz`() = runTest {
-        val enriquecedor = EnriquecedorQueGuarda()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val doCanal = item().copy(
             title = "Fruto Sagrado - O Impossivel",
             artist = "David Carvalho",
             album = "",
         )
-        val certo = MusicBrainzRecording(
-            title = "O Impossível", artist = "Fruto Sagrado", album = "O Segredo",
-            releaseId = null, releaseGroupId = null, artistId = null,
-        )
+        val certo = gravacao("O Impossível", "Fruto Sagrado", "O Segredo")
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(listOf(doCanal)),
-            LookupPorArtista("Fruto Sagrado", "O Impossivel", certo),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        val resumo = reparar(listOf(doCanal), LookupPorArtista("Fruto Sagrado", "O Impossivel", certo), enriquecedor)
 
         assertEquals(1, resumo.repaired)
         assertEquals(listOf<String?>("Fruto Sagrado"), enriquecedor.artistas)
@@ -189,11 +132,7 @@ class MetadataRepairerTest {
     fun `MusicBrainz fora do ar pausa o reparo e diz quantas ficaram`() = runTest {
         val lookup = LookupFora()
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(itens(10)),
-            lookup,
-            EnriquecedorFake(),
-        ).repairAll { _, _ -> }
+        val resumo = reparar(itens(10), lookup)
 
         assertEquals(3, lookup.consultas)
         assertEquals(3, resumo.semResposta)
@@ -203,11 +142,7 @@ class MetadataRepairerTest {
     /** Faixa que o MusicBrainz nao conhece nao e sinal de servidor fora. */
     @Test
     fun `nao encontrada nao pausa o reparo`() = runTest {
-        val resumo = MetadataRepairer(
-            BibliotecaFake(itens(5)),
-            LookupFake(null),
-            EnriquecedorFake(),
-        ).repairAll { _, _ -> }
+        val resumo = reparar(itens(5), LookupFake(null))
 
         assertEquals(0, resumo.pendentes)
         assertEquals(0, resumo.semResposta)
@@ -224,13 +159,9 @@ class MetadataRepairerTest {
         val enriquecedor = EnriquecedorFake()
         val jaCerto = item().copy(album = "Love on the Line")
 
-        MetadataRepairer(
-            BibliotecaFake(listOf(jaCerto)),
-            LookupFake(albumDeVerdade),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        reparar(listOf(jaCerto), LookupFake(albumDeVerdade), enriquecedor)
 
-        assertEquals(0, enriquecedor.enriquecidos.size)
+        assertEquals(0, enriquecedor.titulos.size)
         assertEquals(listOf(arquivo.absolutePath), enriquecedor.completados)
     }
 
@@ -238,35 +169,24 @@ class MetadataRepairerTest {
     fun `item reescrito nao precisa da passada extra do artista do album`() = runTest {
         val enriquecedor = EnriquecedorFake()
 
-        MetadataRepairer(
-            BibliotecaFake(listOf(item())),
-            LookupFake(albumDeVerdade),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        reparar(listOf(item()), LookupFake(albumDeVerdade), enriquecedor)
 
-        assertEquals(1, enriquecedor.enriquecidos.size)
+        assertEquals(1, enriquecedor.titulos.size)
         assertEquals(0, enriquecedor.completados.size)
     }
 
     /** Busca so acha a faixa pelo titulo limpo, como o MusicBrainz real. */
     @Test
     fun `titulo com nome de arquivo e buscado limpo e reescrito`() = runTest {
-        val enriquecedor = EnriquecedorQueGuarda()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val sujo = item().copy(
             title = "Leviticus - I'm A Believer",
             artist = "Leviticus",
             album = "Setting Fire To The Earth",
         )
-        val certo = MusicBrainzRecording(
-            title = "I'm a Believer", artist = "Leviticus", album = "Setting Fire To The Earth",
-            releaseId = null, releaseGroupId = null, artistId = null,
-        )
+        val certo = gravacao("I'm a Believer", "Leviticus", "Setting Fire To The Earth")
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(listOf(sujo)),
-            LookupPorArtista("Leviticus", "I'm A Believer", certo),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        val resumo = reparar(listOf(sujo), LookupPorArtista("Leviticus", "I'm A Believer", certo), enriquecedor)
 
         // Album igual nao basta para pular: o titulo gravado ainda e lixo.
         assertEquals(1, resumo.repaired)
@@ -276,18 +196,11 @@ class MetadataRepairerTest {
     /** "Petra Thorns": a banda grudada no titulo, sem hifen (visto no aparelho). */
     @Test
     fun `banda grudada sem hifen sai do titulo quando a busca normal falha`() = runTest {
-        val enriquecedor = EnriquecedorQueGuarda()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val grudado = item().copy(title = "Petra Thorns", artist = "Petra", album = "Hope")
-        val certo = MusicBrainzRecording(
-            title = "Thorns", artist = "Petra", album = "Hope",
-            releaseId = null, releaseGroupId = null, artistId = null,
-        )
+        val certo = gravacao("Thorns", "Petra", "Hope")
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(listOf(grudado)),
-            LookupPorArtista("Petra", "Thorns", certo),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        val resumo = reparar(listOf(grudado), LookupPorArtista("Petra", "Thorns", certo), enriquecedor)
 
         assertEquals(1, resumo.repaired)
         assertEquals(listOf<String?>("Thorns"), enriquecedor.titulos)
@@ -296,18 +209,11 @@ class MetadataRepairerTest {
     /** "Queen of Hearts" do Queen existe com o nome inteiro: nao pode virar "of Hearts". */
     @Test
     fun `titulo que comeca com o nome da banda e achado inteiro fica inteiro`() = runTest {
-        val enriquecedor = EnriquecedorQueGuarda()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val inteiro = item().copy(title = "Queen of Hearts", artist = "Queen", album = "")
-        val certo = MusicBrainzRecording(
-            title = "Queen of Hearts", artist = "Queen", album = "Queen II",
-            releaseId = null, releaseGroupId = null, artistId = null,
-        )
+        val certo = gravacao("Queen of Hearts", "Queen", "Queen II")
 
-        MetadataRepairer(
-            BibliotecaFake(listOf(inteiro)),
-            LookupPorArtista("Queen", "Queen of Hearts", certo),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        reparar(listOf(inteiro), LookupPorArtista("Queen", "Queen of Hearts", certo), enriquecedor)
 
         assertEquals(listOf<String?>("Queen of Hearts"), enriquecedor.titulos)
     }
@@ -315,18 +221,11 @@ class MetadataRepairerTest {
     /** "All for One 1": numero sobrando do nome de arquivo. */
     @Test
     fun `numero sobrando no fim sai do titulo quando a busca normal falha`() = runTest {
-        val enriquecedor = EnriquecedorQueGuarda()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val comNumero = item().copy(title = "All for One 1", artist = "Stryper", album = "Against the Law")
-        val certo = MusicBrainzRecording(
-            title = "All for One", artist = "Stryper", album = "Against the Law",
-            releaseId = null, releaseGroupId = null, artistId = null,
-        )
+        val certo = gravacao("All for One", "Stryper", "Against the Law")
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(listOf(comNumero)),
-            LookupPorArtista("Stryper", "All for One", certo),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        val resumo = reparar(listOf(comNumero), LookupPorArtista("Stryper", "All for One", certo), enriquecedor)
 
         assertEquals(1, resumo.repaired)
         assertEquals(listOf<String?>("All for One"), enriquecedor.titulos)
@@ -335,15 +234,11 @@ class MetadataRepairerTest {
     /** "Song 2" do Blur existe com o numero: a primeira busca ja o acha. */
     @Test
     fun `titulo com numero que existe fica com o numero`() = runTest {
-        val enriquecedor = EnriquecedorQueGuarda()
+        val enriquecedor = EnriquecedorFake(completa = false)
         val song2 = item().copy(title = "Song 2", artist = "Blur", album = "")
-        val certo = MusicBrainzRecording(
-            title = "Song 2", artist = "Blur", album = "Blur",
-            releaseId = null, releaseGroupId = null, artistId = null,
-        )
+        val certo = gravacao("Song 2", "Blur", "Blur")
 
-        MetadataRepairer(BibliotecaFake(listOf(song2)), LookupPorArtista("Blur", "Song 2", certo), enriquecedor)
-            .repairAll { _, _ -> }
+        reparar(listOf(song2), LookupPorArtista("Blur", "Song 2", certo), enriquecedor)
 
         assertEquals(listOf<String?>("Song 2"), enriquecedor.titulos)
     }
@@ -380,11 +275,7 @@ class MetadataRepairerTest {
     fun `grava a mesma gravacao que usou para decidir`() = runTest {
         val enriquecedor = EnriquecedorQueGuardaGravacao()
 
-        val resumo = MetadataRepairer(
-            BibliotecaFake(listOf(item())),
-            LookupFake(albumDeVerdade),
-            enriquecedor,
-        ).repairAll { _, _ -> }
+        val resumo = reparar(listOf(item()), LookupFake(albumDeVerdade), enriquecedor)
 
         assertEquals(1, resumo.repaired)
         assertEquals(listOf(albumDeVerdade), enriquecedor.gravacoes)

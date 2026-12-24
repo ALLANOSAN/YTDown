@@ -1,6 +1,6 @@
 package com.example.ytdown.core.infrastructure.work
 
-import com.example.ytdown.core.domain.DownloadItemEntity
+import com.example.ytdown.core.business.faixaConcluida
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -13,14 +13,7 @@ import org.junit.Test
  */
 class BatchMetadataFixWorkerTest {
 
-    private fun faixa(id: String) = DownloadItemEntity(
-        id = id,
-        url = "",
-        title = "Faixa $id",
-        outputPath = "/tmp/$id.mp3",
-        status = "completed",
-        progress = 1.0,
-    )
+    private fun faixa(id: String) = faixaConcluida(id = id, title = "Faixa $id", outputPath = "/tmp/$id.mp3")
 
     private val biblioteca = listOf(faixa("1"), faixa("2"), faixa("3"))
 

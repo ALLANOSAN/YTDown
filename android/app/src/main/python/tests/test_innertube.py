@@ -1,0 +1,385 @@
+"""Caminho rapido: um pedido direto ao youtubei/v1/player em vez do extract_info inteiro.
+
+Medido em 24/12/2026: o extract_info do yt-dlp leva ~3 s por musica em 8 pedidos
+(pagina, player JS, desafio JS, clientes tv/visionos); um POST direto ao player leva
+~0,2 s. As respostas em respostas_do_player/ sao reais (do mesmo dia), com URLs,
+IP e visitorData trocados por valores de exemplo:
+
+- ios_producer_ok: OK, 140 (m4a) com URL direta, sem PO token nenhum.
+- ios_sem_url: OK, mas os adaptiveFormats vem sem url e sem signatureCipher.
+- android_vr_login_required: "Sign in to confirm you're not a bot".
+"""
+import copy
+import enum
+import json
+import os
+import sys
+import unittest
+import urllib.parse
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import innertube  # noqa: E402
+
+PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "respostas_do_player")
+
+
+def _resposta(nome):
+    with open(os.path.join(PASTA, nome + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _politica(required=False, recommended=False, not_required_with_player_token=False):
+    return SimpleNamespace(required=required, recommended=recommended,
+                           not_required_with_player_token=not_required_with_player_token)
+
+
+class _Protocolo(enum.Enum):
+    # Igual ao StreamingProtocol do yt-dlp: a chave da politica e um enum.
+    HTTPS = "https"
+    HLS = "hls"
+
+
+def _cliente(nome, versao="1.0", js=False, auth=False, gvs=None, player=None, prioridade=0, ua="UA/1"):
+    # Mesmo formato do INNERTUBE_CLIENTS do yt-dlp (depois do build_innertube_clients).
+    return {
+        "INNERTUBE_CONTEXT": {"client": {"clientName": nome, "clientVersion": versao, "userAgent": ua, "hl": "en"}},
+        "INNERTUBE_CONTEXT_CLIENT_NAME": 5,
+        "INNERTUBE_HOST": "www.youtube.com",
+        "REQUIRE_JS_PLAYER": js,
+        "REQUIRE_AUTH": auth,
+        "GVS_PO_TOKEN_POLICY": {_Protocolo.HLS: _politica(), _Protocolo.HTTPS: gvs or _politica()},
+        "PLAYER_PO_TOKEN_POLICY": player or _politica(),
+        "PLAYER_PARAMS": None,
+        "priority": prioridade,
+    }
+
+
+CREDENCIAL = {"visitor_data": "VISITANTE123", "po_token_gvs": "R1ZTVE9LRU4tMTIzNDU2Nzg=", "po_token_player": "UExBWUVSLTk4NzY1NDMy"}
+SO_GVS = {"visitor_data": "VISITANTE123", "po_token_gvs": "R1ZTVE9LRU4tMTIzNDU2Nzg=", "po_token_player": None}
+
+
+class TestCredencial(unittest.TestCase):
+
+    def test_le_o_json_do_kotlin(self):
+        self.assertEqual(innertube.ler_credencial(json.dumps(CREDENCIAL)), CREDENCIAL)
+
+    def test_sem_credencial_ou_quebrada(self):
+        for texto in (None, "", "{", "[]", json.dumps({"visitor_data": "x"})):
+            self.assertIsNone(innertube.ler_credencial(texto), texto)
+
+    def test_token_player_nulo_vale(self):
+        self.assertEqual(innertube.ler_credencial(json.dumps(SO_GVS))["po_token_player"], None)
+
+    def test_resumo_nunca_mostra_mais_de_6_caracteres(self):
+        self.assertEqual(innertube.resumo_do_token("ABCDEFGHIJKL"), "ABCDEF…")
+        self.assertEqual(innertube.resumo_do_token(None), "-")
+
+
+class TestIdDoVideo(unittest.TestCase):
+
+    def test_formas_de_link(self):
+        for url in ("https://www.youtube.com/watch?v=CF9fH1gttaw", "https://youtu.be/CF9fH1gttaw?si=x",
+                    "https://music.youtube.com/watch?v=CF9fH1gttaw&list=OLAK", "https://youtube.com/shorts/CF9fH1gttaw"):
+            self.assertEqual(innertube.id_do_video(url), "CF9fH1gttaw", url)
+
+    def test_link_sem_video(self):
+        self.assertIsNone(innertube.id_do_video("https://www.youtube.com/playlist?list=PL123"))
+
+
+class TestOrdemDosClientes(unittest.TestCase):
+
+    def setUp(self):
+        exige_com_player = _politica(True, True, not_required_with_player_token=True)
+        self.clientes = {
+            "web": _cliente("WEB", js=True, gvs=_politica(True, True), prioridade=40),
+            "web_creator": _cliente("WEB_CREATOR", js=True, auth=True),
+            "android": _cliente("ANDROID", gvs=exige_com_player, player=_politica(recommended=True), prioridade=20),
+            "ios": _cliente("IOS", gvs=exige_com_player, player=_politica(recommended=True), prioridade=10),
+            "ios_producer": _cliente("IOS_PRODUCER", prioridade=10),
+            "_interno": _cliente("X"),
+        }
+
+    def test_sem_token_so_quem_nao_exige(self):
+        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, {"visitor_data": None}), ["ios_producer"])
+
+    def test_com_token_quem_nao_exige_vem_primeiro_e_depois_a_prioridade_do_yt_dlp(self):
+        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, CREDENCIAL), ["ios_producer", "android", "ios"])
+
+    def test_so_o_token_de_player_basta_quando_a_politica_dispensa_o_gvs(self):
+        so_player = {"visitor_data": "v", "po_token_gvs": None, "po_token_player": "P"}
+        self.assertEqual(innertube.ordem_dos_clientes(self.clientes, so_player), ["ios_producer", "android", "ios"])
+
+    def test_nunca_cliente_que_precisa_do_js_nem_de_login(self):
+        ordem = innertube.ordem_dos_clientes(self.clientes, CREDENCIAL)
+        self.assertNotIn("web", ordem)
+        self.assertNotIn("web_creator", ordem)
+        self.assertNotIn("_interno", ordem)
+
+    def test_com_os_clientes_do_yt_dlp_instalado(self):
+        import yt_dlp
+        clientes = innertube.clientes_do_yt_dlp(yt_dlp)
+        ordem = innertube.ordem_dos_clientes(clientes, CREDENCIAL)
+        self.assertTrue(ordem, "o yt-dlp instalado tem que oferecer algum cliente sem JS")
+        for nome in ordem:
+            self.assertFalse(clientes[nome]["REQUIRE_JS_PLAYER"], nome)
+            self.assertFalse(clientes[nome]["REQUIRE_AUTH"], nome)
+
+    def test_modulo_que_nao_e_o_yt_dlp(self):
+        self.assertEqual(innertube.clientes_do_yt_dlp(object()), {})
+
+
+class TestPedido(unittest.TestCase):
+
+    def setUp(self):
+        self.cfg = _cliente("IOS", versao="21.26.4", ua="com.google.ios.youtube/21.26.4",
+                            gvs=_politica(True, True, True), player=_politica(recommended=True))
+
+    def test_contexto_e_cabecalhos_do_cliente(self):
+        url, corpo, cab = innertube.montar_pedido(self.cfg, "CF9fH1gttaw", CREDENCIAL)
+
+        self.assertEqual(url, "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+        self.assertEqual(corpo["videoId"], "CF9fH1gttaw")
+        self.assertEqual(corpo["context"]["client"]["clientName"], "IOS")
+        self.assertEqual(corpo["context"]["client"]["clientVersion"], "21.26.4")
+        self.assertEqual(corpo["context"]["client"]["visitorData"], "VISITANTE123")
+        self.assertTrue(corpo["contentCheckOk"] and corpo["racyCheckOk"])
+        self.assertEqual(cab["X-YouTube-Client-Name"], "5")
+        self.assertEqual(cab["X-YouTube-Client-Version"], "21.26.4")
+        self.assertEqual(cab["User-Agent"], "com.google.ios.youtube/21.26.4")
+        self.assertEqual(cab["X-Goog-Visitor-Id"], "VISITANTE123")
+        self.assertEqual(cab["Content-Type"], "application/json")
+
+    def test_token_de_player_vai_no_service_integrity_dimensions(self):
+        _, corpo, _ = innertube.montar_pedido(self.cfg, "x", CREDENCIAL)
+        self.assertEqual(corpo["serviceIntegrityDimensions"], {"poToken": CREDENCIAL["po_token_player"]})
+
+    def test_cliente_que_nao_usa_token_de_player_nao_recebe(self):
+        _, corpo, _ = innertube.montar_pedido(_cliente("IOS_PRODUCER"), "x", CREDENCIAL)
+        self.assertNotIn("serviceIntegrityDimensions", corpo)
+
+    def test_nao_altera_o_dicionario_do_yt_dlp(self):
+        antes = copy.deepcopy(self.cfg["INNERTUBE_CONTEXT"])
+        innertube.montar_pedido(self.cfg, "x", CREDENCIAL)
+        self.assertEqual(self.cfg["INNERTUBE_CONTEXT"], antes)
+
+
+class TestRecusa(unittest.TestCase):
+
+    def test_ok_passa(self):
+        self.assertIsNone(innertube.motivo_da_recusa(_resposta("ios_producer_ok"), "CF9fH1gttaw"))
+
+    def test_login_required(self):
+        motivo = innertube.motivo_da_recusa(_resposta("android_vr_login_required"), "CF9fH1gttaw")
+        self.assertIn("LOGIN_REQUIRED", motivo)
+
+    def test_outro_video_na_resposta(self):
+        self.assertIn("outro video", innertube.motivo_da_recusa(_resposta("ios_producer_ok"), "AAAAAAAAAAA"))
+
+    def test_ao_vivo(self):
+        r = _resposta("ios_producer_ok")
+        r["videoDetails"]["isLive"] = True
+        self.assertIn("ao vivo", innertube.motivo_da_recusa(r, "CF9fH1gttaw"))
+
+
+class TestEscolhaDoFormato(unittest.TestCase):
+
+    def test_m4a_pega_o_140(self):
+        f = innertube.escolher_formato(_resposta("ios_producer_ok"), "m4a")
+        self.assertEqual(f["itag"], 140)
+
+    def test_resposta_ios_sem_url_nao_serve(self):
+        self.assertIsNone(innertube.escolher_formato(_resposta("ios_sem_url"), "m4a"))
+
+    def test_signature_cipher_nao_serve(self):
+        r = _resposta("ios_producer_ok")
+        for f in r["streamingData"]["adaptiveFormats"]:
+            f["signatureCipher"] = "s=X&url=" + urllib.parse.quote(f.pop("url"))
+        self.assertIsNone(innertube.escolher_formato(r, "m4a"))
+
+    def test_opus_sem_opus_na_resposta(self):
+        # ios_producer so tem H.264/mp4a: quem pediu opus vai para o proximo cliente.
+        self.assertIsNone(innertube.escolher_formato(_resposta("ios_producer_ok"), "opus"))
+
+    def test_opus_quando_tem(self):
+        r = _resposta("ios_producer_ok")
+        r["streamingData"]["adaptiveFormats"].append({
+            "itag": 251, "mimeType": 'audio/webm; codecs="opus"', "bitrate": 140000,
+            "contentLength": "3500000", "url": "https://exemplo/251"})
+        self.assertEqual(innertube.escolher_formato(r, "opus")["itag"], 251)
+
+    def test_mp3_pega_o_melhor_audio(self):
+        r = _resposta("ios_producer_ok")
+        r["streamingData"]["adaptiveFormats"].append({
+            "itag": 251, "mimeType": 'audio/webm; codecs="opus"', "bitrate": 160000,
+            "contentLength": "3500000", "url": "https://exemplo/251"})
+        self.assertEqual(innertube.escolher_formato(r, "mp3")["itag"], 251)
+
+    def test_sem_tamanho_nao_serve(self):
+        r = _resposta("ios_producer_ok")
+        for f in r["streamingData"]["adaptiveFormats"]:
+            f.pop("contentLength", None)
+        self.assertIsNone(innertube.escolher_formato(r, "m4a"))
+
+    def test_drc_so_se_nao_tiver_o_normal(self):
+        r = _resposta("ios_producer_ok")
+        drc = dict(next(f for f in r["streamingData"]["adaptiveFormats"] if f["itag"] == 140),
+                   isDrc=True, bitrate=999999, url="https://exemplo/drc")
+        r["streamingData"]["adaptiveFormats"].append(drc)
+        self.assertFalse(innertube.escolher_formato(r, "m4a").get("isDrc"))
+
+
+class TestInfo(unittest.TestCase):
+
+    def setUp(self):
+        self.resposta = _resposta("ios_producer_ok")
+        self.formato = innertube.escolher_formato(self.resposta, "m4a")
+
+    def test_metadados_que_o_download_usa(self):
+        info = innertube.montar_info(self.resposta, self.formato, "com.google.ios.youtubeproducer/0.1", pot=None)
+
+        self.assertEqual(info["id"], "CF9fH1gttaw")
+        self.assertEqual(info["title"], "Resurrection Band - Midnight Son (HQ)")
+        self.assertEqual(info["duration"], 203)
+        self.assertEqual(info["uploader"], "Real 80s CCM")
+        self.assertEqual(info["channel"], "Real 80s CCM")
+        self.assertEqual(info["thumbnail"], "https://i.ytimg.com/vi/CF9fH1gttaw/sddefault.jpg")
+        self.assertEqual(info["webpage_url"], "https://www.youtube.com/watch?v=CF9fH1gttaw")
+        self.assertEqual(info["extractor_key"], "Youtube")
+
+    def test_formato_no_jeito_do_yt_dlp(self):
+        info = innertube.montar_info(self.resposta, self.formato, "UA/1", pot=None)
+        (f,) = info["formats"]
+
+        self.assertEqual(f["format_id"], "140")
+        self.assertEqual(f["ext"], "m4a")
+        self.assertEqual(f["acodec"], "mp4a.40.2")
+        self.assertEqual(f["vcodec"], "none")
+        self.assertEqual(f["container"], "m4a_dash")
+        self.assertEqual(f["protocol"], "https")
+        self.assertEqual(f["filesize"], int(self.formato["contentLength"]))
+        self.assertEqual(f["http_headers"], {"User-Agent": "UA/1"})
+        self.assertEqual(f["url"], self.formato["url"])
+
+    def test_token_gvs_vai_como_pot_na_url(self):
+        f = innertube.montar_info(self.resposta, self.formato, "UA/1", pot="R1ZT+/=")["formats"][0]
+        consulta = urllib.parse.parse_qs(urllib.parse.urlparse(f["url"]).query)
+        self.assertEqual(consulta["pot"], ["R1ZT+/="])
+        self.assertEqual(consulta["itag"], ["140"])
+
+
+class TestBuscarInfo(unittest.TestCase):
+    """O laco que pede cliente por cliente, com o POST trocado por respostas gravadas."""
+
+    def _clientes(self):
+        exige = _politica(True, True, not_required_with_player_token=True)
+        return {
+            "ios_producer": _cliente("IOS_PRODUCER", prioridade=10),
+            "android_vr": _cliente("ANDROID_VR", gvs=exige, player=_politica(recommended=True), prioridade=20),
+            "ios": _cliente("IOS", gvs=exige, player=_politica(recommended=True), prioridade=10),
+        }
+
+    def _buscar(self, respostas, credencial=CREDENCIAL, codec="m4a"):
+        pedidos = []
+
+        def postar(url, corpo, cabecalhos):
+            nome = corpo["context"]["client"]["clientName"]
+            pedidos.append((nome, corpo, cabecalhos))
+            r = respostas[nome]
+            if isinstance(r, Exception):
+                raise r
+            return copy.deepcopy(r)
+
+        info = innertube.buscar_info("CF9fH1gttaw", credencial, self._clientes(), codec, postar=postar)
+        return info, pedidos
+
+    def test_primeiro_cliente_que_da_url(self):
+        info, pedidos = self._buscar({"IOS_PRODUCER": _resposta("ios_producer_ok")})
+        self.assertEqual(info["formats"][0]["format_id"], "140")
+        self.assertEqual([p[0] for p in pedidos], ["IOS_PRODUCER"])
+        # ios_producer nao pede token: nada de pot na URL.
+        self.assertNotIn("pot=", info["formats"][0]["url"])
+
+    def test_cai_para_o_proximo_e_poe_o_pot_de_quem_exige(self):
+        r_ios = _resposta("ios_producer_ok")  # mesma forma, servida pelo cliente IOS
+        info, pedidos = self._buscar({
+            "IOS_PRODUCER": _resposta("android_vr_login_required"),
+            "ANDROID_VR": IOError("rede caiu"),
+            "IOS": r_ios,
+        })
+        self.assertEqual([p[0] for p in pedidos], ["IOS_PRODUCER", "ANDROID_VR", "IOS"])
+        consulta = urllib.parse.parse_qs(urllib.parse.urlparse(info["formats"][0]["url"]).query)
+        self.assertEqual(consulta["pot"], [CREDENCIAL["po_token_gvs"]])
+        self.assertEqual(pedidos[2][1]["serviceIntegrityDimensions"]["poToken"], CREDENCIAL["po_token_player"])
+        self.assertEqual(info["formats"][0]["http_headers"]["User-Agent"], "UA/1")
+
+    def test_nenhum_cliente_serve(self):
+        info, pedidos = self._buscar({
+            "IOS_PRODUCER": _resposta("android_vr_login_required"),
+            "ANDROID_VR": _resposta("android_vr_login_required"),
+            "IOS": _resposta("ios_sem_url"),
+        })
+        self.assertIsNone(info)
+        self.assertEqual(len(pedidos), 3)
+
+    def test_unplayable_tenta_o_proximo(self):
+        # Medido: mweb e tv_simply dao UNPLAYABLE e web_embedded ERROR num video normal, entao
+        # esses status tambem sao do cliente, nao so do video.
+        info, pedidos = self._buscar({
+            "IOS_PRODUCER": {"playabilityStatus": {"status": "UNPLAYABLE", "reason": "x"}},
+            "ANDROID_VR": _resposta("ios_producer_ok")})
+        self.assertIsNotNone(info)
+        self.assertEqual(len(pedidos), 2)
+
+    def test_token_nunca_vai_inteiro_para_o_log(self):
+        import io
+        from contextlib import redirect_stdout
+        saida = io.StringIO()
+        with redirect_stdout(saida):
+            self._buscar({"IOS_PRODUCER": _resposta("android_vr_login_required"),
+                          "ANDROID_VR": _resposta("android_vr_login_required"),
+                          "IOS": _resposta("ios_sem_url")})
+        log = saida.getvalue()
+        self.assertTrue(log)
+        for token in (CREDENCIAL["po_token_gvs"], CREDENCIAL["po_token_player"], CREDENCIAL["po_token_gvs"][:7]):
+            self.assertNotIn(token, log)
+
+
+class TestArgumentosDoExtrator(unittest.TestCase):
+    """Na volta para o yt-dlp o token vai pelo extractor_args documentado, sem forcar cliente."""
+
+    def test_token_so_para_quem_a_politica_pede(self):
+        exige = _politica(True, True, not_required_with_player_token=True)
+        clientes = {
+            "ios": _cliente("IOS", gvs=exige, player=_politica(recommended=True)),
+            "web": _cliente("WEB", js=True, gvs=_politica(True, True)),
+            "visionos": _cliente("VISIONOS"),
+            "_x": _cliente("X", gvs=exige),
+        }
+        args = innertube.argumentos_do_extrator(CREDENCIAL, clientes)["youtube"]
+
+        self.assertEqual(args["visitor_data"], ["VISITANTE123"])
+        self.assertEqual(sorted(args["po_token"]), sorted([
+            "ios.gvs+" + CREDENCIAL["po_token_gvs"], "ios.player+" + CREDENCIAL["po_token_player"],
+            "web.gvs+" + CREDENCIAL["po_token_gvs"],
+        ]))
+        self.assertNotIn("player_client", args)
+
+    def test_o_yt_dlp_instalado_aceita_o_formato(self):
+        import yt_dlp
+        from yt_dlp.extractor.youtube._video import YoutubeIE
+        from yt_dlp.extractor.youtube._base import _PoTokenContext
+
+        args = innertube.argumentos_do_extrator(SO_GVS, innertube.clientes_do_yt_dlp(yt_dlp))
+        ie = YoutubeIE(yt_dlp.YoutubeDL({"extractor_args": args, "quiet": True}))
+        self.assertEqual(ie._get_config_po_token("web", _PoTokenContext.GVS), SO_GVS["po_token_gvs"])
+        self.assertEqual(ie._configuration_arg("visitor_data", casesense=True), ["VISITANTE123"])
+        self.assertEqual(ie._configuration_arg("player_client"), [])
+
+    def test_sem_credencial_nada(self):
+        self.assertEqual(innertube.argumentos_do_extrator(None, {}), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

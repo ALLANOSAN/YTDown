@@ -1,0 +1,107 @@
+{
+ "responseContext": {
+  "visitorData": "VISITANTE_DE_EXEMPLO"
+ },
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "CF9fH1gttaw",
+  "title": "Resurrection Band - Midnight Son (HQ)",
+  "lengthSeconds": "203",
+  "channelId": "UCb86932I2apL5VlfhJefmFQ",
+  "author": "Real 80s CCM",
+  "isLiveContent": false,
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/CF9fH1gttaw/hqdefault.jpg",
+     "width": 480,
+     "height": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/CF9fH1gttaw/sddefault.jpg",
+     "width": 640,
+     "height": 480
+    }
+   ]
+  }
+ },
+ "streamingData": {
+  "adaptiveFormats": [
+   {
+    "itag": 136,
+    "mimeType": "video/mp4; codecs=\"avc1.64001F\"",
+    "bitrate": 278510,
+    "averageBitrate": 227978,
+    "contentLength": "5782068",
+    "approxDurationMs": "202899",
+    "quality": "hd720",
+    "qualityLabel": "720p",
+    "width": 1280,
+    "height": 720
+   },
+   {
+    "itag": 134,
+    "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+    "bitrate": 100348,
+    "averageBitrate": 75876,
+    "contentLength": "1924396",
+    "approxDurationMs": "202899",
+    "quality": "medium",
+    "qualityLabel": "360p",
+    "width": 640,
+    "height": 360
+   },
+   {
+    "itag": 160,
+    "mimeType": "video/mp4; codecs=\"avc1.4D400C\"",
+    "bitrate": 31914,
+    "averageBitrate": 24914,
+    "contentLength": "631900",
+    "approxDurationMs": "202899",
+    "quality": "tiny",
+    "qualityLabel": "144p",
+    "width": 256,
+    "height": 144
+   },
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 49895,
+    "averageBitrate": 48811,
+    "contentLength": "1238808",
+    "approxDurationMs": "203035",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "audioSampleRate": "22050",
+    "audioChannels": 2,
+    "quality": "tiny"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130420,
+    "averageBitrate": 129500,
+    "contentLength": "3285513",
+    "approxDurationMs": "202965",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "quality": "tiny"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 133121,
+    "averageBitrate": 129374,
+    "contentLength": "3282583",
+    "approxDurationMs": "202981",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "quality": "tiny"
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr1---sn-exemplo.googlevideo.com/videoplayback?sabr=1"
+ }
+}

@@ -1,0 +1,342 @@
+"""Caminho rapido do download: um POST direto ao youtubei/v1/player.
+
+O extract_info do yt-dlp leva ~3 s por musica em 8 pedidos (pagina, player JS, desafio
+JS, clientes tv/visionos). Um pedido direto ao player de um cliente que devolve URL pronta
+leva ~0,2 s (medido em 24/12/2026). Nada aqui fixa versao, User-Agent nem politica de
+cliente: tudo e lido do INNERTUBE_CLIENTS do yt-dlp CARREGADO, que o app atualiza em runtime
+(runtime.py). Cada update do yt-dlp atualiza tambem este caminho.
+
+Qualquer duvida (status diferente de OK, formato com signatureCipher ou sem URL, erro de
+rede) devolve None e o download segue pelo yt-dlp, que continua sendo a referencia.
+
+As decisoes ficam em funcoes puras (ordem_dos_clientes, montar_pedido, motivo_da_recusa,
+escolher_formato, montar_info), testadas com respostas reais gravadas em
+tests/respostas_do_player/. So buscar_info faz rede, e o POST e injetavel.
+"""
+import copy
+import importlib
+import json
+import re
+import urllib.parse
+import urllib.request
+
+from logger import ChaquopyLogger
+
+_TEMPO_LIMITE = 15
+_ID_DO_VIDEO = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([0-9A-Za-z_-]{11})(?![0-9A-Za-z_-])")
+# Formato que ja vem pronto em cada codec, a mesma preferencia de download._formato_de_audio.
+_PRONTO = {"m4a": "audio/mp4", "aac": "audio/mp4", "opus": "audio/webm"}
+
+
+def resumo_do_token(token):
+    """No maximo 6 caracteres do token vao para o log."""
+    return f"{token[:6]}…" if token else "-"
+
+
+def ler_credencial(texto):
+    """JSON do Kotlin ({visitor_data, po_token_gvs, po_token_player}) -> dict, ou None.
+
+    Sem nenhum dos dois tokens nao ha credencial: o download fica igual ao de sempre.
+    """
+    if not texto:
+        return None
+    try:
+        dados = json.loads(texto)
+    except (TypeError, ValueError):
+        ChaquopyLogger.debug("Credencial do YouTube ilegivel; ignorando", category="NETWORK")
+        return None
+    if not isinstance(dados, dict):
+        return None
+    credencial = {chave: (dados.get(chave) or None) for chave in ("visitor_data", "po_token_gvs", "po_token_player")}
+    if not (credencial["po_token_gvs"] or credencial["po_token_player"]):
+        return None
+    return credencial
+
+
+def id_do_video(url):
+    achado = _ID_DO_VIDEO.search(url or "")
+    return achado.group(1) if achado else None
+
+
+def clientes_do_yt_dlp(modulo):
+    """INNERTUBE_CLIENTS do pacote yt-dlp carregado (o atualizado em runtime, se houver), ou {}."""
+    try:
+        base = importlib.import_module(f"{modulo.__name__}.extractor.youtube._base")
+        clientes = base.INNERTUBE_CLIENTS
+        return clientes if isinstance(clientes, dict) else {}
+    except Exception as e:
+        ChaquopyLogger.debug(f"Clientes do yt-dlp indisponiveis ({e})", category="NETWORK")
+        return {}
+
+
+def _politica_gvs_https(cfg):
+    # A chave e o enum StreamingProtocol do proprio yt-dlp; comparar pelo valor evita importa-lo.
+    for protocolo, politica in (cfg.get("GVS_PO_TOKEN_POLICY") or {}).items():
+        if getattr(protocolo, "value", protocolo) == "https":
+            return politica
+    return None
+
+
+def _pede(politica):
+    return bool(politica and (politica.required or politica.recommended))
+
+
+def _exige_gvs(cfg, credencial):
+    """Igual ao gvs_pot_required do yt-dlp (sem o caso premium: o pedido e anonimo)."""
+    politica = _politica_gvs_https(cfg)
+    if not (politica and politica.required):
+        return False
+    return not (politica.not_required_with_player_token and credencial.get("po_token_player"))
+
+
+def _usa_token_de_player(cfg, credencial):
+    return bool(credencial.get("po_token_player")) and _pede(cfg.get("PLAYER_PO_TOKEN_POLICY"))
+
+
+def _pot_para(cfg, credencial):
+    """Token GVS que vai como `pot` na URL: so para cliente cuja politica pede um."""
+    return credencial.get("po_token_gvs") if _pede(_politica_gvs_https(cfg)) else None
+
+
+def ordem_dos_clientes(clientes, credencial):
+    """Clientes a tentar, na ordem.
+
+    Entra so quem da URL pronta sem JS (REQUIRE_JS_PLAYER falso: web/mweb/tv mandam
+    signatureCipher e o desafio `n`, que o aparelho nao resolve sem motor de JavaScript),
+    sem login (REQUIRE_AUTH) e cuja politica de GVS a credencial satisfaz.
+
+    Primeiro os que nao exigem token (hoje ios_producer e visionos): medido em 24/12/2026,
+    ios_producer devolveu o 140 com URL direta sem token nenhum, e eles nao dependem de o
+    YouTube aceitar, num cliente de app, o token gerado pelo BotGuard da WebView. Depois os
+    que precisam do token (android, ios, android_vr), na prioridade do proprio yt-dlp.
+    Cada tentativa custa ~0,2 s; todas juntas ainda saem mais baratas que o extract_info.
+    """
+    credencial = credencial or {}
+    candidatos = []
+    for posicao, (nome, cfg) in enumerate(clientes.items()):
+        if nome.startswith("_") or not isinstance(cfg, dict) or "INNERTUBE_CONTEXT" not in cfg:
+            continue
+        if cfg.get("REQUIRE_JS_PLAYER", True) or cfg.get("REQUIRE_AUTH"):
+            continue
+        if _exige_gvs(cfg, credencial) and not credencial.get("po_token_gvs"):
+            continue
+        politica = _politica_gvs_https(cfg)
+        precisa_de_token = bool(politica and politica.required)
+        candidatos.append((precisa_de_token, -(cfg.get("priority") or 0), posicao, nome))
+    return [nome for *_, nome in sorted(candidatos)]
+
+
+def montar_pedido(cfg, video_id, credencial):
+    """(url, corpo, cabecalhos) do POST ao player, como o _extract_player_response do yt-dlp."""
+    credencial = credencial or {}
+    contexto = copy.deepcopy(cfg["INNERTUBE_CONTEXT"])
+    cliente = contexto.setdefault("client", {})
+    cliente.update({"hl": "en", "timeZone": "UTC", "utcOffsetMinutes": 0})
+    visitante = credencial.get("visitor_data")
+    if visitante:
+        cliente["visitorData"] = visitante
+
+    corpo = {
+        "context": contexto,
+        "videoId": video_id,
+        "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS"}},
+        "contentCheckOk": True,
+        "racyCheckOk": True,
+    }
+    if cfg.get("PLAYER_PARAMS"):
+        corpo["params"] = cfg["PLAYER_PARAMS"]
+    if _usa_token_de_player(cfg, credencial):
+        corpo["serviceIntegrityDimensions"] = {"poToken": credencial["po_token_player"]}
+
+    host = cfg.get("INNERTUBE_HOST") or "www.youtube.com"
+    cabecalhos = {
+        "Content-Type": "application/json",
+        "X-YouTube-Client-Name": str(cfg.get("INNERTUBE_CONTEXT_CLIENT_NAME")),
+        "X-YouTube-Client-Version": cliente.get("clientVersion", ""),
+        "Origin": f"https://{host}",
+    }
+    if cliente.get("userAgent"):
+        cabecalhos["User-Agent"] = cliente["userAgent"]
+    if visitante:
+        cabecalhos["X-Goog-Visitor-Id"] = visitante
+    return f"https://{host}/youtubei/v1/player?prettyPrint=false", corpo, cabecalhos
+
+
+def motivo_da_recusa(resposta, video_id):
+    """Por que a resposta nao serve (texto para o log), ou None se serve."""
+    status = (resposta.get("playabilityStatus") or {})
+    if status.get("status") != "OK":
+        return f"{status.get('status')}: {status.get('reason') or ''}".strip()
+    detalhes = resposta.get("videoDetails") or {}
+    if detalhes.get("videoId") != video_id:
+        return f"resposta de outro video ({detalhes.get('videoId')})"
+    if detalhes.get("isLive") or detalhes.get("isPostLiveDvr"):
+        return "video ao vivo"
+    return None
+
+
+def _mime(formato):
+    return (formato.get("mimeType") or "").split(";")[0].strip()
+
+
+def _codecs(formato):
+    achado = re.search(r'codecs="([^"]+)"', formato.get("mimeType") or "")
+    return achado.group(1) if achado else ""
+
+
+def escolher_formato(resposta, codec):
+    """O formato de audio que o app baixaria, so se vier com URL direta e tamanho; senao None.
+
+    m4a/aac -> m4a pronto (140), opus -> opus pronto (251): sem ele, None, e o proximo
+    cliente (ou o yt-dlp) resolve. Outros codecs (mp3, flac...) serao convertidos de
+    qualquer jeito: vale o melhor audio. DRC so se nao houver o normal.
+    """
+    servem = []
+    for f in (resposta.get("streamingData") or {}).get("adaptiveFormats") or []:
+        if not _mime(f).startswith("audio/") or not f.get("url") or f.get("signatureCipher"):
+            continue
+        if f.get("drmFamilies") or f.get("targetDurationSec") or f.get("type") == "FORMAT_STREAM_TYPE_OTF":
+            continue
+        if not str(f.get("contentLength") or "").isdigit():
+            continue
+        pronto = _PRONTO.get(codec)
+        if pronto and _mime(f) != pronto:
+            continue
+        if codec == "opus" and "opus" not in _codecs(f):
+            continue
+        servem.append(f)
+    if not servem:
+        return None
+    return max(servem, key=lambda f: (not f.get("isDrc"), f.get("bitrate") or f.get("averageBitrate") or 0))
+
+
+def _com_pot(url, pot):
+    if not pot:
+        return url
+    partes = urllib.parse.urlsplit(url)
+    consulta = urllib.parse.parse_qsl(partes.query, keep_blank_values=True)
+    consulta = [(k, v) for k, v in consulta if k != "pot"] + [("pot", pot)]
+    return urllib.parse.urlunsplit(partes._replace(query=urllib.parse.urlencode(consulta)))
+
+
+def montar_info(resposta, formato, user_agent, pot):
+    """Info no formato que o YoutubeDL.process_ie_result aceita, com um formato so.
+
+    Campos do formato iguais aos do process_format_stream do yt-dlp (container m4a_dash
+    faz o download._corrigir_m4a_dash rodar o FixupM4a); o pot vai na URL como o yt-dlp faz.
+    """
+    detalhes = resposta.get("videoDetails") or {}
+    video_id = detalhes.get("videoId")
+    mime = _mime(formato)
+    ext = {"audio/mp4": "m4a", "audio/webm": "webm"}.get(mime, mime.split("/")[-1])
+    acodec = _codecs(formato) or "unknown"
+    taxa = formato.get("averageBitrate") or formato.get("bitrate")
+    miniaturas = [
+        {"url": t["url"], "width": t.get("width"), "height": t.get("height")}
+        for t in (detalhes.get("thumbnail") or {}).get("thumbnails") or [] if t.get("url")
+    ]
+    maior = max(miniaturas, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0), default=None)
+    item = {
+        "format_id": str(formato["itag"]),
+        "url": _com_pot(formato["url"], pot),
+        "ext": ext,
+        "acodec": acodec,
+        "vcodec": "none",
+        "container": f"{ext}_dash",
+        "protocol": "https",
+        "filesize": int(formato["contentLength"]),
+        "tbr": taxa / 1000 if taxa else None,
+        "abr": taxa / 1000 if taxa else None,
+        "asr": int(formato["audioSampleRate"]) if str(formato.get("audioSampleRate") or "").isdigit() else None,
+        "audio_channels": formato.get("audioChannels"),
+        "http_headers": {"User-Agent": user_agent} if user_agent else {},
+    }
+    autor = detalhes.get("author")
+    duracao = str(detalhes.get("lengthSeconds") or "")
+    return {
+        "id": video_id,
+        "title": detalhes.get("title"),
+        "duration": int(duracao) if duracao.isdigit() else None,
+        "uploader": autor,
+        "channel": autor,
+        "channel_id": detalhes.get("channelId"),
+        "thumbnails": miniaturas,
+        "thumbnail": maior["url"] if maior else None,
+        "webpage_url": f"https://www.youtube.com/watch?v={video_id}",
+        "original_url": f"https://www.youtube.com/watch?v={video_id}",
+        "extractor": "youtube",
+        "extractor_key": "Youtube",
+        "live_status": "not_live",
+        "formats": [item],
+    }
+
+
+def _postar(url, corpo, cabecalhos, contexto_ssl=None):
+    pedido = urllib.request.Request(url, data=json.dumps(corpo).encode("utf-8"), headers=cabecalhos, method="POST")
+    with urllib.request.urlopen(pedido, timeout=_TEMPO_LIMITE, context=contexto_ssl) as resposta:
+        return json.loads(resposta.read().decode("utf-8"))
+
+
+def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl=None):
+    """Tenta os clientes de ordem_dos_clientes ate um devolver o audio com URL pronta.
+
+    Devolve a info para o process_ie_result, ou None (motivo de cada cliente no log de debug).
+    """
+    if not video_id or not clientes:
+        return None
+    credencial = credencial or {}
+    postar = postar or (lambda url, corpo, cab: _postar(url, corpo, cab, contexto_ssl))
+    ordem = ordem_dos_clientes(clientes, credencial)
+    ChaquopyLogger.debug(
+        f"Caminho rapido {video_id}: clientes {ordem}, gvs={resumo_do_token(credencial.get('po_token_gvs'))}, "
+        f"player={resumo_do_token(credencial.get('po_token_player'))}", category="NETWORK")
+    for nome in ordem:
+        cfg = clientes[nome]
+        try:
+            url, corpo, cabecalhos = montar_pedido(cfg, video_id, credencial)
+            resposta = postar(url, corpo, cabecalhos)
+        except Exception as e:
+            ChaquopyLogger.debug(f"Caminho rapido {nome}: pedido falhou ({type(e).__name__}: {e})", category="NETWORK")
+            continue
+        motivo = motivo_da_recusa(resposta if isinstance(resposta, dict) else {}, video_id)
+        if motivo:
+            ChaquopyLogger.debug(f"Caminho rapido {nome}: {motivo}", category="NETWORK")
+            continue
+        formato = escolher_formato(resposta, codec)
+        if not formato:
+            ChaquopyLogger.debug(f"Caminho rapido {nome}: nenhum audio {codec} com URL direta", category="NETWORK")
+            continue
+        try:
+            info = montar_info(resposta, formato, cfg["INNERTUBE_CONTEXT"].get("client", {}).get("userAgent"),
+                               _pot_para(cfg, credencial))
+        except Exception as e:
+            ChaquopyLogger.debug(f"Caminho rapido {nome}: resposta estranha ({e})", category="NETWORK")
+            continue
+        ChaquopyLogger.info(f"Caminho rapido: {nome} deu o formato {formato['itag']}", category="NETWORK")
+        return info
+    return None
+
+
+def argumentos_do_extrator(credencial, clientes):
+    """extractor_args para a volta ao yt-dlp: {"youtube": {"po_token": [...], "visitor_data": [...]}}.
+
+    Formato documentado do yt-dlp: "CLIENTE.CONTEXTO+TOKEN". Token so para o cliente cuja
+    politica o pede (o yt-dlp usa o token do config sempre que o acha, mesmo onde nao pede).
+    Nunca player_client: quem escolhe o cliente continua sendo o yt-dlp (ver CLAUDE.md).
+    """
+    if not credencial:
+        return {}
+    tokens = []
+    for nome, cfg in clientes.items():
+        if nome.startswith("_") or not isinstance(cfg, dict):
+            continue
+        if credencial.get("po_token_gvs") and _pede(_politica_gvs_https(cfg)):
+            tokens.append(f"{nome}.gvs+{credencial['po_token_gvs']}")
+        if _usa_token_de_player(cfg, credencial):
+            tokens.append(f"{nome}.player+{credencial['po_token_player']}")
+    argumentos = {}
+    if tokens:
+        argumentos["po_token"] = tokens
+    if credencial.get("visitor_data"):
+        argumentos["visitor_data"] = [credencial["visitor_data"]]
+    return {"youtube": argumentos} if argumentos else {}

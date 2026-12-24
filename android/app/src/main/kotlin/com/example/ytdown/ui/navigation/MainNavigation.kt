@@ -22,6 +22,9 @@ fun MainNavigation(
 ) {
     // Vive enquanto a Activity vive: trocar de aba não pode apagar a página nem o histórico
     val navegador = rememberNavegadorRetido()
+    val irPara = { rota: String -> navController.navigate(rota) }
+    val voltar: () -> Unit = { navController.popBackStack() }
+    val abrirPlayer = { irPara(Screen.Player.route) }
     // "Abrir com YTDown" num arquivo de audio: a musica ja comecou, mostra o player.
     LaunchedEffect(Unit) {
         AberturaDoPlayer.fluxo.collect {
@@ -36,16 +39,16 @@ fun MainNavigation(
         composable(Screen.Home.route) {
             HomeScreen(
                 viewModel = viewModel,
-                onNavigateToPlaylistSelection = { navController.navigate(Screen.PlaylistSelection.route) },
-                onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                onNavigateToPlaylistSelection = { irPara(Screen.PlaylistSelection.route) },
+                onNavigateToSettings = { irPara(Screen.Settings.route) }
             )
         }
         composable(Screen.Downloads.route) {
             DownloadListScreen(
                 viewModel = viewModel,
                 playbackViewModel = playbackViewModel,
-                onNavigateToBrowser = { navController.navigate(Screen.Browser.route) },
-                onNavigateToPlayer = { navController.navigate(Screen.Player.route) }
+                onNavigateToBrowser = { irPara(Screen.Browser.route) },
+                onNavigateToPlayer = abrirPlayer
             )
         }
         composable(Screen.Library.route) {
@@ -54,9 +57,9 @@ fun MainNavigation(
                 systemViewModel = systemViewModel,
                 playbackViewModel = playbackViewModel,
                 libraryViewModel = hiltViewModel<LibraryViewModel>(),
-                onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
-                onNavigateToDetail = { id -> navController.navigate(Screen.PlaylistDetail.createRoute(id)) },
-                onNavigateToPlaylist = { id -> navController.navigate(Screen.PlaylistById.createRoute(id)) }
+                onNavigateToPlayer = abrirPlayer,
+                onNavigateToDetail = { id -> irPara(Screen.PlaylistDetail.createRoute(id)) },
+                onNavigateToPlaylist = { id -> irPara(Screen.PlaylistById.createRoute(id)) }
             )
         }
         composable(Screen.Browser.route) {
@@ -64,37 +67,27 @@ fun MainNavigation(
             BrowserScreen(navegador = navegador, onUrlRequest = { videoUrl ->
                 viewModel.onUrlInputChanged(videoUrl.value)
                 viewModel.fetchVideoDetails(context, videoUrl)
-                navController.navigate(Screen.Home.route)
+                irPara(Screen.Home.route)
             })
         }
         composable(Screen.Player.route) {
-            PlayerFullScreen(
-                viewModel = playbackViewModel,
-                onClose = { navController.popBackStack() },
-                onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) }
-            )
+            PlayerFullScreen(viewModel = playbackViewModel, onClose = voltar, onNavigateToEqualizer = { irPara(Screen.Equalizer.route) })
         }
         composable(Screen.PlaylistSelection.route) {
-            PlaylistSelectionScreen(
-                viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-                onFinish = { navController.navigate(Screen.Downloads.route) }
-            )
+            PlaylistSelectionScreen(viewModel = viewModel, onBack = voltar, onFinish = { irPara(Screen.Downloads.route) })
         }
         composable(Screen.Settings.route) {
             SettingsScreen(
                 viewModel = systemViewModel,
-                onBack = { navController.popBackStack() },
-                onNavigateToDiagnostics = { navController.navigate(Screen.Diagnostics.route) },
-                onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) }
+                onBack = voltar,
+                onNavigateToDiagnostics = { irPara(Screen.Diagnostics.route) },
+                onNavigateToEqualizer = { irPara(Screen.Equalizer.route) }
             )
         }
         composable(Screen.Equalizer.route) {
-            EqualizerScreen(viewModel = hiltViewModel<EqualizerViewModel>(), onBack = { navController.popBackStack() })
+            EqualizerScreen(viewModel = hiltViewModel<EqualizerViewModel>(), onBack = voltar)
         }
-        composable(Screen.Diagnostics.route) {
-            DownloadDiagnosticsScreen(onBack = { navController.popBackStack() })
-        }
+        composable(Screen.Diagnostics.route) { DownloadDiagnosticsScreen(onBack = voltar) }
         // Mesma tela para o grupo da biblioteca (por nome) e para a playlist criada (por id)
         listOf(Screen.PlaylistDetail to false, Screen.PlaylistById to true).forEach { (tela, isPlaylistId) ->
             composable(
@@ -106,8 +99,8 @@ fun MainNavigation(
                     viewModel = viewModel,
                     systemViewModel = systemViewModel,
                     playbackViewModel = playbackViewModel,
-                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
-                    onBack = { navController.popBackStack() },
+                    onNavigateToPlayer = abrirPlayer,
+                    onBack = voltar,
                     isPlaylistId = isPlaylistId,
                 )
             }

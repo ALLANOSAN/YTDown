@@ -118,24 +118,15 @@ fun DownloadOptionsBottomSheet(
             Text("Formato", color = Color.White, fontWeight = FontWeight.Bold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 items(formatosDoTipo) { format ->
-                    FilterChip(
-                        selected = state.selectedFormat == format,
-                        onClick = {
-                            viewModel.onFormatSelected(format)
-                            // lossless só para flac/wav — volta para 320 nos outros
-                            if (format == "wav" || format == "flac") {
-                                viewModel.onQualitySelected("lossless")
-                            } else if (state.selectedQuality == "lossless") {
-                                viewModel.onQualitySelected("320")
-                            }
-                        },
-                        label = { Text(format.uppercase()) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = YTDownPurple,
-                            labelColor = Color.White,
-                            selectedLabelColor = Color.White,
-                        ),
-                    )
+                    ChipDeOpcao(format.uppercase(), state.selectedFormat == format) {
+                        viewModel.onFormatSelected(format)
+                        // lossless só para flac/wav — volta para 320 nos outros
+                        if (format == "wav" || format == "flac") {
+                            viewModel.onQualitySelected("lossless")
+                        } else if (state.selectedQuality == "lossless") {
+                            viewModel.onQualitySelected("320")
+                        }
+                    }
                 }
             }
 
@@ -145,18 +136,11 @@ fun DownloadOptionsBottomSheet(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 items(if (isAudio) state.audioBitrates else state.videoResolutions) { quality ->
                     val isLossless = quality == "lossless"
-                    FilterChip(
-                        selected = state.selectedQuality == quality,
-                        enabled = !(isLossless && state.selectedFormat != "flac" && state.selectedFormat != "wav"),
-                        onClick = { viewModel.onQualitySelected(quality) },
-                        label = { Text(if (isAudio && !isLossless) "${quality}kbps" else quality.uppercase()) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = YTDownPurple,
-                            labelColor = Color.White,
-                            selectedLabelColor = Color.White,
-                            disabledLabelColor = Color.Gray,
-                        ),
-                    )
+                    ChipDeOpcao(
+                        texto = if (isAudio && !isLossless) "${quality}kbps" else quality.uppercase(),
+                        selecionado = state.selectedQuality == quality,
+                        habilitado = !(isLossless && state.selectedFormat != "flac" && state.selectedFormat != "wav"),
+                    ) { viewModel.onQualitySelected(quality) }
                 }
             }
 
@@ -209,6 +193,22 @@ private fun CampoDeMetadado(
             unfocusedBorderColor = Color.DarkGray,
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
+        ),
+    )
+}
+
+@Composable
+private fun ChipDeOpcao(texto: String, selecionado: Boolean, habilitado: Boolean = true, onClick: () -> Unit) {
+    FilterChip(
+        selected = selecionado,
+        enabled = habilitado,
+        onClick = onClick,
+        label = { Text(texto) },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = YTDownPurple,
+            labelColor = Color.White,
+            selectedLabelColor = Color.White,
+            disabledLabelColor = Color.Gray,
         ),
     )
 }

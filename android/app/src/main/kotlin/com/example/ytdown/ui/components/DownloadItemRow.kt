@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -114,23 +116,20 @@ fun DownloadItemRow(
                         acao()
                     }
                 }
-                DropdownMenuItem(
-                    text = { Text("Exportar para Downloads") },
-                    onClick = fecharE(onExport),
-                    leadingIcon = { Icon(Icons.Default.SaveAlt, null) },
-                )
-                DropdownMenuItem(
-                    text = { Text("Editar Metadados") },
-                    onClick = fecharE(onEditMetadata),
-                    leadingIcon = { Icon(Icons.Default.Edit, null) },
-                )
+                ItemDoDropdown("Exportar para Downloads", Icons.Default.SaveAlt, fecharE(onExport))
+                ItemDoDropdown("Editar Metadados", Icons.Default.Edit, fecharE(onEditMetadata))
                 HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text("Excluir", color = Color.Red) },
-                    onClick = fecharE(onDelete),
-                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color.Red) },
-                )
+                ItemDoDropdown("Excluir", Icons.Default.Delete, fecharE(onDelete), cor = Color.Red)
             }
         }
     }
+}
+
+@Composable
+private fun ItemDoDropdown(texto: String, icone: ImageVector, onClick: () -> Unit, cor: Color = Color.Unspecified) {
+    DropdownMenuItem(
+        text = { Text(texto, color = cor) },
+        onClick = onClick,
+        leadingIcon = { Icon(icone, null, tint = cor.takeOrElse { LocalContentColor.current }) },
+    )
 }

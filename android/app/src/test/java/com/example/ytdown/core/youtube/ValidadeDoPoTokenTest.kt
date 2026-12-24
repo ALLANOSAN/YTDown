@@ -97,4 +97,23 @@ class ValidadeDoPoTokenTest {
         assertNull(v.emCache("bbbbbbbbbbb", 0))
         assertEquals("PC", v.emCache("ccccccccccc", 0)?.poTokenPlayer)
     }
+
+    @Test
+    fun `depois de uma falha espera antes de tentar de novo`() {
+        val v = ValidadeDoPoToken()
+        assertTrue(v.podeTentar(agoraMs = 0))
+
+        v.registrarFalha(agoraMs = 1_000)
+        assertFalse(v.podeTentar(agoraMs = 1_000 + ValidadeDoPoToken.PAUSA_APOS_FALHA_MS - 1))
+        assertTrue(v.podeTentar(agoraMs = 1_000 + ValidadeDoPoToken.PAUSA_APOS_FALHA_MS))
+    }
+
+    @Test
+    fun `sessao nova apaga a falha`() {
+        val v = ValidadeDoPoToken()
+        v.registrarFalha(agoraMs = 0)
+        v.iniciarSessao("VD", "GVS", agoraMs = 1, segundosDoYouTube = hora)
+
+        assertTrue(v.podeTentar(agoraMs = 2))
+    }
 }

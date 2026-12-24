@@ -311,7 +311,9 @@ class MusicBrainzService internal constructor(
     private suspend fun buscarComRetentativa(url: String): SearchOutcome {
         repeat(MAX_TENTATIVAS) { tentativa ->
             delay(if (tentativa == 0) REQUEST_DELAY_MS else BACKOFF_MS * tentativa)
-            val resposta = runCatching { http.get(url) }.getOrNull() ?: return@repeat
+            // Rede caiu (excecao): sem resposta ja, como antes da refatoracao. Repetir 5x
+            // levava ~16 s por faixa e o disjuntor so abria depois de ~50 s.
+            val resposta = runCatching { http.get(url) }.getOrNull() ?: return SearchOutcome.RateLimited
             val resultado = parseSearchResponse(resposta.body, resposta.code)
             if (resultado != SearchOutcome.RateLimited) return resultado
         }

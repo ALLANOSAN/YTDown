@@ -54,7 +54,7 @@ constructor(
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YTDown:DownloadLock")
 
     @Suppress("DEPRECATION")
-    private val wifiLock =(context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+    private val wifiLock = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
         .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "YTDown:WiFiLock")
 
     private val progressScope = CoroutineScope(Dispatchers.IO + Job())

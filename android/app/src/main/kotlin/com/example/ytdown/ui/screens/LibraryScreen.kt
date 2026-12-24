@@ -164,16 +164,7 @@ fun LibraryScreen(
         )
     }
 
-    songForPlaylist?.let { song ->
-        PlaylistSelectionDialog(
-            playlists = playlists,
-            onDismiss = { songForPlaylist = null },
-            onSelect = { playlist ->
-                systemViewModel.addTrackToPlaylist(playlist.playlist.id, song.id)
-                songForPlaylist = null
-            }
-        )
-    }
+    songForPlaylist?.let { song -> AdicionarAPlaylistDialog(song, playlists, systemViewModel) { songForPlaylist = null } }
 
     if (showCreatePlaylistDialog) {
         CreatePlaylistDialog(

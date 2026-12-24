@@ -51,8 +51,7 @@ fun PlaylistDetailScreen(
     val playlistName = if (isPlaylistId) playlists.firstOrNull { it.playlist.id == title }?.playlist?.name ?: title else title
 
     val groupItems: List<DownloadItemEntity> = if (isPlaylistId) {
-        val playlistTracks by systemViewModel.getPlaylistTracksFlow(title).collectAsStateWithLifecycle(initialValue = emptyList())
-        playlistTracks
+        systemViewModel.getPlaylistTracksFlow(title).collectAsStateWithLifecycle(initialValue = emptyList()).value
     } else {
         allItems.filter {
             (AgrupamentoDaBiblioteca.pertenceAoGrupo(it.album, title) || AgrupamentoDaBiblioteca.pertenceAoGrupo(it.artist, title)) &&
@@ -121,12 +120,7 @@ fun PlaylistDetailScreen(
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AsyncImage(
-                            model = song.albumArtPath,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Crop
-                        )
+                        Capa(song.albumArtPath, 56.dp)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2)
@@ -181,16 +175,7 @@ fun PlaylistDetailScreen(
         )
     }
 
-    trackForPlaylist?.let { song ->
-        PlaylistSelectionDialog(
-            playlists = playlists,
-            onDismiss = { trackForPlaylist = null },
-            onSelect = { playlist ->
-                systemViewModel.addTrackToPlaylist(playlist.playlist.id, song.id)
-                trackForPlaylist = null
-            }
-        )
-    }
+    trackForPlaylist?.let { song -> AdicionarAPlaylistDialog(song, playlists, systemViewModel) { trackForPlaylist = null } }
 
     edicao?.let { (song, campo) ->
         EditarCampoDialog(

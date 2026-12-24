@@ -105,15 +105,7 @@ fun HomeScreen(
                     placeholder = { Text("https://youtube.com...", color = TextSecondary) },
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)),
                     textStyle = LocalTextStyle.current.copy(color = Color.White),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = SurfaceDark,
-                        unfocusedContainerColor = SurfaceDark,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        cursorColor = Color.White,
-                        focusedLabelColor = Color.White,
-                        unfocusedLabelColor = Color.White
-                    ),
+                    colors = coresDeCampoSemBorda(SurfaceDark),
                     leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null, tint = TextSecondary) },
                     trailingIcon = {
                         if (state.urlInput.isEmpty()) {
@@ -149,10 +141,7 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             if (state.isFetching) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ShimmerItem()
-                    ShimmerItem()
-                }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { repeat(2) { ShimmerItem() } }
             }
 
             // Erro da busca (URL invalida, sem internet, etc.)

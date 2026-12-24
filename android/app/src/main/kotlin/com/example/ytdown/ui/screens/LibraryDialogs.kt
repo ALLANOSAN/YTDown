@@ -19,7 +19,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.core.infrastructure.persistence.PlaylistWithCount
+import com.example.ytdown.ui.SystemViewModel
 import com.example.ytdown.ui.theme.*
 
 @Composable
@@ -137,5 +139,13 @@ fun PlaylistSelectionDialog(
         confirmButton = { BotaoCancelar(onDismiss) }
     )
 }
+
+/** [PlaylistSelectionDialog] que adiciona [song] na playlist tocada e fecha. */
+@Composable
+internal fun AdicionarAPlaylistDialog(song: DownloadItemEntity, playlists: List<PlaylistWithCount>, systemViewModel: SystemViewModel, onFechar: () -> Unit) =
+    PlaylistSelectionDialog(playlists, onDismiss = onFechar) { playlist ->
+        systemViewModel.addTrackToPlaylist(playlist.playlist.id, song.id)
+        onFechar()
+    }
 
 data class EditingMetadata(val name: String, val currentPhoto: String?, val isArtist: Boolean)

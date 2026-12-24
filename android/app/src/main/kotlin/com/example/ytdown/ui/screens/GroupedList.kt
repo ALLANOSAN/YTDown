@@ -13,11 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.example.ytdown.ui.LibraryViewModel
 import com.example.ytdown.ui.components.StaggeredVerticalEntrance
@@ -57,7 +55,7 @@ fun GroupedList(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (artwork != null) {
-                        AsyncImage(model = artwork, contentDescription = null, modifier = Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                        Capa(artwork, 60.dp)
                     } else {
                         Surface(modifier = Modifier.size(60.dp), shape = RoundedCornerShape(8.dp), color = Color(0xFF1A1A1A)) {
                             Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = TextSecondary) }

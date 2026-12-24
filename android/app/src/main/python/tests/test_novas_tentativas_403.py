@@ -16,9 +16,10 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import download  # noqa: E402
+from apoio import YdlDeTeste  # noqa: E402
 
 
-class FakeYDLQueRecusa:
+class FakeYDLQueRecusa(YdlDeTeste):
     """Nas primeiras [recusas] chamadas devolve o video sem gravar o arquivo."""
 
     recusas = 0
@@ -26,12 +27,6 @@ class FakeYDLQueRecusa:
 
     def __init__(self, opts):
         self.opts = opts
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
 
     def prepare_filename(self, info):
         return self.opts["outtmpl"].replace("%(ext)s", "m4a")

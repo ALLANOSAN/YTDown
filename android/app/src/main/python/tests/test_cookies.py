@@ -16,6 +16,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import helpers
+from apoio import YdlDeTeste
 
 
 class TestApplyCookiesFile(unittest.TestCase):
@@ -91,15 +92,9 @@ class TestApplyCookiesFile(unittest.TestCase):
 
         captured = {}
 
-        class FakeYDL:
+        class FakeYDL(YdlDeTeste):
             def __init__(self, opts):
                 captured["opts"] = opts
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
 
             def extract_info(self, *a, **kw):
                 return {"_type": "video", "title": "t", "id": "1", "formats": [], "thumbnail": None}
@@ -133,15 +128,9 @@ class TestApplyCookiesFile(unittest.TestCase):
 
         captured = {}
 
-        class FakeYDL:
+        class FakeYDL(YdlDeTeste):
             def __init__(self, opts):
                 captured["opts"] = opts
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
 
             def extract_info(self, *a, **kw):
                 return None

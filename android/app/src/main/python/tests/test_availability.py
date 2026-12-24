@@ -20,6 +20,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ytdown
+from apoio import YdlDeTeste
 
 # Observado ao vivo via yt-dlp 2026.08.19 (logcat + roda local, 29/09/2026).
 URL_INDISPONIVEL_1 = "https://www.youtube.com/watch?v=m-oPpqsUBQU"
@@ -31,19 +32,13 @@ MENSAGEM_YTDLP_INDISPONIVEL = (
 )
 
 
-class FakeYdl:
+class FakeYdl(YdlDeTeste):
     """Duble minimo do YoutubeDL: so o que o probe usa."""
 
     def __init__(self, comportamento):
         # comportamento: dict url -> ("ok", title) | ("erro", mensagem)
         self._comportamento = comportamento
         self.chamadas = []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
 
     def extract_info(self, url, download=False, process=False):
         self.chamadas.append((url, download, process))

@@ -22,6 +22,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import fetch
+from apoio import YdlDeTeste
 
 ALBUM_URL = (
     "https://www.youtube.com/watch?v=k1Mp96wxFjU"
@@ -65,19 +66,13 @@ def _video_info():
     }
 
 
-class FakeYDL:
+class FakeYDL(YdlDeTeste):
     """Reproduz o comportamento real medido do yt-dlp para cada combinacao."""
 
     captured = {}
 
     def __init__(self, opts):
         FakeYDL.captured["opts"] = opts
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
 
     def extract_info(self, url, download=False, **kw):
         opts = FakeYDL.captured["opts"]
@@ -133,7 +128,7 @@ class TestExpansaoDeLinkCompartilhado(unittest.TestCase):
         self.assertTrue(data["formats"], "vídeo solo precisa expor os formatos")
 
 
-class FakeYDLGravador:
+class FakeYDLGravador(YdlDeTeste):
     """FakeYDL que escreve de verdade no caminho que o outtmpl gerar.
 
     É assim que o bug da sobreposição aparece: o outtmpl do app é um caminho
@@ -147,12 +142,6 @@ class FakeYDLGravador:
     def __init__(self, opts):
         self.opts = opts
         FakeYDLGravador.capturado["opts"] = opts
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
 
     def prepare_filename(self, info):
         return self.opts["outtmpl"].replace("%(ext)s", "m4a")

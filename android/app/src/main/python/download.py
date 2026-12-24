@@ -82,6 +82,9 @@ _TENTATIVAS_DE_DOWNLOAD = 3
 # YouTube limita a velocidade por conexao, e o yt-dlp baixa arquivo comum numa conexao so.
 _PARTES_POR_ARQUIVO = 4
 _MINIMO_PARA_DIVIDIR = 512 * 1024
+# Maior pedido Range: o http_chunk_size que o yt-dlp poe nos formatos do YouTube (10 MiB). O
+# googlevideo estrangula pedido maior (medido em 24/12/2026: 10 MB em 0,2 s; 25 MB a ~34 KB/s).
+_TETO_POR_PEDIDO = 10 * 1024 * 1024
 
 
 def _extrair_e_baixar(ydl, url, partes, ao_progredir, ca_cert=None):
@@ -131,7 +134,8 @@ def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_
         conexoes = partes if formato["filesize"] >= _MINIMO_PARA_DIVIDIR else 1
         if not _baixar_em_partes(formato["url"], formato["http_headers"], formato["filesize"], destino,
                                  partes=conexoes, ao_progredir=ao_progredir, contexto_ssl=contexto,
-                                 disponivel_em=formato.get("available_at")):
+                                 disponivel_em=formato.get("available_at"),
+                                 teto=(formato.get("downloader_options") or {}).get("http_chunk_size")):
             return None
         _corrigir_m4a_dash(ydl, formato, destino)
         if not os.path.exists(destino):
@@ -189,7 +193,7 @@ def _disponivel_em(info):
 
 
 def _alvo_em_partes(info):
-    """Argumentos do _baixar_em_partes (url, cabecalhos, tamanho, disponivel_em) se o formato
+    """Argumentos do _baixar_em_partes (url, cabecalhos, tamanho, disponivel_em, teto) se o formato
     escolhido da para baixar em pedacos, senao None.
 
     So arquivo comum por HTTP(S) com tamanho conhecido: fragmentado (m3u8/dash), video+audio
@@ -201,7 +205,8 @@ def _alvo_em_partes(info):
     if tamanho < _MINIMO_PARA_DIVIDIR:
         return None
     return {"url": info["url"], "cabecalhos": dict(info.get("http_headers") or {}), "tamanho": int(tamanho),
-            "disponivel_em": _disponivel_em(info)}
+            "disponivel_em": _disponivel_em(info),
+            "teto": (info.get("downloader_options") or {}).get("http_chunk_size") or _TETO_POR_PEDIDO}
 
 
 def _esperar_o_anuncio(disponivel_em, relogio, dormir):
@@ -213,23 +218,38 @@ def _esperar_o_anuncio(disponivel_em, relogio, dormir):
         dormir(falta + 1)
 
 
-def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQUIVO, ao_progredir=None, contexto_ssl=None,
-                      disponivel_em=None, relogio=None, dormir=None):
-    """Baixa [url] em [partes] pedidos Range simultaneos direto no [destino]. True se deu certo.
+def _faixas(tamanho, partes, teto):
+    """Faixas (ini, fim) que cobrem [tamanho] bytes: [partes] iguais, mas nenhuma maior que [teto].
 
+    Arquivo pequeno sai em 4 faixas (uma por conexao); arquivo grande sai em N faixas de ate
+    [teto], que as conexoes vao pegando de uma fila.
+    """
+    passo = max(1, min(-(-tamanho // max(1, partes)), teto))
+    return [(ini, min(ini + passo, tamanho) - 1) for ini in range(0, tamanho, passo)]
+
+
+def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQUIVO, ao_progredir=None, contexto_ssl=None,
+                      disponivel_em=None, teto=None, relogio=None, dormir=None):
+    """Baixa [url] em pedidos Range direto no [destino], [partes] conexoes ao mesmo tempo. True se deu certo.
+
+    [teto]: maior pedido Range (o http_chunk_size do yt-dlp, 10 MiB): o googlevideo estrangula
+    pedido maior (medido: 10 MB em 0,2 s; 25 MB a ~34 KB/s, sem terminar em 10 min). O arquivo
+    vira N faixas de ate [teto], numa fila consumida pelas [partes] conexoes.
     [disponivel_em]: available_at do formato; antes dele o googlevideo da 403, entao espera.
 
-    Qualquer problema (servidor sem Range, tamanho diferente, erro de rede) apaga o arquivo e devolve
-    False: quem chama volta para o download normal do yt-dlp.
+    Qualquer problema (servidor sem Range, tamanho diferente, erro de rede) para as outras
+    conexoes, apaga o arquivo e devolve False: quem chama volta para o download normal do yt-dlp.
     """
     import threading
     import urllib.request
     from concurrent.futures import ThreadPoolExecutor
 
-    passo = -(-tamanho // partes)
-    faixas = [(ini, min(ini + passo, tamanho) - 1) for ini in range(0, tamanho, passo)]
-    baixados = [0]
+    faixas = _faixas(tamanho, partes, teto or _TETO_POR_PEDIDO)
+    fila = iter(faixas)
     trava = threading.Lock()
+    # Sinal compartilhado: uma conexao falhou, as outras param no proximo bloco.
+    parar = threading.Event()
+    baixados = [0]
     ultimo = [-1]
 
     def avisar(n):
@@ -240,6 +260,10 @@ def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQU
                 ultimo[0] = pct
                 ao_progredir(pct)
 
+    def proxima():
+        with trava:
+            return next(fila, None)
+
     def baixar_faixa(ini, fim):
         pedido = urllib.request.Request(url, headers={**cabecalhos, "Range": f"bytes={ini}-{fim}"})
         with urllib.request.urlopen(pedido, timeout=60, context=contexto_ssl) as resposta, open(destino, "r+b") as f:
@@ -248,6 +272,8 @@ def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQU
             f.seek(ini)
             restante = fim - ini + 1
             while restante > 0:
+                if parar.is_set():
+                    raise IOError("outra conexao falhou")
                 bloco = resposta.read(min(256 * 1024, restante))
                 if not bloco:
                     raise IOError("conexao terminou antes do fim da parte")
@@ -255,13 +281,27 @@ def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQU
                 restante -= len(bloco)
                 avisar(len(bloco))
 
+    def conexao():
+        try:
+            while not parar.is_set():
+                faixa = proxima()
+                if faixa is None:
+                    return
+                baixar_faixa(*faixa)
+        except Exception:
+            parar.set()
+            raise
+
     try:
         _esperar_o_anuncio(disponivel_em, relogio or time.time, dormir or time.sleep)
         with open(destino, "wb") as f:
             f.truncate(tamanho)
-        with ThreadPoolExecutor(max_workers=len(faixas)) as executor:
-            for futuro in [executor.submit(baixar_faixa, ini, fim) for ini, fim in faixas]:
-                futuro.result()
+        conexoes = max(1, min(partes, len(faixas)))
+        with ThreadPoolExecutor(max_workers=conexoes) as executor:
+            futuros = [executor.submit(conexao) for _ in range(conexoes)]
+        erros = [f.exception() for f in futuros if f.exception()]
+        if erros:
+            raise erros[0]
         return os.path.getsize(destino) == tamanho
     except Exception as e:
         ChaquopyLogger.debug(f"Download em partes desistiu ({e}); usando o normal do yt-dlp", category="FLOW")

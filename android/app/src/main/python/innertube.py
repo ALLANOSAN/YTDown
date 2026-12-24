@@ -23,6 +23,9 @@ import urllib.request
 from logger import ChaquopyLogger
 
 _TEMPO_LIMITE = 15
+# O http_chunk_size que o yt-dlp poe em todo formato https do YouTube (CHUNK_SIZE = 10 << 20,
+# local em _video.py): o googlevideo estrangula pedido Range maior.
+_TETO_POR_PEDIDO = 10 << 20
 _ID_DO_VIDEO = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([0-9A-Za-z_-]{11})(?![0-9A-Za-z_-])")
 # Formato que ja vem pronto em cada codec, a mesma preferencia de download._formato_de_audio.
 _PRONTO = {"m4a": "audio/mp4", "aac": "audio/mp4", "opus": "audio/webm"}
@@ -291,6 +294,7 @@ def montar_info(resposta, formato, user_agent, pot, disponivel_em=None):
         "asr": int(formato["audioSampleRate"]) if str(formato.get("audioSampleRate") or "").isdigit() else None,
         "audio_channels": formato.get("audioChannels"),
         "http_headers": {"User-Agent": user_agent} if user_agent else {},
+        "downloader_options": {"http_chunk_size": _TETO_POR_PEDIDO},
     }
     if disponivel_em:
         item["available_at"] = disponivel_em

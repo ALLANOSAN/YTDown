@@ -286,6 +286,8 @@ class TestInfo(unittest.TestCase):
         self.assertEqual(f["filesize"], int(self.formato["contentLength"]))
         self.assertEqual(f["http_headers"], {"User-Agent": "UA/1"})
         self.assertEqual(f["url"], self.formato["url"])
+        # Igual ao yt-dlp: o googlevideo estrangula Range maior que 10 MiB.
+        self.assertEqual(f["downloader_options"], {"http_chunk_size": 10 * 1024 * 1024})
 
     def test_token_gvs_vai_como_pot_na_url(self):
         f = innertube.montar_info(self.resposta, self.formato, "UA/1", pot="R1ZT+/=")["formats"][0]

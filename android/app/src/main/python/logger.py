@@ -39,18 +39,6 @@ class ChaquopyLogger:
         if exc_info:
             traceback.print_exc()
 
-    @staticmethod
-    def network(message):
-        ChaquopyLogger._log("D", message, "NETWORK")
-
-    @staticmethod
-    def storage(message):
-        ChaquopyLogger._log("D", message, "STORAGE")
-
-    @staticmethod
-    def download(message):
-        ChaquopyLogger._log("D", message, "DOWNLOAD")
-
 
 def log_failure(error, stage, **extra):
     """Gera o payload de falha e loga o erro."""

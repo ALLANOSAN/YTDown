@@ -27,13 +27,13 @@ def _salvar_mp4(audio, fileobj):
         audio.save()
 
 
-def _gravador_por_extensao(filepath):
+def _gravar_pela_extensao(filepath, *campos, **kwargs):
     lower = filepath.lower()
     if lower.endswith(".mp3"):
-        return _write_mp3_id3_tags
+        return _write_mp3_id3_tags(filepath, *campos, **kwargs)
     if lower.endswith((".m4a", ".mp4")):
-        return _write_mp4_m4a_tags
-    return None
+        return _write_mp4_m4a_tags(filepath, *campos, **kwargs)
+    return json.dumps(_NAO_SUPORTADO)
 
 
 def _force_metadata_with_mutagen(
@@ -41,10 +41,7 @@ def _force_metadata_with_mutagen(
     year=None, track_number=None, disc_number=None
 ):
     """Grava as tags com o gravador da extensão, mesmo se o arquivo já tiver."""
-    gravar = _gravador_por_extensao(filepath)
-    if gravar is None:
-        return json.dumps(_NAO_SUPORTADO)
-    return gravar(filepath, title, artist, album, thumbnail_url, lyrics, year, track_number, disc_number)
+    return _gravar_pela_extensao(filepath, title, artist, album, thumbnail_url, lyrics, year, track_number, disc_number)
 
 
 def rewrite_file_metadata(
@@ -56,12 +53,8 @@ def rewrite_file_metadata(
     `filepath` so diz o formato pela extensao — ver rewrite_file_metadata_fd.
     """
     try:
-        gravar = _gravador_por_extensao(filepath)
-        if gravar is None:
-            return json.dumps(_NAO_SUPORTADO)
-        return gravar(
-            filepath, title, artist, album, artwork_url, lyrics, year, track_number, disc_number,
-            fileobj=fileobj,
+        return _gravar_pela_extensao(
+            filepath, title, artist, album, artwork_url, lyrics, year, track_number, disc_number, fileobj=fileobj
         )
     except Exception as e:
         return json.dumps(_failure_payload(str(e), stage="rewrite_file_metadata"))
@@ -128,21 +121,15 @@ def _write_mp3_id3_tags(
 
 def _remover_cabecalho_id3(filepath, fileobj=None):
     """Tira o header ID3 (10 bytes + tamanho syncsafe) e deixa so o audio."""
-    def cortar(f):
-        size = 0
-        for b in f.read(10)[6:10]:
-            size = (size << 7) | b
-        f.seek(10 + size)
-        return f.read()
-
     if fileobj is None:
-        with open(filepath, "rb") as f:
-            audio = cortar(f)
-        with open(filepath, "wb") as f:
-            f.write(audio)
-        return
+        with open(filepath, "r+b") as f:
+            return _remover_cabecalho_id3(filepath, f)
     fileobj.seek(0)
-    audio = cortar(fileobj)
+    size = 0
+    for b in fileobj.read(10)[6:10]:
+        size = (size << 7) | b
+    fileobj.seek(10 + size)
+    audio = fileobj.read()
     fileobj.seek(0)
     fileobj.write(audio)
     fileobj.truncate()
@@ -178,9 +165,8 @@ def _completar_mp4(filepath, fileobj, year, track_number, disc_number):
         atual = (tags.get(chave) or [(0, 0)])[0]
         if numero and not (atual and atual[0]):
             novos[chave] = [(numero, 0)]
-    for chave, valor in novos.items():
-        audio[chave] = valor
     if novos:
+        tags.update(novos)
         _salvar_mp4(audio, fileobj)
     return bool(novos)
 

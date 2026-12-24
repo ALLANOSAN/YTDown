@@ -7,6 +7,9 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
 _MAX_THUMBNAIL_BYTES = 6 * 1024 * 1024
+_USER_AGENT_DO_NAVEGADOR = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
 
 
 def _failure_payload(error, stage, retryable=False, **extra):
@@ -18,19 +21,9 @@ def _failure_payload(error, stage, retryable=False, **extra):
 
 
 _RETRY_TOKENS = (
-    "timeout",
-    "timed out",
-    "temporarily unavailable",
-    "temporary failure",
-    "connection reset",
-    "connection aborted",
-    "connection refused",
-    "remote end closed",
-    "network is unreachable",
-    "name or service not known",
-    "too many requests",
-    "429",
-    "503",
+    "timeout", "timed out", "temporarily unavailable", "temporary failure", "connection reset",
+    "connection aborted", "connection refused", "remote end closed", "network is unreachable",
+    "name or service not known", "too many requests", "429", "503",
 )
 
 
@@ -85,8 +78,6 @@ def _extract_info_with_retry(ydl, url, *, download, attempts=2, backoff_seconds=
 
 
 def _parse_iso_datetime(value):
-    if not value:
-        return None
     try:
         return datetime.fromisoformat(str(value))
     except Exception:
@@ -111,16 +102,8 @@ def _strip_generated_suffix(value):
 
 
 _ROTULOS_DESCONHECIDOS = {
-    "",
-    "unknown",
-    "unknown artist",
-    "desconhecido",
-    "artista desconhecido",
-    "sem artista",
-    "sem título",
-    "sem titulo",
-    "videoplayback",
-    "n/a",
+    "", "unknown", "unknown artist", "desconhecido", "artista desconhecido", "sem artista",
+    "sem título", "sem titulo", "videoplayback", "n/a",
 }
 
 
@@ -193,9 +176,7 @@ def _is_pure_playlist_url(url):
     True para /playlist?list=X, sem vídeo. Esse formato ignora noplaylist=True e
     o yt-dlp expande as N faixas, que se sobrescreveriam no output_path único.
     """
-    if not _extrair_id_da_playlist(url):
-        return False
-    return not any(parse_qs(urlparse(url).query).get("v") or [])
+    return bool(_extrair_id_da_playlist(url)) and not any(parse_qs(urlparse(url).query).get("v") or [])
 
 
 def _should_expand_playlist(url):
@@ -219,19 +200,22 @@ def _map_fetch_video_info_error_message(error_msg):
     return next((msg for trecho, msg in _MENSAGENS_DE_ERRO_DO_FETCH if trecho in normalized), normalized)
 
 
+_PNG = b"\x89PNG\r\n\x1a\n"
+_MIME_POR_EXTENSAO = ((".png", "image/png"), (".webp", "image/webp"), (".jpg", "image/jpeg"), (".jpeg", "image/jpeg"))
+
+
+def _e_webp(data):
+    return data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+
+
 def _guess_image_mime(url, data):
     lowered = (url or "").lower()
-    if lowered.endswith(".png"):
+    pela_extensao = next((mime for ext, mime in _MIME_POR_EXTENSAO if lowered.endswith(ext)), None)
+    if pela_extensao:
+        return pela_extensao
+    if data.startswith(_PNG):
         return "image/png"
-    if lowered.endswith(".webp"):
-        return "image/webp"
-    if lowered.endswith((".jpg", ".jpeg")):
-        return "image/jpeg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        return "image/webp"
-    return "image/jpeg"
+    return "image/webp" if _e_webp(data) else "image/jpeg"
 
 
 def _looks_like_image(data):
@@ -242,10 +226,7 @@ def _looks_like_image(data):
     """
     if not data or len(data) < 12:
         return False
-    return (
-        data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a", b"BM"))  # JPEG, PNG, GIF, BMP
-        or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")
-    )
+    return data.startswith((b"\xff\xd8\xff", _PNG, b"GIF87a", b"GIF89a", b"BM")) or _e_webp(data)  # JPEG, PNG, GIF, BMP
 
 
 def _read_local_bytes(local_path):
@@ -325,8 +306,6 @@ def _apply_cookies_file(ydl_opts, app_files_dir):
     if not app_files_dir:
         return
     cookies_path = os.path.join(app_files_dir, "cookies.txt")
-    if not os.path.isfile(cookies_path):
-        return
     try:
         with open(cookies_path, "rb") as f:
             head = f.read(1024)

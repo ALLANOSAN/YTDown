@@ -65,15 +65,6 @@ def _resolve_preferred_audio_quality(quality, desired_codec):
     return quality_str if quality_str.isdigit() else "192"
 
 
-def _resolve_video_container(selected_format):
-    return selected_format if selected_format in {"mp4", "mkv", "webm"} else "mp4"
-
-
-def _resolve_video_height(quality):
-    height = str(quality).replace("p", "")
-    return height if height.isdigit() else "1080"
-
-
 # Áudio que o YouTube já entrega pronto em cada formato. "bestaudio" escolhe o Opus
 # (251) mesmo com o M4A (140) disponível, e o ffmpeg reconvertia a música inteira
 # (medido: ~4,5 s por faixa de 3:23, contra ~0,2 s só copiando). Sem ela, o melhor áudio.
@@ -120,8 +111,10 @@ def _build_audio_download_options(ydl_opts, selected_format, quality, has_ffmpeg
 
 
 def _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg):
-    desired_container = _resolve_video_container(selected_format)
-    height = _resolve_video_height(quality)
+    desired_container = selected_format if selected_format in {"mp4", "mkv", "webm"} else "mp4"
+    height = str(quality).replace("p", "")
+    if not height.isdigit():
+        height = "1080"
     ChaquopyLogger.debug(f"Configurando Vídeo: Altura={height}, Container={desired_container}", category="DOWNLOAD")
 
     if has_ffmpeg:
@@ -143,14 +136,8 @@ def _build_download_options(ydl_opts, format_type, selected_format, quality, has
 def _resolve_downloaded_files(ydl, entries, format_type):
     # Par (filepath, info): fica alinhado com a entry válida mesmo quando entries
     # contém None (vídeos indisponíveis).
-    files = []
-    for entry in entries or []:
-        if not entry:
-            continue
-        filepath = _find_downloaded_file(ydl.prepare_filename(entry), format_type)
-        if filepath and os.path.exists(filepath):
-            files.append((filepath, entry))
-    return files
+    pares = ((_find_downloaded_file(ydl.prepare_filename(entry), format_type), entry) for entry in entries or [] if entry)
+    return [(filepath, entry) for filepath, entry in pares if filepath and os.path.exists(filepath)]
 
 
 def _apply_tags_to_files(files_with_info, artist, album, artwork_url):
@@ -220,9 +207,9 @@ def download_video(
                     progress_data["percent"] = int(float(d["_percent_str"].replace("%", "").strip()))
                 except Exception:
                     pass
-            speed = d.get("_speed_str", "N/A")
-            eta = d.get("_eta_str", "N/A")
-            ChaquopyLogger.download(f"⬇️ {progress_data['percent']}% | Velocidade: {speed} | ETA: {eta}")
+            ChaquopyLogger.debug(
+                f"⬇️ {progress_data['percent']}% | Velocidade: {d.get('_speed_str', 'N/A')} | ETA: {d.get('_eta_str', 'N/A')}"
+            )
 
         if d["status"] == "finished":
             progress_data["percent"] = 100
@@ -264,7 +251,7 @@ def download_video(
         cacert_path = next((p for p in candidatos if os.path.isfile(p)), None)
         if cacert_path:
             ydl_opts["ca_cert"] = cacert_path
-            ChaquopyLogger.network(f"🔐 CA bundle configurado: {cacert_path}")
+            ChaquopyLogger.debug(f"🔐 CA bundle configurado: {cacert_path}", category="NETWORK")
 
     if has_ffmpeg:
         _ffmpeg_options(ydl_opts, native_lib_dir, app_files_dir, ffmpeg_bin)
@@ -311,17 +298,15 @@ def download_video(
 
             # Valores de reserva: se _resolve_metadata levantar, o retorno ainda
             # precisa deles (antes era NameError e o download já feito virava falha).
-            resolved_title = (title or "").strip() or downloaded_info.get("title")
+            titulo_editado = (title or "").strip()
+            resolved_title = titulo_editado or downloaded_info.get("title")
             resolved_artist, resolved_album = artist, album
             tags_injected = False
             try:
                 ChaquopyLogger.info("🎨 Iniciando injeção de metadados e capa...", category="FLOW")
                 # Título editado no app tem prioridade; vazio cai no do YouTube.
                 resolved_title, resolved_artist, resolved_album = _resolve_metadata(
-                    (title or "").strip() or downloaded_info.get("title", "Sem título"),
-                    artist,
-                    album,
-                    downloaded_info,
+                    titulo_editado or downloaded_info.get("title", "Sem título"), artist, album, downloaded_info
                 )
                 ChaquopyLogger.debug(f"📝 Aplicando: {resolved_title} | Artista: {resolved_artist}", category="FLOW")
                 tags_injected = _force_metadata_with_mutagen(
@@ -375,10 +360,10 @@ def _find_downloaded_file(orig_filename, format_type):
 
     base_name = os.path.splitext(orig_filename)[0]
     dir_name = os.path.dirname(orig_filename)
-    if format_type == "audio":
-        extensions = [".m4a", ".webm", ".mp3", ".flac", ".wav", ".aac", ".ogg", ".opus"]
-    else:
-        extensions = [".mp4", ".mkv", ".webm", ".avi"]
+    extensions = (
+        (".m4a", ".webm", ".mp3", ".flac", ".wav", ".aac", ".ogg", ".opus") if format_type == "audio"
+        else (".mp4", ".mkv", ".webm", ".avi")
+    )
 
     for ext in extensions:
         if os.path.exists(base_name + ext):

@@ -8,18 +8,13 @@ from helpers import (
     _is_retryable_network_error,
     _map_fetch_video_info_error_message,
     _should_expand_playlist,
+    _USER_AGENT_DO_NAVEGADOR,
 )
 
 # Chave no JSON -> chave do formato no yt-dlp.
 _CAMPOS_DE_FORMATO = {
-    "format_id": "format_id",
-    "ext": "ext",
-    "height": "height",
-    "note": "format_note",
-    "vcodec": "vcodec",
-    "acodec": "acodec",
-    "filesize": "filesize",
-    "tbr": "tbr",
+    "format_id": "format_id", "ext": "ext", "height": "height", "note": "format_note",
+    "vcodec": "vcodec", "acodec": "acodec", "filesize": "filesize", "tbr": "tbr",
 }
 
 
@@ -51,9 +46,7 @@ def fetch_video_info(url, app_files_dir=None):
         "socket_timeout": 20,
         "retries": 2,
         "fragment_retries": 3,
-        "http_headers": {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        },
+        "http_headers": {"User-Agent": _USER_AGENT_DO_NAVEGADOR},
         # Sem player_client forçado: forçar ["android", "web"] fazia toda busca
         # falhar com "Requested format is not available" (sem PO token).
     }
@@ -66,7 +59,7 @@ def fetch_video_info(url, app_files_dir=None):
             if info is None:
                 return json.dumps({"success": False, "error": "Não foi possível obter informações do vídeo"})
 
-            is_playlist = info.get("_type", "video") == "playlist"
+            is_playlist = info.get("_type") == "playlist"
             if is_playlist:
                 entries = [
                     _resumo(entry, entry.get("webpage_url") or entry.get("url")

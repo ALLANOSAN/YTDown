@@ -1,4 +1,7 @@
 import os
+import threading
+import tempfile
+import shutil
 import re
 import time
 from datetime import datetime
@@ -312,5 +315,14 @@ def _apply_cookies_file(ydl_opts, app_files_dir):
     except OSError:
         return
     # O yt-dlp exige exatamente "# Netscape HTTP Cookie File" como primeira linha.
-    if head.startswith(b"# Netscape HTTP Cookie File"):
-        ydl_opts["cookiefile"] = cookies_path
+    if not head.startswith(b"# Netscape HTTP Cookie File"):
+        return
+    # O yt-dlp regrava o cookiefile ao fechar. Em 24/12/2026 ele gravou por cima do importado a
+    # versao sem os cookies de login (5 -> 2) e a conta deixou de valer: ele recebe uma copia,
+    # uma por thread (downloads em paralelo), sobrescrita a cada uso.
+    copia = os.path.join(tempfile.gettempdir(), f"ytdown_cookies_{os.getpid()}_{threading.get_ident()}.txt")
+    try:
+        shutil.copyfile(cookies_path, copia)
+    except OSError:
+        return
+    ydl_opts["cookiefile"] = copia

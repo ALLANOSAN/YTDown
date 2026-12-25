@@ -34,9 +34,27 @@ class TestApplyCookiesFile(unittest.TestCase):
         helpers._apply_cookies_file(opts, pasta or self.tmpdir)
         return opts
 
+    def _assert_copia_de(self, opts, path):
+        """O yt-dlp recebe uma copia com o mesmo conteudo, nunca o arquivo importado."""
+        self.assertNotEqual(opts["cookiefile"], path)
+        with open(opts["cookiefile"], "rb") as a, open(path, "rb") as b:
+            self.assertEqual(a.read(), b.read())
+
     def test_cookiefile_apontado_quando_arquivo_existe(self):
         path = self._write_cookies()
-        self.assertEqual(self._aplicar()["cookiefile"], path)
+        self._assert_copia_de(self._aplicar(), path)
+
+    def test_yt_dlp_regravando_os_cookies_nao_estraga_o_importado(self):
+        # 24/12/2026, no aparelho: o yt-dlp salva o cookiejar de volta no cookiefile ao fechar.
+        # Quando o YouTube derrubou parte da sessao, ele regravou o cookies.txt importado sem
+        # os cookies de login (5 -> 2) e a conta deixou de valer para os downloads seguintes.
+        conteudo = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc123\n"
+        path = self._write_cookies(conteudo)
+        opts = self._aplicar()
+        with open(opts["cookiefile"], "w") as f:
+            f.write("# Netscape HTTP Cookie File\n")
+        with open(path) as f:
+            self.assertEqual(f.read(), conteudo)
 
     def test_sem_arquivo_nao_mexe_nas_opts(self):
         self.assertNotIn("cookiefile", self._aplicar({"format": "bestaudio/best"}))
@@ -58,7 +76,7 @@ class TestApplyCookiesFile(unittest.TestCase):
 
     def test_cookies_netscape_valido_seta_cookiefile(self):
         path = self._write_cookies("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc123\n")
-        self.assertEqual(self._aplicar()["cookiefile"], path)
+        self._assert_copia_de(self._aplicar(), path)
 
     def test_cookies_sem_header_netscape_nao_seta(self):
         """Arquivo texto mas sem o header # Netscape não é aceitável."""
@@ -95,7 +113,8 @@ class TestApplyCookiesFile(unittest.TestCase):
             )
 
         self.assertIn("cookiefile", captured["opts"])
-        self.assertEqual(captured["opts"]["cookiefile"], path)
+        with open(captured["opts"]["cookiefile"], "rb") as a, open(path, "rb") as b:
+            self.assertEqual(a.read(), b.read())
         import json
         payload = json.loads(result)
         # arquivo não existe -> falha esperada, mas o cookiefile foi aplicado

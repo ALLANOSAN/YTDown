@@ -103,6 +103,17 @@ class TestProbeOffline(unittest.TestCase):
         (resultado,) = saida["data"]["results"]
         self.assertTrue(resultado["available"])
 
+    def test_bot_check_nao_descarta_o_video(self):
+        # 24/12/2026, no aparelho: o IP da casa marcado fez o yt-dlp responder isto para os
+        # 10 videos de um album, e todos foram descartados antes da fila. O download tem o
+        # caminho rapido e o PO token, que passam desse bloqueio: o probe nao decide.
+        mensagem = ("ERROR: [youtube] Bdxs0g2HEmQ: Sign in to confirm you’re not a bot. "
+                    "This helps protect our community. Use --cookies-from-browser or --cookies")
+        fabrica, _ = fabrica_fake({URL_DISPONIVEL: ("erro", mensagem)})
+        (resultado,) = _checar([URL_DISPONIVEL], _ydl_factory=fabrica)["data"]["results"]
+        self.assertTrue(resultado["available"])
+        self.assertIsNone(resultado["reason"])
+
     def test_lista_vazia_ok_vazia(self):
         fabrica, fake = fabrica_fake({})
         saida = _checar([], _ydl_factory=fabrica)

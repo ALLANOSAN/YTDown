@@ -22,8 +22,10 @@ from helpers import (
 from logger import ChaquopyLogger
 from runtime import _get_yt_dlp_module
 
+# "Sign in to confirm you're not a bot" NAO entra: e o IP marcado, nao o video. Em 24/12/2026 isso
+# descartou os 10 videos de um album no aparelho antes da fila; o download tem o caminho rapido
+# (innertube.py) e o PO token, que passam desse bloqueio, entao quem decide e o worker.
 _MOTIVOS_DEFINITIVOS = (
-    (("sign in to confirm",), "YouTube exigiu login (bot-check) — importe cookies.txt"),
     (("private video",), "Vídeo privado"),
     (("deleted video",), "Vídeo excluído"),
     (("not available", "has been removed"), "Vídeo indisponível"),

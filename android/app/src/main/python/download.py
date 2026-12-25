@@ -406,6 +406,15 @@ def _apply_tags_to_files(files_with_info, artist, album, artwork_url):
     return success
 
 
+def _pasta_de_cache(ydl_opts, app_files_dir):
+    """Cache do yt-dlp na pasta do app. No aparelho HOME e "/", e o padrao (~/.cache/yt-dlp) nao
+    pode ser gravado: o yt-dlp desistia calado e o QuickJS resolvia o desafio do YouTube do zero
+    em toda musica (~17,5 s cada, medido em 24/12/2026). Com cache, so a primeira de cada versao
+    do player do YouTube paga esse tempo."""
+    if app_files_dir:
+        ydl_opts["cachedir"] = os.path.join(app_files_dir, "cache_do_yt_dlp")
+
+
 def _motor_de_js(ydl_opts, native_lib_dir):
     """Usa o QuickJS embutido (jniLibs/arm64-v8a/libqjs_exe.so, quickjs-ng 0.18.0 compilado com o
     NDK) como motor de JavaScript do yt-dlp. O aparelho nao tem deno/node: sem motor, o cliente tv
@@ -528,6 +537,7 @@ def download_video(
     if has_ffmpeg:
         _ffmpeg_options(ydl_opts, native_lib_dir, app_files_dir, ffmpeg_bin)
     _motor_de_js(ydl_opts, native_lib_dir)
+    _pasta_de_cache(ydl_opts, app_files_dir)
 
     ydl_opts, output_path = _build_download_options(
         ydl_opts, format_type, (selected_format or "").strip().lower(), quality, has_ffmpeg, output_path

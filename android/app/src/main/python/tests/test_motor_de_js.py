@@ -44,5 +44,21 @@ class TestMotorDeJs(unittest.TestCase):
             self.assertIn("quickjs", ydl.params["js_runtimes"])
 
 
+class TestPastaDeCache(unittest.TestCase):
+    """24/12/2026, no aparelho: HOME e "/", o yt-dlp tentava gravar o cache em /.cache, nao podia
+    e desistia calado. Sem cache, o QuickJS resolvia o desafio do zero em toda musica (~17,5 s)."""
+
+    def test_cache_na_pasta_do_app(self):
+        pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, pasta, True)
+        opcoes = {}
+        download._pasta_de_cache(opcoes, pasta)
+        self.assertEqual(opcoes["cachedir"], os.path.join(pasta, "cache_do_yt_dlp"))
+
+    def test_sem_pasta_do_app_nao_mexe(self):
+        opcoes = {}
+        download._pasta_de_cache(opcoes, None)
+        self.assertEqual(opcoes, {})
+
 if __name__ == "__main__":
     unittest.main()

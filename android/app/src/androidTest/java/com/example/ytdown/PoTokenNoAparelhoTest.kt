@@ -28,6 +28,12 @@ import java.util.concurrent.TimeUnit
 class PoTokenNoAparelhoTest {
 
     private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    // `-e video ID` troca o video e `-e semToken true` pede sem o token de player: separa o efeito
+    // do token do efeito do video (um muito popular pode passar no bot-check sem token nenhum).
+    private val argumentos get() = InstrumentationRegistry.getArguments()
+    private val video get() = argumentos.getString("video") ?: VIDEO
+    private val semToken get() = argumentos.getString("semToken") == "true"
     private val http = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
 
     private class Cliente(
@@ -64,7 +70,7 @@ class PoTokenNoAparelhoTest {
     fun credencialDeVerdadeDestravaOPlayer() = runBlocking {
         val fornecedor = PoTokenPelaWebView(ctx)
         val inicio = System.currentTimeMillis()
-        val credencial = fornecedor.obter(VIDEO)
+        val credencial = fornecedor.obter(video)
         Log.i(TAG, "credencial em ${System.currentTimeMillis() - inicio} ms: $credencial")
         assertNotNull("BotGuard não gerou credencial (ver logcat tag PoToken)", credencial)
         credencial!!
@@ -93,9 +99,9 @@ class PoTokenNoAparelhoTest {
         c.extras.forEach { (k, v) -> cliente.put(k, v) }
         val corpo = JSONObject()
             .put("context", JSONObject().put("client", cliente))
-            .put("videoId", VIDEO)
+            .put("videoId", video)
             .put("contentCheckOk", true).put("racyCheckOk", true)
-            .apply { cred.poTokenPlayer?.let { put("serviceIntegrityDimensions", JSONObject().put("poToken", it)) } }
+            .apply { cred.poTokenPlayer?.takeUnless { semToken }?.let { put("serviceIntegrityDimensions", JSONObject().put("poToken", it)) } }
         val pedido = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .post(corpo.toString().toRequestBody("application/json".toMediaType()))
@@ -114,7 +120,16 @@ class PoTokenNoAparelhoTest {
             val audios = (0 until (formatos?.length() ?: 0)).map { formatos!!.getJSONObject(it) }
                 .filter { it.optString("mimeType").startsWith("audio/") }
             val comUrl = audios.count { it.has("url") || it.has("signatureCipher") }
-            if (comUrl == 0) "OK sem url de áudio (${audios.size} formatos)" else "OK audio=${audios.size} url=$comUrl"
+            if (comUrl == 0) return@use "OK sem url de áudio (${audios.size} formatos)"
+            // Baixa os primeiros 128 KB do 140 (ou do primeiro com URL): URL que vem mas leva 403
+            // sem o token GVS nao serve para nada.
+            val alvo = audios.firstOrNull { it.optInt("itag") == 140 && it.has("url") } ?: audios.firstOrNull { it.has("url") }
+            val baixa = alvo?.let { f ->
+                val r = Request.Builder().url(f.getString("url")).header("User-Agent", c.userAgent)
+                    .header("Range", "bytes=0-131071").build()
+                http.newCall(r).execute().use { "itag ${f.optInt("itag")} HTTP ${it.code} ${it.body?.bytes()?.size ?: 0} bytes" }
+            } ?: "so signatureCipher"
+            "OK audio=${audios.size} url=$comUrl; $baixa"
         }
     }.getOrElse { "erro: ${it.message}" }
 

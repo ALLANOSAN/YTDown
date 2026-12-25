@@ -1,0 +1,48 @@
+"""O QuickJS embutido (libqjs_exe.so) como motor de JavaScript do yt-dlp.
+
+24/12/2026, no aparelho: com os cookies da conta o bot-check sumiu, mas o yt-dlp logado usa o
+cliente tv, cujo endereco vem cifrado ("Signature solving failed", "n challenge solving failed")
+e sem motor de JS terminava em "Requested format is not available".
+"""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import download  # noqa: E402
+
+
+class TestMotorDeJs(unittest.TestCase):
+
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+
+    def test_com_o_quickjs_embutido_o_yt_dlp_usa_ele(self):
+        caminho = os.path.join(self.pasta, "libqjs_exe.so")
+        open(caminho, "wb").close()
+        opcoes = {}
+        download._motor_de_js(opcoes, self.pasta)
+        self.assertEqual(opcoes["js_runtimes"], {"quickjs": {"path": caminho}})
+        self.assertIn("ejs:github", opcoes["remote_components"])
+
+    def test_sem_o_binario_nao_mexe(self):
+        opcoes = {}
+        download._motor_de_js(opcoes, self.pasta)
+        download._motor_de_js(opcoes, None)
+        self.assertEqual(opcoes, {})
+
+    def test_o_yt_dlp_aceita_a_opcao(self):
+        import yt_dlp
+        caminho = shutil.which("qjs")
+        if not caminho:
+            self.skipTest("qjs nao instalado no computador")
+        with yt_dlp.YoutubeDL({"quiet": True, "js_runtimes": {"quickjs": {"path": caminho}}}) as ydl:
+            self.assertIn("quickjs", ydl.params["js_runtimes"])
+
+
+if __name__ == "__main__":
+    unittest.main()

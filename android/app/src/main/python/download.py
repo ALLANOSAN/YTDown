@@ -406,6 +406,20 @@ def _apply_tags_to_files(files_with_info, artist, album, artwork_url):
     return success
 
 
+def _motor_de_js(ydl_opts, native_lib_dir):
+    """Usa o QuickJS embutido (jniLibs/arm64-v8a/libqjs_exe.so, quickjs-ng 0.18.0 compilado com o
+    NDK) como motor de JavaScript do yt-dlp. O aparelho nao tem deno/node: sem motor, o cliente tv
+    que o yt-dlp usa com a conta logada (cookies) devolve o endereco cifrado e o download terminava
+    em "Requested format is not available" (24/12/2026). Os scripts que resolvem o desafio vem do
+    pacote yt-dlp-ejs; `ejs:github` deixa o yt-dlp busca-los se a versao do pacote nao servir mais
+    (yt-dlp atualizado em runtime)."""
+    caminho = os.path.join(native_lib_dir, "libqjs_exe.so") if native_lib_dir else None
+    if not (caminho and os.path.isfile(caminho)):
+        return
+    ydl_opts["js_runtimes"] = {"quickjs": {"path": caminho}}
+    ydl_opts["remote_components"] = {"ejs:github"}
+
+
 def _ffmpeg_options(ydl_opts, native_lib_dir, app_files_dir, ffmpeg_bin):
     ydl_opts["ffmpeg_location"] = ffmpeg_bin
     ffprobe_bin = _resolve_ffmpeg_binary(native_lib_dir, app_files_dir, "ffprobe")
@@ -513,6 +527,7 @@ def download_video(
 
     if has_ffmpeg:
         _ffmpeg_options(ydl_opts, native_lib_dir, app_files_dir, ffmpeg_bin)
+    _motor_de_js(ydl_opts, native_lib_dir)
 
     ydl_opts, output_path = _build_download_options(
         ydl_opts, format_type, (selected_format or "").strip().lower(), quality, has_ffmpeg, output_path

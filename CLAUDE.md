@@ -213,6 +213,18 @@ passed to Python as `credencial_json`. It is a *web* token: only clients in yt-d
 15 s budget per call (mutex wait excluded), 5 min pause after a failure. Not yet proven on the device —
 `PoTokenNoAparelhoTest` (androidTest, manual `am instrument`) is what checks that YouTube accepts it.
 
+**JS challenges on the WebView** (`motor_js.py`, `core/youtube/MotorJsDaWebView.kt`): yt-dlp's n/sig challenges
+run in a hidden, network-blocked WebView (V8 with JIT) instead of the bundled QuickJS (`libqjs_exe.so`, an
+interpreter). `motor_js` registers a subclass of the loaded yt-dlp's `EJSBaseJCP` with preference 1100 (deno is
+1000, quickjs 850) that hands the exact QuickJS script to `MotorJsDaWebView.avaliar` (delivered once by
+`YtDlpWrapper` through `definir_motor_js`). It is only available in a `YoutubeDL` whose `extractor_args` carry
+`youtubejsc-webview: ligado=sim` (download only): any JS runtime switches yt-dlp's default clients from
+`visionos` to `tv_samsung`+`visionos` and makes fetch/availability load the player. Error or 20 s timeout → 5 min
+pause and yt-dlp falls back to QuickJS. Re-registered after a runtime yt-dlp reload (the registry is global per
+loaded package). Desktop, same 3.5 MB script: node 1.1 s vs qjs 10.3 s. `MotorJsNoAparelhoTest` (androidTest,
+manual) measures it on the device. `download._clientes_de_navegador` adds `mweb` (uses the WebView PO token) to
+the default clients — off by default, see the CLAUDE.md rule on `player_client`.
+
 The bot-check ("Sign in to confirm you're not a bot") seen on 2026-12-24 was the home IP being flagged,
 not yt-dlp: the same yt-dlp passed over the desktop's IPv6 and failed over the shared IPv4. SnapTube got
 through the same IP thanks to a BotGuard PO token generated in a hidden WebView.

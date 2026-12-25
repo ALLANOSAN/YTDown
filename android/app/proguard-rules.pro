@@ -85,3 +85,10 @@
 -keepclassmembers class com.example.ytdown.core.youtube.MinterDoBotGuard$Ponte {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# Motor de JS da WebView: o Python (motor_js.py) chama avaliar() pelo nome, via Chaquopy. Sem a
+# regra o R8 renomeia/remove o metodo e o yt-dlp cai calado no QuickJS no release. A pagina dele nao
+# tem @JavascriptInterface (o script vai inteiro pelo evaluateJavascript).
+-keep class com.example.ytdown.core.youtube.MotorJsDaWebView {
+    public java.lang.String avaliar(java.lang.String);
+}

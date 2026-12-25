@@ -5,6 +5,7 @@ import com.example.ytdown.PythonBridge
 import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.infrastructure.BinaryOrchestrator
 import com.example.ytdown.core.infrastructure.PythonEnvironment
+import com.example.ytdown.core.youtube.MotorJsDaWebView
 import com.example.ytdown.services.ObservabilityService
 import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.utils.YouTubeUtils
@@ -25,8 +26,29 @@ class YtDlpWrapper @Inject constructor(
     private val env: PythonEnvironment,
     private val binaryOrchestrator: BinaryOrchestrator,
     private val observabilityService: ObservabilityService,
+    private val motorJs: MotorJsDaWebView,
 ) {
     private fun ytdown() = Python.getInstance().getModule("ytdown")
+
+    @Volatile
+    private var motorJsEntregue = false
+
+    /**
+     * Entrega ao Python, uma vez por processo, a WebView que resolve os desafios de JavaScript do yt-dlp
+     * (motor_js.py). A WebView só nasce no primeiro desafio. Falhou a entrega: o yt-dlp segue no QuickJS.
+     */
+    private fun entregarMotorJs() {
+        if (motorJsEntregue) return
+        synchronized(this) {
+            if (motorJsEntregue) return
+            try {
+                ytdown().callAttr("definir_motor_js", motorJs)
+                motorJsEntregue = true
+            } catch (e: Exception) {
+                LocalLogger.error("Falha ao entregar o motor de JS ao Python; yt-dlp segue no QuickJS", e, "PYTHON_DOWNLOAD")
+            }
+        }
+    }
 
     private fun erro(mensagem: String, e: Exception? = null, extras: Map<String, String>? = null) =
         observabilityService.trackError("YtDlpWrapper", mensagem, e, extras)
@@ -59,6 +81,7 @@ class YtDlpWrapper @Inject constructor(
                 .ifBlank { "Sem Titulo" }
             // %(ext)s: o yt-dlp/ffmpeg põe a extensão final e evita ".m4a.m4a".
             val outputPath = File(outputDir, "$cleanFileName.%(ext)s").absolutePath
+            entregarMotorJs()
             val progressCallback = object : PythonBridge.PythonProgressCallback {
                 override fun onProgress(percent: Int) { onProgress?.invoke(percent) }
             }

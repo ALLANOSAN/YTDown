@@ -29,11 +29,12 @@ class TestMotorDeJs(unittest.TestCase):
         self.assertEqual(opcoes["js_runtimes"], {"quickjs": {"path": caminho}})
         self.assertIn("ejs:github", opcoes["remote_components"])
 
-    def test_sem_o_binario_nao_mexe(self):
-        opcoes = {}
-        download._motor_de_js(opcoes, self.pasta)
-        download._motor_de_js(opcoes, None)
-        self.assertEqual(opcoes, {})
+    def test_sem_o_binario_nao_poe_o_quickjs(self):
+        # So o QuickJS fica de fora: a WebView (motor_js.py) ainda pode resolver.
+        for pasta in (self.pasta, None):
+            opcoes = {}
+            download._motor_de_js(opcoes, pasta)
+            self.assertNotIn("js_runtimes", opcoes)
 
     def test_o_yt_dlp_aceita_a_opcao(self):
         import yt_dlp

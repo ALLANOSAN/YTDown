@@ -275,12 +275,14 @@ class TestSemCredencial(unittest.TestCase):
     def test_sem_credencial(self):
         r = self._baixar(None)
         self.assertTrue(r["success"], r)
-        self.assertNotIn("extractor_args", _YdlQueGuarda.opts)
+        # Sem token para o yt-dlp; o extractor_args so liga o motor de JS da WebView.
+        self.assertNotIn("youtube", _YdlQueGuarda.opts.get("extractor_args", {}))
 
     def test_credencial_quebrada(self):
         r = self._baixar("{nao e json")
         self.assertTrue(r["success"], r)
-        self.assertNotIn("extractor_args", _YdlQueGuarda.opts)
+        # Sem token para o yt-dlp; o extractor_args so liga o motor de JS da WebView.
+        self.assertNotIn("youtube", _YdlQueGuarda.opts.get("extractor_args", {}))
 
     def test_parametro_logo_depois_de_partes(self):
         import inspect

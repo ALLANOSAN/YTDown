@@ -31,6 +31,8 @@ EXPORTS_ESPERADOS = {
     "check_yt_dlp_update",
     "update_yt_dlp_if_needed",
     "check_availability",
+    "definir_motor_js",
+    "medir_motor_js",
 }
 
 # Chamados direto no modulo `metadata`, sem passar pela fachada ytdown.

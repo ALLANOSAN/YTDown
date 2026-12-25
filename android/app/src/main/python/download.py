@@ -2,6 +2,7 @@ import json
 import os
 import time
 import innertube
+import motor_js
 from logger import ChaquopyLogger, log_failure
 from runtime import _get_yt_dlp_module
 from helpers import (
@@ -421,12 +422,31 @@ def _motor_de_js(ydl_opts, native_lib_dir):
     que o yt-dlp usa com a conta logada (cookies) devolve o endereco cifrado e o download terminava
     em "Requested format is not available" (24/12/2026). Os scripts que resolvem o desafio vem do
     pacote yt-dlp-ejs; `ejs:github` deixa o yt-dlp busca-los se a versao do pacote nao servir mais
-    (yt-dlp atualizado em runtime)."""
-    caminho = os.path.join(native_lib_dir, "libqjs_exe.so") if native_lib_dir else None
-    if not (caminho and os.path.isfile(caminho)):
-        return
-    ydl_opts["js_runtimes"] = {"quickjs": {"path": caminho}}
+    (yt-dlp atualizado em runtime).
+
+    Antes do QuickJS vem a WebView do app (motor_js.py, V8 com JIT): o extractor_args liga o
+    provedor dela neste YoutubeDL; sem a ponte do Kotlin ele fica indisponivel e o QuickJS segue
+    como reserva, que tambem assume se a WebView falhar ou estourar o tempo."""
+    for chave, valor in motor_js.argumentos_do_extrator().items():
+        ydl_opts.setdefault("extractor_args", {}).setdefault(chave, {}).update(valor)
     ydl_opts["remote_components"] = {"ejs:github"}
+    caminho = os.path.join(native_lib_dir, "libqjs_exe.so") if native_lib_dir else None
+    if caminho and os.path.isfile(caminho):
+        ydl_opts["js_runtimes"] = {"quickjs": {"path": caminho}}
+
+
+def _clientes_de_navegador(ydl_opts, credencial, ligado):
+    """Soma o cliente mweb aos padrao do yt-dlp quando ha credencial da WebView e [ligado].
+
+    Com motor de JS, o padrao anonimo do yt-dlp 2026.12.12 e ('tv_samsung', 'visionos'): nenhum
+    dos dois pede PO token, entao a credencial (token WEB do BotGuard) nao ia para ninguem. O mweb
+    pede o token GVS e e o recomendado pelo guia de PO token do yt-dlp. "default" continua na
+    lista: quem escolhe os clientes de sempre ainda e o yt-dlp (ver CLAUDE.md, player_client).
+    Desligado por padrao ate o aparelho provar que ajuda (MotorJsNoAparelhoTest)."""
+    if not (credencial and ligado):
+        return
+    youtube = ydl_opts.setdefault("extractor_args", {}).setdefault("youtube", {})
+    youtube["player_client"] = ["default", "mweb"]
 
 
 def _ffmpeg_options(ydl_opts, native_lib_dir, app_files_dir, ffmpeg_bin):
@@ -454,10 +474,12 @@ def download_video(
     progress_callback=None,
     partes=_PARTES_POR_ARQUIVO,
     credencial_json=None,
+    clientes_de_navegador=False,
 ):
     """[credencial_json]: {"visitor_data", "po_token_gvs", "po_token_player"} gerado pela WebView
     BotGuard no Kotlin, ou None. Audio tenta primeiro o caminho rapido (innertube.py), com ou sem
-    ela; com ela, a volta ao yt-dlp leva os tokens pelo extractor_args."""
+    ela; com ela, a volta ao yt-dlp leva os tokens pelo extractor_args. [clientes_de_navegador]
+    soma o mweb (que usa o token) aos clientes padrao; desligado por padrao."""
     ChaquopyLogger.info(f"Iniciando download_video: {url}", category="FLOW")
     credencial = innertube.ler_credencial(credencial_json)
 
@@ -546,6 +568,7 @@ def download_video(
     try:
         ChaquopyLogger.info("Preparando módulo yt-dlp...", category="FLOW")
         modulo = _get_yt_dlp_module(app_files_dir)
+        motor_js.registrar(modulo)
         # Caminho rapido so para audio com ffmpeg (o FixupM4a e a extracao precisam dele), com
         # ou sem credencial: ios_producer da o 140 sem token, e qualquer recusa (sem URL, login,
         # anuncio sem prazo, Range negado) cai no yt-dlp abaixo.
@@ -558,6 +581,7 @@ def download_video(
             argumentos = innertube.argumentos_do_extrator(credencial, innertube.clientes_do_yt_dlp(modulo))
             for chave, valor in argumentos.items():
                 ydl_opts.setdefault("extractor_args", {}).setdefault(chave, {}).update(valor)
+        _clientes_de_navegador(ydl_opts, credencial, clientes_de_navegador)
         with modulo.YoutubeDL(ydl_opts) as ydl:
             ChaquopyLogger.info("Extraindo informações e iniciando download...", category="FLOW")
             # O YouTube às vezes recusa o áudio (HTTP 403) e aceita em seguida. Com

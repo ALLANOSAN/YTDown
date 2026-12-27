@@ -82,11 +82,13 @@ jobs:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           FANARTTV_API_KEY: ${{ secrets.FANARTTV_API_KEY }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
         run: |
           cat > .secrets.json <<EOF
           {
             "LASTFM_API_KEY": "${LASTFM_API_KEY:-00000000000000000000000000000000}",
-            "FANARTTV_API_KEY": "${FANARTTV_API_KEY:-00000000000000000000000000000000}"
+            "FANARTTV_API_KEY": "${FANARTTV_API_KEY:-00000000000000000000000000000000}",
+            "RELEASE_STORE_PASSWORD": "${RELEASE_STORE_PASSWORD:-}"
           }
           EOF
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
@@ -149,19 +151,45 @@ jobs:
             android/app/build/reports/tests/testDebugUnitTest
             android/app/build/reports/jacoco/jacocoTestReport
 
+      # Release só com a chave de release. Sem RELEASE_KEYSTORE_BASE64 +
+      # RELEASE_STORE_PASSWORD o step é pulado com aviso e nenhum release é
+      # publicado: o build.gradle assina release com a chave de debug nesse caso,
+      # então o CI não roda assembleRelease em vez de publicar um APK debug como release.
+      - name: Keystore de release
+        id: keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/app/ytdown-release.keystore
+            echo "has_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Sem RELEASE_KEYSTORE_BASE64/RELEASE_STORE_PASSWORD: build de release ignorado (sem fallback para a chave de debug)."
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug
         working-directory: android
 
-      # Release com R8/minify nunca era compilado no CI; hoje passa localmente
-      # (3m22s) e assina com a chave de debug quando não ha chave de release.
-      - name: Build Release APK
-        run: ./gradlew assembleRelease
-        working-directory: android
-
-      - name: Upload APK
+      - name: Upload APK debug
         if: success()
         uses: actions/upload-artifact@v6
         with:
           name: app-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      # Release com R8/minify nunca era compilado no CI; aqui só roda quando o
+      # keystore foi provisionado (senão o step acima avisa e nada é publicado).
+      - name: Build Release APK
+        if: steps.keystore.outputs.has_release == 'true'
+        run: ./gradlew assembleRelease
+        working-directory: android
+
+      - name: Upload APK release
+        if: steps.keystore.outputs.has_release == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: app-release
+          path: android/app/build/outputs/apk/release/app-release.apk

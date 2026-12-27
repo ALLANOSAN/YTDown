@@ -14,6 +14,22 @@ import common
 PACKAGE_NAME = common.resolve_package("com.example.ytdown") or "com.example.ytdown"
 APP_DISPLAY_NAME = "YTDown"
 
+# Permissões de runtime que o código realmente pede: MainActivity.kt só pede
+# POST_NOTIFICATIONS, e só no Android 13+ (API 33). As outras do manifest
+# (READ_MEDIA_*) não são solicitadas em runtime — exigir elas daria falso negativo
+# em aparelhos onde o app nunca pediu.
+PERMISSOES_OBRIGATORIAS = {
+    "android.permission.POST_NOTIFICATIONS": 33,
+}
+
+
+def _sdk_atual() -> int:
+    success, output = common.run_adb("adb shell getprop ro.build.version.sdk")
+    try:
+        return int(output.strip())
+    except (AttributeError, ValueError):
+        return 0
+
 
 def check_app_installed() -> bool:
     """Check if YTDown app is installed."""
@@ -66,19 +82,46 @@ def check_app_version() -> bool:
 
 
 def check_app_permissions() -> bool:
-    """Check app permissions."""
+    """Exige as permissões de runtime que o app usa — não qualquer permissão.
+
+    Antes bastava achar uma linha 'granted=true' (o aparelho tem 12) e o check
+    passava mesmo com POST_NOTIFICATIONS negada.
+    """
     common.print_info(f"Checking {APP_DISPLAY_NAME} permissions...")
 
-    success, output = common.run_adb(
-        f"adb shell dumpsys package {PACKAGE_NAME} | grep -A 50 'granted=true'"
-    )
-
-    if success and output:
-        common.print_success("Permissions check completed")
+    sdk = _sdk_atual()
+    obrigatorias = {
+        permissao: minimo
+        for permissao, minimo in PERMISSOES_OBRIGATORIAS.items()
+        if not sdk or sdk >= minimo
+    }
+    if not obrigatorias:
+        common.print_warning("Sem permissões de runtime obrigatórias nesta versão do Android")
         return True
-    else:
+
+    success, output = common.run_adb(f"adb shell dumpsys package {PACKAGE_NAME}")
+    if not success or not output:
         common.print_warning("Could not retrieve permissions")
         return False
+
+    faltando = []
+    for permissao in obrigatorias:
+        # dumpsys lista cada uma como "android.permission.X: granted=true" em
+        # "requested permissions"/"runtime permissions"; sem a linha, ou com
+        # granted=false, não está concedida.
+        concedida = any(
+            linha.strip().startswith(permissao + ":") and "granted=true" in linha
+            for linha in output.splitlines()
+        )
+        if not concedida:
+            faltando.append(permissao)
+
+    if faltando:
+        common.print_error(f"Permissões não concedidas: {', '.join(faltando)}")
+        return False
+
+    common.print_success(f"Permissions check completed ({len(obrigatorias)} exigida(s))")
+    return True
 
 
 def run_checks() -> bool:

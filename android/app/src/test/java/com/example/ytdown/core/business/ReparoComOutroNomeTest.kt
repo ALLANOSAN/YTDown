@@ -40,6 +40,7 @@ class ReparoComOutroNomeTest {
         MetadataRepairer(
             BibliotecaFake(listOf(item())), lookup, enriquecedor,
             NomesFake(mapOf("Resurrection Band" to listOf("Rez Band"))),
+            arquivos = ArquivosFake(),
         ).repairAll { _, _ -> }
 
         assertEquals("The Main Event", lookup.titulos.first())

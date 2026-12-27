@@ -6,7 +6,6 @@ import com.example.ytdown.core.metadata.model.MusicBrainzRecording
 import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.utils.MetadataUtils
-import java.net.URLDecoder
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,6 +22,8 @@ class MetadataRepairer @Inject constructor(
     /** Faixas já conferidas numa rodada que pausou: o MusicBrainz caiu duas vezes perto da 458 de 722. */
     private val memoria: MemoriaDoReparo = MemoriaDoReparoEmMemoria(),
     private val conectividade: Conectividade = SempreConectado,
+    /** Nome real do arquivo. O `content://` exportado é um id de documento, não um caminho. */
+    private val arquivos: ArquivosDeAudio,
 ) {
 
     suspend fun repairAll(onProgress: (Float, String) -> Unit): RepairSummary {
@@ -198,17 +199,20 @@ class MetadataRepairer @Inject constructor(
         )
     }
 
+    /**
+     * Nome real do arquivo, sem extensao ("Blackout (MTV Unplugged)(M4A_128K)").
+     * O URI exportado é um id de documento (`.../document/1234`), não o nome:
+     * quem sabe é o ContentResolver.
+     */
+    private fun nomeDoArquivo(item: DownloadItemEntity): String? =
+        listOfNotNull(item.exportedPath?.takeIf(String::isNotBlank), item.outputPath.takeIf(String::isNotBlank))
+            .firstNotNullOfOrNull { arquivos.nomeAtual(it) }
+            ?.substringBeforeLast('.')
+            ?.ifBlank { null }
+
     private companion object {
         const val TAG = "MetadataRepairer"
     }
-}
-
-/** Nome do arquivo da faixa, sem extensao ("Blackout (MTV Unplugged)(M4A_128K)"). */
-internal fun nomeDoArquivo(item: DownloadItemEntity): String? {
-    val caminho = item.exportedPath?.takeIf { it.isNotBlank() } ?: item.outputPath
-    if (caminho.isBlank()) return null
-    val decodificado = runCatching { URLDecoder.decode(caminho.replace("+", "%2B"), "UTF-8") }.getOrDefault(caminho)
-    return decodificado.substringAfterLast('/').substringBeforeLast('.').ifBlank { null }
 }
 
 /** Variacoes do titulo para tentar depois que a busca normal falhou. */

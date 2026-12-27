@@ -124,15 +124,23 @@ class SystemViewModel @Inject constructor(
     fun updateTrackArtist(song: DownloadItemEntity, newArtist: String) = editarFaixa(song.copy(artist = newArtist))
     fun updateTrackAlbum(song: DownloadItemEntity, newAlbum: String) = editarFaixa(song.copy(album = newAlbum))
 
-    /** Grava a faixa editada no banco e nas tags do arquivo. */
+    /** Grava a faixa editada no banco e nas tags do arquivo. O arquivo é a fonte: só o banco
+     * recebe o novo nome depois que as tags foram regravadas com sucesso.
+     * Se falhar (.webm, .mkv que o Python não suporta), a biblioteca continua como estava —
+     * o que o usuário vê é o que está no disco.
+     */
     private fun editarFaixa(song: DownloadItemEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            databaseService.updateDownload(song)
-            downloadMetadataManager.rewriteMetadata(
+            val gravou = downloadMetadataManager.rewriteMetadata(
                 path = FilePath(song.exportedPath?.takeIf { it.isNotBlank() } ?: song.outputPath),
-                metadata = MediaMetadata(MediaTitle(song.title), ArtistName(song.artist.orEmpty()), AlbumName(song.album.orEmpty())),
+                metadata = MediaMetadata(MediaTitle(song.title), song.artist?.let { ArtistName(it) }, song.album?.let { AlbumName(it) }),
                 artworkUrl = song.albumArtPath?.takeIf { it.isNotBlank() } ?: song.artistArtPath,
             )
+            if (!gravou.isSuccess()) {
+                LocalLogger.warning("Tags não regravadas em ${song.title}", tag = TAG)
+                return@launch
+            }
+            databaseService.updateDownload(song)
         }
     }
 
@@ -306,6 +314,7 @@ class SystemViewModel @Inject constructor(
     }
 
     private companion object {
+        const val TAG = "System"
         const val TAG_BACKUP = "Backup"
     }
 }

@@ -41,7 +41,7 @@ class MetadataRepairerTest {
         itens: List<DownloadItemEntity>,
         lookup: RecordingLookup,
         enriquecedor: EnriquecedorDeItem = EnriquecedorFake(),
-    ) = MetadataRepairer(BibliotecaFake(itens), lookup, enriquecedor).repairAll { _, _ -> }
+    ) = MetadataRepairer(BibliotecaFake(itens), lookup, enriquecedor, arquivos = ArquivosFake()).repairAll { _, _ -> }
 
     /**
      * A quebra que este teste pega: o guard antigo (`needsMetadataRepair`) da o
@@ -301,7 +301,7 @@ class MetadataRepairerTest {
     fun `depois da pausa o reparo continua de onde parou`() = runTest {
         val certos = (1..6).map { item().copy(id = "$it", title = "Love on the Line", album = "Love on the Line") }
         val lookup = LookupQueCai(ate = 2, resposta = albumDeVerdade)
-        val reparo = MetadataRepairer(BibliotecaFake(certos), lookup, EnriquecedorFake())
+        val reparo = MetadataRepairer(BibliotecaFake(certos), lookup, EnriquecedorFake(), arquivos = ArquivosFake())
 
         val primeira = reparo.repairAll { _, _ -> }
         assertEquals(true, primeira.pendentes > 0)
@@ -318,11 +318,49 @@ class MetadataRepairerTest {
     fun `rodada completa sem pausa volta a conferir tudo na proxima`() = runTest {
         val certos = (1..3).map { item().copy(id = "$it", title = "Love on the Line", album = "Love on the Line") }
         val lookup = LookupQueCai(ate = 100, resposta = albumDeVerdade)
-        val reparo = MetadataRepairer(BibliotecaFake(certos), lookup, EnriquecedorFake())
+        val reparo = MetadataRepairer(BibliotecaFake(certos), lookup, EnriquecedorFake(), arquivos = ArquivosFake())
 
         reparo.repairAll { _, _ -> }
         reparo.repairAll { _, _ -> }
 
         assertEquals(6, lookup.consultas)
     }
+
+    private class LookupQueAnota(private val gravacao: MusicBrainzRecording) : RecordingLookup {
+        val consultas = mutableListOf<String>()
+        override suspend fun buscar(title: String, artist: String) = gravacao
+        override suspend fun consultar(title: String, artist: String, duracaoMs: Long?): BuscaDeGravacao {
+            consultas += title
+            return BuscaDeGravacao.Encontrada(gravacao)
+        }
+    }
+
+    @Test
+    fun `nome do arquivo exportado vem do resolver, nao do id do content uri`() = runTest {
+        val arquivo = File.createTempFile("faixa", ".m4a").apply { deleteOnExit() }
+        val exportado = "content://media/external/audio/media/42"
+        val lookup = LookupQueAnota(gravacao("Blackout (MTV Unplugged)", "Artista", "Album"))
+
+        MetadataRepairer(
+            BibliotecaFake(listOf(faixaConcluida(
+                id = "1", url = "https://youtu.be/x", title = "Blackout",
+                outputPath = arquivo.absolutePath, artist = "Artista", album = "Album",
+                exportedPath = exportado,
+            ))),
+            lookup,
+            EnriquecedorFake(),
+            arquivos = ArquivosFake(mapOf(exportado to "Blackout (MTV Unplugged).m4a")),
+        ).repairAll { _, _ -> }
+
+        // Com o id do documento no lugar do nome, a marca "(MTV Unplugged)" se perdia.
+        assertEquals("Blackout (MTV Unplugged)", lookup.consultas.first())
+    }
+}
+
+/** Nome real do arquivo (incluindo `content://`, que o URI não traz) — o que a produção injeta. */
+internal class ArquivosFake(private val nomes: Map<String, String> = emptyMap()) : ArquivosDeAudio {
+    override fun nomeAtual(caminho: String): String? =
+        nomes[caminho] ?: if (caminho.startsWith("content://")) null else File(caminho).takeIf { it.isFile }?.name
+    override fun nomesNaPasta(caminho: String) = emptySet<String>()
+    override fun renomear(caminho: String, novoNome: String) = null
 }

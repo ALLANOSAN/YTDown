@@ -40,13 +40,13 @@ class RetomadaDoReparoTest {
         val biblioteca = BibliotecaFake(itens(10))
 
         // 4 respondidas, depois a rede cai: 3 sem resposta abrem o disjuntor.
-        val primeiro = MetadataRepairer(biblioteca, LookupQueCai(comRede = 4), EnriquecedorFake(), memoria = memoria)
+        val primeiro = MetadataRepairer(biblioteca, LookupQueCai(comRede = 4), EnriquecedorFake(), memoria = memoria, arquivos = ArquivosFake())
             .repairAll { _, _ -> }
         assertTrue(primeiro.pendentes > 0)
 
         // Outra instancia = o app foi fechado e aberto de novo.
         val lookup = LookupQueCai(comRede = 100)
-        MetadataRepairer(biblioteca, lookup, EnriquecedorFake(), memoria = memoria).repairAll { _, _ -> }
+        MetadataRepairer(biblioteca, lookup, EnriquecedorFake(), memoria = memoria, arquivos = ArquivosFake()).repairAll { _, _ -> }
 
         // Cada faixa gasta 2 consultas (o titulo e o titulo sem o numero do fim):
         // as 4 respondidas cobriram as faixas 1 e 2, que nao voltam.
@@ -57,7 +57,7 @@ class RetomadaDoReparoTest {
     @Test
     fun `rodada completa esquece as conferidas`() = runTest {
         val memoria = MemoriaDoReparoEmMemoria()
-        MetadataRepairer(BibliotecaFake(itens(3)), LookupQueCai(comRede = 100), EnriquecedorFake(), memoria = memoria)
+        MetadataRepairer(BibliotecaFake(itens(3)), LookupQueCai(comRede = 100), EnriquecedorFake(), memoria = memoria, arquivos = ArquivosFake())
             .repairAll { _, _ -> }
 
         assertEquals(emptySet<String>(), memoria.conferidos())
@@ -72,6 +72,7 @@ class RetomadaDoReparoTest {
             BibliotecaFake(itens(10)), lookup, EnriquecedorFake(),
             memoria = MemoriaDoReparoEmMemoria(),
             conectividade = object : Conectividade { override fun temInternet() = false },
+            arquivos = ArquivosFake(),
         ).repairAll { _, _ -> }
 
         assertEquals(0, lookup.titulos.size)

@@ -192,23 +192,26 @@ android {
     }
 }
 
-// assembleRelease sem a chave de release nao pode cair na chave de debug: o
-// APK/AAB sairia assinado com a chave publica do debug. Falha com
-// GradleException antes de empacotar, nao depois (AGP nem diria o que houve).
-def verificarChaveRelease = tasks.register("verificarChaveRelease") {
-    doLast {
-        if (!project.ext.temChaveDeRelease) {
-            throw new GradleException(
-                "assembleRelease/bundleRelease exige a chave de release: " +
-                "android/app/ytdown-release.keystore e RELEASE_STORE_PASSWORD em .secrets.json. " +
-                "Sem elas nao ha como assinar release sem a chave de debug. " +
-                "Para build de desenvolvimento use ./gradlew assembleDebug."
-            )
-        }
-    }
+// Guarda de release na CONFIGURACAO, nao numa tarefa: sem a chave de release o
+// signingConfig e null e o AGP nao cria a tarefa installRelease — o Gradle
+// resolve o nome para installReleasePythonRequirements e o build termina 0 sem
+// nenhum APK. Uma verificacao em tarefa nunca pegaria esse caminho.
+// assemble/build tambem puxam assembleRelease, então valem a mesma regra.
+def tarefasRelease = gradle.startParameter.taskNames.findAll { t ->
+    def nome = t.substring(t.lastIndexOf(':') + 1)
+    return nome in ['assembleRelease', 'bundleRelease', 'installRelease',
+                   'assemble', 'build']
 }
-tasks.matching { it.name in ["assembleRelease", "bundleRelease", "installRelease"] }
-    .configureEach { dependsOn(verificarChaveRelease) }
+
+if (tarefasRelease && !project.ext.temChaveDeRelease) {
+    throw new GradleException(
+        "Tarefa de release (${tarefasRelease.join(', ')}) exige a chave de release: " +
+        "android/app/ytdown-release.keystore e RELEASE_STORE_PASSWORD em .secrets.json. " +
+        "Sem elas nao ha como assinar release sem a chave de debug — e o Gradle " +
+        "aceita './gradlew installRelease' nesse caso, terminando 0 sem APK. " +
+        "Para build de desenvolvimento use ./gradlew assembleDebug."
+    )
+}
 
 tasks.withType(JavaCompile).configureEach {
     options.compilerArgs << "-Xlint:-options"

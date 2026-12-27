@@ -22,7 +22,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import fetch
-from apoio import YdlDeTeste, pasta_temporaria
+from tests.apoio import YdlDeTeste, pasta_temporaria
 
 ALBUM_URL = (
     "https://www.youtube.com/watch?v=k1Mp96wxFjU"

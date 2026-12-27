@@ -73,6 +73,16 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads")
     suspend fun getAllDownloadsSync(): List<DownloadItemEntity>
 
+    @Query("SELECT id FROM downloads")
+    suspend fun getAllDownloadIds(): List<String>
+
+    /**
+     * Importação de backup: só insere o que ainda não existe no aparelho.
+     * Devolve -1 para cada linha ignorada por conflito de chave primária.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDownloadsIfAbsent(items: List<DownloadItemEntity>): List<Long>
+
     @Query("SELECT * FROM downloads WHERE status = 'completed' ORDER BY createdAt DESC LIMIT :limit")
     fun getRecentlyAdded(limit: Int): Flow<List<DownloadItemEntity>>
 

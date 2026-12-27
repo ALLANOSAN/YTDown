@@ -1,6 +1,14 @@
+"""Download de áudio/vídeo pelo yt-dlp.
+
+Este módulo guarda o fluxo principal (download_video, playlist, validação do arquivo final e
+tags) e reexporta as funções dos módulos separados — download_opcoes (opções/binários),
+download_em_partes (Range, extração e FixupM4a) e download_caminho_rapido (pedido direto ao
+player). Assim tudo continua acessível como atributo de `download`.
+"""
 import json
 import os
 import time
+
 import innertube
 import motor_js
 from logger import ChaquopyLogger, log_failure
@@ -13,451 +21,77 @@ from helpers import (
 )
 from metadata import _force_metadata_with_mutagen
 
-
-def _prepare_ffmpeg_runtime(native_lib_dir, app_files_dir):
-    ChaquopyLogger.debug(f"Preparando runtime FFmpeg. Libs: {native_lib_dir}", category="FLOW")
-
-    def _clean_path_append(env_name, new_path):
-        parts = [p for p in os.environ.get(env_name, "").split(":") if p]
-        if new_path in parts:
-            return False
-        os.environ[env_name] = ":".join([new_path] + parts)
-        return True
-
-    for diretorio, rotulo in ((native_lib_dir, "libs"), (app_files_dir, "files")):
-        if diretorio and os.path.isdir(diretorio):
-            _clean_path_append("LD_LIBRARY_PATH", diretorio)
-            if _clean_path_append("PATH", diretorio):
-                ChaquopyLogger.debug(f"🚀 PATH atualizado ({rotulo}): {diretorio}")
-
-
-def _resolve_ffmpeg_binary(native_lib_dir, app_files_dir, binary_name="ffmpeg"):
-    """
-    No Android 10+ só executa binário que estiver no diretório de libs nativas,
-    com prefixo 'lib' e extensão '.so'. A pasta de arquivos é só reserva.
-    """
-    ChaquopyLogger.debug(f"Buscando binário: {binary_name}", category="STORAGE")
-    if native_lib_dir:
-        for name in (f"lib{binary_name}_exe.so", f"lib{binary_name}.so"):
-            path = os.path.join(native_lib_dir, name)
-            if os.path.exists(path):
-                ChaquopyLogger.debug(f"🎯 Binário nativo encontrado: {path}", category="STORAGE")
-                return path
-
-    if app_files_dir:
-        path = os.path.join(app_files_dir, binary_name)
-        if os.path.exists(path) and os.access(path, os.X_OK):
-            ChaquopyLogger.debug(f"⚠️ Binário encontrado em app_files (fallback): {path}", category="STORAGE")
-            return path
-
-    ChaquopyLogger.error(f"❌ Binário {binary_name} não encontrado!", category="STORAGE")
-    return None
-
-
-def _resolve_audio_codec(selected_format, quality):
-    if selected_format in {"mp3", "m4a", "aac", "flac", "wav", "opus", "ogg"}:
-        return selected_format
-    return "mp3" if str(quality) == "320" else "m4a"
-
-
-def _resolve_preferred_audio_quality(quality, desired_codec):
-    if desired_codec in {"wav", "flac"}:
-        return "0"
-    quality_str = str(quality)
-    return quality_str if quality_str.isdigit() else "192"
-
-
-# Áudio que o YouTube já entrega pronto em cada formato. "bestaudio" escolhe o Opus
-# (251) mesmo com o M4A (140) disponível, e o ffmpeg reconvertia a música inteira
-# (medido: ~4,5 s por faixa de 3:23, contra ~0,2 s só copiando). Sem ela, o melhor áudio.
-_FORMATO_PRONTO = {
-    "m4a": "bestaudio[ext=m4a]",
-    "aac": "bestaudio[ext=m4a]",
-    "opus": "bestaudio[acodec=opus]",
-}
+from download_opcoes import (
+    _FORMATO_PRONTO,
+    _build_audio_download_options,
+    _build_download_options,
+    _build_video_download_options,
+    _clientes_de_navegador,
+    _ffmpeg_options,
+    _formato_de_audio,
+    _motor_de_js,
+    _pasta_de_cache,
+    _prepare_ffmpeg_runtime,
+    _resolve_audio_codec,
+    _resolve_ffmpeg_binary,
+    _resolve_preferred_audio_quality,
+)
+from download_em_partes import (
+    _MINIMO_PARA_DIVIDIR,
+    _PARTES_POR_ARQUIVO,
+    _TETO_POR_PEDIDO,
+    _alvo_em_partes,
+    _baixar_em_partes,
+    _corrigir_m4a_dash,
+    _disponivel_em,
+    _esperar_o_anuncio,
+    _extrair_e_baixar,
+    _faixas,
+    _pos_processador_m4a,
+)
+from download_caminho_rapido import (
+    _baixar_pelo_caminho_rapido,
+    _prazo_do_anuncio,
+)
 
 _TENTATIVAS_DE_DOWNLOAD = 3
 
-# Varias conexoes por arquivo, como o SnapTube (download_threads_per_task = 4 no codigo dele): o
-# YouTube limita a velocidade por conexao, e o yt-dlp baixa arquivo comum numa conexao so.
-_PARTES_POR_ARQUIVO = 4
-_MINIMO_PARA_DIVIDIR = 512 * 1024
-# Maior pedido Range: o http_chunk_size que o yt-dlp poe nos formatos do YouTube (10 MiB). O
-# googlevideo estrangula pedido maior (medido em 24/12/2026: 10 MB em 0,2 s; 25 MB a ~34 KB/s).
-_TETO_POR_PEDIDO = 10 * 1024 * 1024
+
+def _registrar_bot_check(diagnostico, motivo):
+    """Marca no diagnostico do download que algum cliente/yt-dlp recusou por bot-check."""
+    diagnostico["bot_check"] = True
+    if not diagnostico.get("bot_check_motivo"):
+        diagnostico["bot_check_motivo"] = motivo
 
 
-def _extrair_e_baixar(ydl, url, partes, ao_progredir, ca_cert=None):
-    """Extrai com o yt-dlp e, se der, baixa o arquivo em [partes] conexoes antes de ele seguir.
+class _LoggerDoDiagnostico:
+    """Repassa o log do yt-dlp ao ChaquopyLogger e anota bot-check para a tela de diagnostico.
 
-    O yt-dlp acha o arquivo ja baixado ("has already been downloaded") e faz so o acabamento
-    (FixupM4a, extrair audio). Sem condicao (formato fragmentado, sem tamanho, 1 parte, duble de
-    teste sem process_ie_result), o download e o normal do yt-dlp, sem extrair duas vezes.
+    O yt-dlp devolve o erro de bot-check pela logger (com ignoreerrors=True, report_error chama
+    logger.error). Guardar so a frase localizada evita persistir URLs e o resto da linha.
     """
-    if partes <= 1 or not hasattr(ydl, "process_ie_result"):
-        return ydl.extract_info(url, download=True)
-    info = ydl.extract_info(url, download=False)
-    if not info:
-        return info
-    alvo = _alvo_em_partes(info) if info.get("_type") != "playlist" else None
-    if alvo:
-        import ssl
-        contexto = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
-        destino = ydl.prepare_filename(info)
-        if _baixar_em_partes(destino=destino, partes=partes, ao_progredir=ao_progredir, contexto_ssl=contexto, **alvo):
-            ChaquopyLogger.info(f"Baixado em {partes} conexoes: {os.path.basename(destino)}", category="FLOW")
-            _corrigir_m4a_dash(ydl, info, destino)
-    return ydl.process_ie_result(info, download=True)
 
+    def __init__(self, diagnostico):
+        self._diagnostico = diagnostico
 
-def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_progredir, ca_cert=None):
-    """Pedido direto ao player (~0,2 s) no lugar do extract_info (~3 s), com o PO token da WebView
-    se houver (sem ele, so os clientes que nao exigem token).
+    def _anotar(self, message):
+        frase = innertube.frase_de_bot_check(message)
+        if frase:
+            _registrar_bot_check(self._diagnostico, f"yt-dlp: {frase}")
 
-    O acabamento e o mesmo do _extrair_e_baixar: baixa em [partes] conexoes no nome que o
-    yt-dlp daria, roda o FixupM4a e entrega a info (com um formato so) ao process_ie_result,
-    que acha o arquivo pronto e so faz o pos-processamento (extrair audio) e devolve a info
-    processada. Arquivo final, nome e tags saem pelo mesmo codigo do fluxo de sempre.
-    Qualquer falha devolve None (sem deixar arquivo) e quem chama segue pelo yt-dlp.
-    """
-    if not hasattr(ydl, "process_ie_result"):
-        return None
-    try:
-        import ssl
-        contexto = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
-        info = innertube.buscar_info(
-            innertube.id_do_video(url), credencial, innertube.clientes_do_yt_dlp(modulo), codec, contexto_ssl=contexto,
-            prazo_do_anuncio=_prazo_do_anuncio(ydl), cache=innertube.CACHE_DE_CLIENTES)
-        if not info:
-            return None
-        formato = info["formats"][0]
-        destino = ydl.prepare_filename({**info, **formato})
-        conexoes = partes if formato["filesize"] >= _MINIMO_PARA_DIVIDIR else 1
-        if not _baixar_em_partes(formato["url"], formato["http_headers"], formato["filesize"], destino,
-                                 partes=conexoes, ao_progredir=ao_progredir, contexto_ssl=contexto,
-                                 disponivel_em=formato.get("available_at"),
-                                 teto=(formato.get("downloader_options") or {}).get("http_chunk_size")):
-            return None
-        _corrigir_m4a_dash(ydl, formato, destino, modulo)
-        if not os.path.exists(destino):
-            return None
-        ChaquopyLogger.info(f"Caminho rapido: baixado em {conexoes} conexoes sem o extract_info", category="FLOW")
-        return ydl.process_ie_result(info, download=True)
-    except Exception as e:
-        ChaquopyLogger.debug(f"Caminho rapido desistiu ({type(e).__name__}: {e}); seguindo pelo yt-dlp", category="FLOW")
-        return None
+    def debug(self, message, *args, **kwargs):
+        ChaquopyLogger.debug(message, *args, **kwargs)
 
+    def info(self, message, *args, **kwargs):
+        ChaquopyLogger.info(message, *args, **kwargs)
 
-def _prazo_do_anuncio(ydl):
-    """O _get_available_at_timestamp do extrator do YouTube do yt-dlp carregado, ou None.
+    def warning(self, message, *args, **kwargs):
+        self._anotar(message)
+        ChaquopyLogger.warning(message, *args, **kwargs)
 
-    E a mesma conta que o yt-dlp faz para gravar o available_at (duracao do anuncio antes do
-    video, ou o tempo ate poder pula-lo). Sem ela o innertube recusa resposta com anuncio.
-    """
-    try:
-        calcular = getattr(ydl.get_info_extractor("Youtube"), "_get_available_at_timestamp", None)
-    except Exception as e:
-        ChaquopyLogger.debug(f"Extrator do YouTube indisponivel ({type(e).__name__}: {e})", category="FLOW")
-        return None
-    return calcular if callable(calcular) else None
-
-
-def _pos_processador_m4a(ydl, modulo):
-    """O FFmpegFixupM4aPP do mesmo yt-dlp do [ydl], sem depender do sys.modules.
-
-    Uma atualizacao em runtime (runtime._descarregar_yt_dlp) limpa o sys.modules no meio de um
-    download; o pacote [modulo] e o modulo do YoutubeDL continuam vivos. Primeiro o [modulo]
-    recebido; senao, o nome que o proprio YoutubeDL.py importou do pacote dele.
-    """
-    classe = getattr(getattr(modulo, "postprocessor", None), "FFmpegFixupM4aPP", None)
-    if classe is None:
-        classe = type(ydl).__init__.__globals__.get("FFmpegFixupM4aPP")
-    if classe is None:
-        raise LookupError("FFmpegFixupM4aPP nao achado no yt-dlp carregado")
-    return classe
-
-
-def _corrigir_m4a_dash(ydl, info, destino, modulo=None):
-    """O FixupM4a que o yt-dlp faria: com o arquivo ja baixado ele o pula, e o m4a ficava DASH
-    fragmentado (ftyp=dash), que nem todo player toca. Usa o mesmo pos-processador do yt-dlp
-    (do pacote que esta carregado, inclusive o atualizado em runtime). Falhou: apaga e o yt-dlp
-    baixa do jeito normal."""
-    if info.get("container") != "m4a_dash":
-        return
-    try:
-        # vcodec/acodec decidem se e audio: sem eles o pos-processador acha que e video e pula.
-        _pos_processador_m4a(ydl, modulo)(ydl).run({
-            "filepath": destino, "container": "m4a_dash", "__files_to_move": {},
-            "vcodec": info.get("vcodec") or "none", "acodec": info.get("acodec") or "mp4a",
-        })
-    except Exception as e:
-        ChaquopyLogger.debug(f"FixupM4a do download em partes falhou ({e}); baixando normal", category="FLOW")
-        try:
-            os.remove(destino)
-        except OSError:
-            pass
-
-
-def _disponivel_em(info):
-    """O available_at mais tarde dos formatos (como o downloader do yt-dlp), ou None.
-
-    Com anuncio antes do video o YouTube grava em cada formato quando ele libera o arquivo;
-    antes disso o googlevideo devolve HTTP 403.
-    """
-    return max((f.get("available_at") or 0 for f in info.get("requested_formats") or [info]), default=0) or None
-
-
-def _alvo_em_partes(info):
-    """Argumentos do _baixar_em_partes (url, cabecalhos, tamanho, disponivel_em, teto) se o formato
-    escolhido da para baixar em pedacos, senao None.
-
-    So arquivo comum por HTTP(S) com tamanho conhecido: fragmentado (m3u8/dash), video+audio
-    separados (requested_formats) ou pequeno demais ficam com o download normal do yt-dlp.
-    """
-    tamanho = info.get("filesize") or 0
-    if info.get("protocol") not in ("http", "https") or not info.get("url") or info.get("requested_formats"):
-        return None
-    if tamanho < _MINIMO_PARA_DIVIDIR:
-        return None
-    return {"url": info["url"], "cabecalhos": dict(info.get("http_headers") or {}), "tamanho": int(tamanho),
-            "disponivel_em": _disponivel_em(info),
-            "teto": (info.get("downloader_options") or {}).get("http_chunk_size") or _TETO_POR_PEDIDO}
-
-
-def _esperar_o_anuncio(disponivel_em, relogio, dormir):
-    """Dorme ate o [disponivel_em] (+1 s de folga), como o "Sleeping N seconds as required by
-    the site" do yt-dlp. Ja passou (ou sem anuncio): nao dorme."""
-    falta = (disponivel_em or 0) - relogio()
-    if falta > 0:
-        ChaquopyLogger.info(f"Esperando {falta + 1:.1f} s do anuncio antes de baixar (available_at)", category="FLOW")
-        dormir(falta + 1)
-
-
-def _faixas(tamanho, partes, teto):
-    """Faixas (ini, fim) que cobrem [tamanho] bytes: [partes] iguais, mas nenhuma maior que [teto].
-
-    Arquivo pequeno sai em 4 faixas (uma por conexao); arquivo grande sai em N faixas de ate
-    [teto], que as conexoes vao pegando de uma fila.
-    """
-    passo = max(1, min(-(-tamanho // max(1, partes)), teto))
-    return [(ini, min(ini + passo, tamanho) - 1) for ini in range(0, tamanho, passo)]
-
-
-def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQUIVO, ao_progredir=None, contexto_ssl=None,
-                      disponivel_em=None, teto=None, relogio=None, dormir=None):
-    """Baixa [url] em pedidos Range direto no [destino], [partes] conexoes ao mesmo tempo. True se deu certo.
-
-    [teto]: maior pedido Range (o http_chunk_size do yt-dlp, 10 MiB): o googlevideo estrangula
-    pedido maior (medido: 10 MB em 0,2 s; 25 MB a ~34 KB/s, sem terminar em 10 min). O arquivo
-    vira N faixas de ate [teto], numa fila consumida pelas [partes] conexoes.
-    [disponivel_em]: available_at do formato; antes dele o googlevideo da 403, entao espera.
-
-    Qualquer problema (servidor sem Range, tamanho diferente, erro de rede) para as outras
-    conexoes, apaga o arquivo e devolve False: quem chama volta para o download normal do yt-dlp.
-    """
-    import threading
-    import urllib.request
-    from concurrent.futures import ThreadPoolExecutor
-
-    faixas = _faixas(tamanho, partes, teto or _TETO_POR_PEDIDO)
-    fila = iter(faixas)
-    trava = threading.Lock()
-    # Sinal compartilhado: uma conexao falhou, as outras param no proximo bloco.
-    parar = threading.Event()
-    baixados = [0]
-    ultimo = [-1]
-
-    def avisar(n):
-        with trava:
-            baixados[0] += n
-            pct = baixados[0] * 100 // tamanho
-            if ao_progredir and pct > ultimo[0]:
-                ultimo[0] = pct
-                ao_progredir(pct)
-
-    def proxima():
-        with trava:
-            return next(fila, None)
-
-    def baixar_faixa(ini, fim):
-        pedido = urllib.request.Request(url, headers={**cabecalhos, "Range": f"bytes={ini}-{fim}"})
-        with urllib.request.urlopen(pedido, timeout=60, context=contexto_ssl) as resposta, open(destino, "r+b") as f:
-            if resposta.status != 206:
-                raise IOError(f"servidor ignorou o Range (HTTP {resposta.status})")
-            f.seek(ini)
-            restante = fim - ini + 1
-            while restante > 0:
-                if parar.is_set():
-                    raise IOError("outra conexao falhou")
-                bloco = resposta.read(min(256 * 1024, restante))
-                if not bloco:
-                    raise IOError("conexao terminou antes do fim da parte")
-                f.write(bloco)
-                restante -= len(bloco)
-                avisar(len(bloco))
-
-    def conexao():
-        try:
-            while not parar.is_set():
-                faixa = proxima()
-                if faixa is None:
-                    return
-                baixar_faixa(*faixa)
-        except Exception:
-            parar.set()
-            raise
-
-    try:
-        _esperar_o_anuncio(disponivel_em, relogio or time.time, dormir or time.sleep)
-        with open(destino, "wb") as f:
-            f.truncate(tamanho)
-        conexoes = max(1, min(partes, len(faixas)))
-        with ThreadPoolExecutor(max_workers=conexoes) as executor:
-            futuros = [executor.submit(conexao) for _ in range(conexoes)]
-        erros = [f.exception() for f in futuros if f.exception()]
-        if erros:
-            raise erros[0]
-        return os.path.getsize(destino) == tamanho
-    except Exception as e:
-        ChaquopyLogger.debug(f"Download em partes desistiu ({e}); usando o normal do yt-dlp", category="FLOW")
-        try:
-            os.remove(destino)
-        except OSError:
-            pass
-        return False
-
-
-def _formato_de_audio(desired_codec):
-    pronto = _FORMATO_PRONTO.get(desired_codec)
-    return f"{pronto}/bestaudio/best" if pronto else "bestaudio/best"
-
-
-def _build_audio_download_options(ydl_opts, selected_format, quality, has_ffmpeg, output_path):
-    desired_codec = _resolve_audio_codec(selected_format, quality)
-    preferred_quality = _resolve_preferred_audio_quality(quality, desired_codec)
-    ChaquopyLogger.debug(f"Configurando Áudio: Codec={desired_codec}, Qualidade={preferred_quality}", category="DOWNLOAD")
-
-    if has_ffmpeg:
-        ydl_opts.update({
-            "format": _formato_de_audio(desired_codec),
-            "postprocessors": [{
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": desired_codec,
-                "preferredquality": preferred_quality,
-            }],
-        })
-        return ydl_opts, output_path
-
-    # Sem FFmpeg não há conversão: formatos que exigem converter caem para m4a.
-    fallback_ext = "m4a" if desired_codec == "aac" else desired_codec
-    if fallback_ext in {"mp3", "wav", "flac", "ogg"}:
-        ChaquopyLogger.error(f"⚠️ FFmpeg ausente! Forçando fallback de {fallback_ext} para m4a", category="STORAGE")
-        if output_path.lower().endswith(f".{fallback_ext}"):
-            output_path = output_path[: -(len(fallback_ext) + 1)] + ".m4a"
-        fallback_ext = "m4a"
-
-    ydl_opts.update({"format": f"bestaudio[ext={fallback_ext}]/bestaudio/best", "outtmpl": output_path})
-    return ydl_opts, output_path
-
-
-def _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg):
-    desired_container = selected_format if selected_format in {"mp4", "mkv", "webm"} else "mp4"
-    height = str(quality).replace("p", "")
-    if not height.isdigit():
-        height = "1080"
-    ChaquopyLogger.debug(f"Configurando Vídeo: Altura={height}, Container={desired_container}", category="DOWNLOAD")
-
-    if has_ffmpeg:
-        ydl_opts.update({
-            "format": f"bestvideo[height<={height}]+bestaudio/best[height<={height}]",
-            "merge_output_format": desired_container,
-        })
-    else:
-        ydl_opts["format"] = f"best[height<={height}][ext={desired_container}]/best[height<={height}]"
-    return ydl_opts, None
-
-
-def _build_download_options(ydl_opts, format_type, selected_format, quality, has_ffmpeg, output_path):
-    if format_type == "audio":
-        return _build_audio_download_options(ydl_opts, selected_format, quality, has_ffmpeg, output_path)
-    return _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg)
-
-
-def _resolve_downloaded_files(ydl, entries, format_type):
-    # Par (filepath, info): fica alinhado com a entry válida mesmo quando entries
-    # contém None (vídeos indisponíveis).
-    pares = ((_find_downloaded_file(ydl.prepare_filename(entry), format_type), entry) for entry in entries or [] if entry)
-    return [(filepath, entry) for filepath, entry in pares if filepath and os.path.exists(filepath)]
-
-
-def _apply_tags_to_files(files_with_info, artist, album, artwork_url):
-    if not files_with_info:
-        return False
-    success = True
-    for filepath, info in files_with_info:
-        title = info.get("title", os.path.splitext(os.path.basename(filepath))[0])
-        injected = _force_metadata_with_mutagen(
-            filepath, *_resolve_metadata(title, artist, album, info), artwork_url or info.get("thumbnail")
-        )
-        if injected:
-            ChaquopyLogger.debug(f"✅ Tags injetadas em {filepath}", category="FLOW")
-        else:
-            ChaquopyLogger.error(f"⚠️ Falha ao injetar tags em {filepath}", category="FLOW")
-            success = False
-    return success
-
-
-def _pasta_de_cache(ydl_opts, app_files_dir):
-    """Cache do yt-dlp na pasta do app. No aparelho HOME e "/", e o padrao (~/.cache/yt-dlp) nao
-    pode ser gravado: o yt-dlp desistia calado e o QuickJS resolvia o desafio do YouTube do zero
-    em toda musica (~17,5 s cada, medido em 24/12/2026). Com cache, so a primeira de cada versao
-    do player do YouTube paga esse tempo."""
-    if app_files_dir:
-        ydl_opts["cachedir"] = os.path.join(app_files_dir, "cache_do_yt_dlp")
-
-
-def _motor_de_js(ydl_opts, native_lib_dir):
-    """Usa o QuickJS embutido (jniLibs/arm64-v8a/libqjs_exe.so, quickjs-ng 0.18.0 compilado com o
-    NDK) como motor de JavaScript do yt-dlp. O aparelho nao tem deno/node: sem motor, o cliente tv
-    que o yt-dlp usa com a conta logada (cookies) devolve o endereco cifrado e o download terminava
-    em "Requested format is not available" (24/12/2026). Os scripts que resolvem o desafio vem do
-    pacote yt-dlp-ejs; `ejs:github` deixa o yt-dlp busca-los se a versao do pacote nao servir mais
-    (yt-dlp atualizado em runtime).
-
-    Antes do QuickJS vem a WebView do app (motor_js.py, V8 com JIT): o extractor_args liga o
-    provedor dela neste YoutubeDL; sem a ponte do Kotlin ele fica indisponivel e o QuickJS segue
-    como reserva, que tambem assume se a WebView falhar ou estourar o tempo."""
-    for chave, valor in motor_js.argumentos_do_extrator().items():
-        ydl_opts.setdefault("extractor_args", {}).setdefault(chave, {}).update(valor)
-    ydl_opts["remote_components"] = {"ejs:github"}
-    caminho = os.path.join(native_lib_dir, "libqjs_exe.so") if native_lib_dir else None
-    if caminho and os.path.isfile(caminho):
-        ydl_opts["js_runtimes"] = {"quickjs": {"path": caminho}}
-
-
-def _clientes_de_navegador(ydl_opts, credencial, ligado):
-    """Soma o cliente mweb aos padrao do yt-dlp quando ha credencial WebPO e [ligado].
-
-    Com motor de JS, o padrao anonimo do yt-dlp 2026.12.12 e ('tv_samsung', 'visionos'): nenhum
-    dos dois pede PO token, entao a credencial (token WEB do BotGuard) nao ia para ninguem. O mweb
-    pede o token GVS e e o recomendado pelo guia de PO token do yt-dlp. "default" continua na
-    lista: quem escolhe os clientes de sempre ainda e o yt-dlp (ver CLAUDE.md, player_client).
-    Sem token GVS (so integridade Android) o mweb nao teria token: fica de fora. Desligado por
-    padrao ate o aparelho provar que ajuda (MotorJsNoAparelhoTest)."""
-    if not (credencial and ligado and credencial.get("po_token_gvs")):
-        return
-    youtube = ydl_opts.setdefault("extractor_args", {}).setdefault("youtube", {})
-    youtube["player_client"] = ["default", "mweb"]
-
-
-def _ffmpeg_options(ydl_opts, native_lib_dir, app_files_dir, ffmpeg_bin):
-    ydl_opts["ffmpeg_location"] = ffmpeg_bin
-    ffprobe_bin = _resolve_ffmpeg_binary(native_lib_dir, app_files_dir, "ffprobe")
-    if ffprobe_bin and os.path.exists(ffprobe_bin) and os.path.getsize(ffprobe_bin) == os.path.getsize(ffmpeg_bin):
-        ChaquopyLogger.error("⚠️ FFprobe placeholder detectado. Ignorando.", category="STORAGE")
-        ffprobe_bin = None
-    ydl_opts["ffprobe_location"] = ffprobe_bin
-    ChaquopyLogger.debug(f"🚀 FFmpeg ativo: {ffmpeg_bin}", category="STORAGE")
+    def error(self, message, *args, **kwargs):
+        self._anotar(message)
+        ChaquopyLogger.error(message, *args, **kwargs)
 
 
 def download_video(
@@ -484,15 +118,28 @@ def download_video(
     padrao; desligado por padrao."""
     ChaquopyLogger.info(f"Iniciando download_video: {url}", category="FLOW")
     credencial = innertube.ler_credencial(credencial_json)
+    innertube.limpar_diagnostico()
+    # Diagnostico devolvido no JSON e persistido pelo Kotlin: caminho usado, cliente do
+    # caminho rapido e se houve recusa por bot-check. Nunca leva token nem URL assinada.
+    diagnostico = {
+        "caminho": None,
+        "cliente": None,
+        "bot_check": False,
+        "bot_check_motivo": None,
+    }
+
+    def com_diagnostico(payload):
+        return {**payload, **diagnostico}
 
     # /playlist?list=X ignora noplaylist=True e as N faixas cairiam no mesmo
     # output_path. Recusa antes de baixar: o fetch_video_info expande a fila.
     if _is_pure_playlist_url(url):
-        return json.dumps(log_failure(
+        return json.dumps(com_diagnostico(log_failure(
             "URL de playlist não pode virar um único arquivo — "
             "enfileire uma faixa por vez",
             stage="playlist_url_rejeitada",
-        ))
+        )))
+    diagnostico["caminho"] = "yt_dlp"
 
     progress_data = {"percent": 0}
 
@@ -539,7 +186,7 @@ def download_video(
         "socket_timeout": 60,
         "retries": 5,
         "fragment_retries": 10,
-        "logger": ChaquopyLogger,
+        "logger": _LoggerDoDiagnostico(diagnostico),
         # Cada chamada baixa UM vídeo para UM output_path fixo, sem placeholder por
         # faixa: reexpandir a playlist aqui fazia as N faixas se sobrescreverem no
         # mesmo arquivo. A expansão é no fetch_video_info (um item de fila por faixa).
@@ -591,12 +238,22 @@ def download_video(
             # novo gera outro endereço. Vídeo indisponível volta None e não repete.
             for tentativa in range(1, _TENTATIVAS_DE_DOWNLOAD + 1):
                 downloaded_info = None
+                origem = "yt_dlp"
                 if rapido and tentativa == 1:
                     downloaded_info = _baixar_pelo_caminho_rapido(
                         ydl, modulo, url, credencial, _resolve_audio_codec((selected_format or "").strip().lower(), quality),
                         partes, avisar_progresso, ydl_opts.get("ca_cert"))
+                    diag_rapido = innertube.diagnostico_do_caminho_rapido()
+                    if diag_rapido.get("cliente"):
+                        diagnostico["cliente"] = diag_rapido["cliente"]
+                    if diag_rapido.get("bot_check"):
+                        _registrar_bot_check(diagnostico, diag_rapido.get("bot_check_motivo") or "bot check")
+                    if downloaded_info:
+                        origem = "caminho_rapido"
                 if not downloaded_info:
                     downloaded_info = _extrair_e_baixar(ydl, url, partes, avisar_progresso, ydl_opts.get("ca_cert"))
+                    origem = "yt_dlp"
+                diagnostico["caminho"] = origem
                 if not downloaded_info or downloaded_info.get("_type") == "playlist":
                     break
                 final_filename = _find_downloaded_file(ydl.prepare_filename(downloaded_info), format_type)
@@ -611,16 +268,18 @@ def download_video(
 
             # Com ignoreerrors=True, vídeo único que falha volta None em vez de lançar.
             if not downloaded_info:
-                return json.dumps(log_failure(
+                return json.dumps(com_diagnostico(log_failure(
                     "Falha ao obter informações do vídeo (possivelmente indisponível sem login)",
                     stage="extract_info",
-                ))
+                )))
 
             if downloaded_info.get("_type") == "playlist":
-                return _resultado_da_playlist(ydl, downloaded_info, format_type, artist, album, artwork_url)
+                return _resultado_da_playlist(ydl, downloaded_info, format_type, artist, album, artwork_url, diagnostico)
 
             if not final_filename or not os.path.exists(final_filename):
-                return json.dumps(log_failure(f"Arquivo não encontrado: {final_filename}", stage="final_file_validation"))
+                return json.dumps(com_diagnostico(
+                    log_failure(f"Arquivo não encontrado: {final_filename}", stage="final_file_validation")
+                ))
 
             ChaquopyLogger.info(f"📁 Arquivo final localizado: {final_filename}", category="STORAGE")
 
@@ -680,6 +339,30 @@ def _resultado_da_playlist(ydl, downloaded_info, format_type, artist, album, art
         "tags_injected": tags_injected,
         "detected_title": downloaded_info.get("title", "Playlist"),
     })
+
+
+def _resolve_downloaded_files(ydl, entries, format_type):
+    # Par (filepath, info): fica alinhado com a entry válida mesmo quando entries
+    # contém None (vídeos indisponíveis).
+    pares = ((_find_downloaded_file(ydl.prepare_filename(entry), format_type), entry) for entry in entries or [] if entry)
+    return [(filepath, entry) for filepath, entry in pares if filepath and os.path.exists(filepath)]
+
+
+def _apply_tags_to_files(files_with_info, artist, album, artwork_url):
+    if not files_with_info:
+        return False
+    success = True
+    for filepath, info in files_with_info:
+        title = info.get("title", os.path.splitext(os.path.basename(filepath))[0])
+        injected = _force_metadata_with_mutagen(
+            filepath, *_resolve_metadata(title, artist, album, info), artwork_url or info.get("thumbnail")
+        )
+        if injected:
+            ChaquopyLogger.debug(f"✅ Tags injetadas em {filepath}", category="FLOW")
+        else:
+            ChaquopyLogger.error(f"⚠️ Falha ao injetar tags em {filepath}", category="FLOW")
+            success = False
+    return success
 
 
 def _find_downloaded_file(orig_filename, format_type):

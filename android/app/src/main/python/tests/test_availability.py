@@ -22,7 +22,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ytdown
-from apoio import YdlDeTeste
+from tests.apoio import YdlDeTeste
 
 # Observado ao vivo via yt-dlp 2026.08.19 (logcat + roda local, 29/09/2026).
 URL_INDISPONIVEL_1 = "https://www.youtube.com/watch?v=m-oPpqsUBQU"

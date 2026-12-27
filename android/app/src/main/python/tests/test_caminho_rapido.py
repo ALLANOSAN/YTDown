@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import download  # noqa: E402
 import innertube  # noqa: E402
-from apoio import YdlDeTeste, pasta_temporaria  # noqa: E402
+from tests.apoio import YdlDeTeste, pasta_temporaria  # noqa: E402
 
 PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "respostas_do_player")
 FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")

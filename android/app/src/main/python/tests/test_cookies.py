@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import helpers
-from apoio import YdlDeTeste, pasta_temporaria
+from tests.apoio import YdlDeTeste, pasta_temporaria
 
 
 class TestApplyCookiesFile(unittest.TestCase):

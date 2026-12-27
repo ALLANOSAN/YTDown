@@ -21,6 +21,8 @@ class LibraryRenameTest {
     private class DaoFake(private var itens: List<DownloadItemEntity>) : DownloadDao {
         val atualizados = mutableListOf<DownloadItemEntity>()
         override suspend fun getAllDownloadsSync(): List<DownloadItemEntity> = itens
+        override suspend fun getAllDownloadIds(): List<String> = itens.map { it.id }
+        override suspend fun insertDownloadsIfAbsent(items: List<DownloadItemEntity>): List<Long> = TODO()
         override suspend fun update(item: DownloadItemEntity) {
             atualizados.add(item)
         }

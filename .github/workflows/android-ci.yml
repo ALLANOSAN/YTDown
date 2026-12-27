@@ -24,22 +24,18 @@ jobs:
         with:
           python-version: "3.14"
 
-      # Mesma lista do bloco chaquopy.pip em android/app/build.gradle. Vários
-      # testes importam yt_dlp (clientes do player, token e desafio de JS), que
-      # o app embarca no build via Chaquopy — sem ele o job quebrava.
+      # Mesmo arquivo de versões pinadas lido pelo bloco pip do Chaquopy em
+      # android/app/build.gradle. Vários testes importam yt_dlp (embarcado no
+      # app via Chaquopy) e yt-dlp-ejs.
       - name: Instalar dependências
-        run: pip install yt-dlp yt-dlp-ejs mutagen requests beautifulsoup4 cloudscraper
+        run: pip install -r android/python-requirements.txt
 
-      # Sem pytest.ini nem tests/__init__.py a descoberta automática falha;
-      # cada arquivo é executado direto, e o loop propaga a primeira falha.
+      # Descoberta via unittest (tests/__init__.py): roda a suíte inteira numa
+      # invocação só. test_playlist_network.py continua se pulando sozinho
+      # sem YTDOWN_NETWORK_TESTS=1.
       - name: Rodar suíte
         working-directory: android/app/src/main/python
-        run: |
-          set -e
-          for t in tests/test_*.py; do
-            echo "== $t"
-            PYTHONPATH=. python "$t"
-          done
+        run: PYTHONPATH=. python -m unittest discover -s tests -t .
 
   android:
     name: Lint, testes e APK
@@ -47,6 +43,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          # versionCode/versionName saem do git (commits e ultima tag); o
+          # checkout raso (1 commit, sem tags) daria sempre 1 / 1.0.0.
+          fetch-depth: 0
 
       - name: Setup Java 21
         uses: actions/setup-java@v5

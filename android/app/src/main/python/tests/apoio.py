@@ -1,5 +1,4 @@
-"""Apoio comum dos testes. Nao ha discovery: cada arquivo roda sozinho e acha
-este modulo porque o Python poe a pasta do script (tests/) no sys.path."""
+"""Apoio comum dos testes, importado como `tests.apoio` (o pacote tem __init__.py)."""
 import shutil
 import tempfile
 

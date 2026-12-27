@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import availability  # noqa: E402
 import fetch  # noqa: E402
-from apoio import YdlDeTeste  # noqa: E402
+from tests.apoio import YdlDeTeste  # noqa: E402
 
 
 class _YdlQueGuardaOpcoes(YdlDeTeste):

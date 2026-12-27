@@ -12,7 +12,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ytdown
-from apoio import pasta_temporaria
+from tests.apoio import pasta_temporaria
 from download import _resolve_ffmpeg_binary
 from helpers import _failure_payload
 

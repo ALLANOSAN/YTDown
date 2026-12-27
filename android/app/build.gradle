@@ -37,6 +37,57 @@ android {
     def discogsSecret = readSecret("DISCOGS_CONSUMER_SECRET")
     def fanArtTvKey = readSecret("FANARTTV_API_KEY")
 
+    // Versao derivada do git (a saida do git nao vai para o console do build):
+    // - versionName: ultima tag alcancavel (ex.: v1.2.3 -> 1.2.3); sem tag, 1.0.0.
+    // - versionCode: quantidade de commits alcancaveis em HEAD; sem git, 1.
+    // Para lancar: git tag v1.2.3. Override opcional na linha de comando:
+    //   ./gradlew assembleRelease -PversionName=1.2.3 -PversionCode=42
+    def gitOutput = { List<String> args ->
+        try {
+            def proc = new ProcessBuilder(["git"] + args)
+                .directory(rootProject.projectDir)
+                .redirectErrorStream(true)
+                .start()
+            def output = proc.inputStream.getText("UTF-8").trim()
+            return proc.waitFor() == 0 ? output : null
+        } catch (Exception ignored) {
+            return null
+        }
+    }
+    def versionNameDoGit = {
+        def tag = gitOutput(["describe", "--tags", "--abbrev=0"])
+        if (tag == null) return null
+        def nome = tag.replaceFirst(/^v/, "")
+        return nome ==~ /\d+(\.\d+)*/ ? nome : null
+    }()
+    def versionCodeDoGit = {
+        def total = gitOutput(["rev-list", "--count", "HEAD"])
+        return (total != null && total.isInteger() && total.toInteger() > 0)
+            ? total.toInteger()
+            : 1
+    }()
+    def versionNameApp = project.hasProperty("versionName")
+        ? project.property("versionName").toString().trim()
+        : ""
+    if (!versionNameApp) versionNameApp = versionNameDoGit ?: "1.0.0"
+    def versionCodeApp = versionCodeDoGit
+    if (project.hasProperty("versionCode")) {
+        def informado = project.property("versionCode").toString().trim()
+        if (!informado.isInteger() || informado.toInteger() <= 0) {
+            throw new GradleException("versionCode invalido em -PversionCode=${informado}: use inteiro positivo")
+        }
+        versionCodeApp = informado.toInteger()
+    }
+
+    // Mesma lista instalada no job Python do CI; versoes ficam so no arquivo.
+    def pythonRequirementsFile = rootProject.file("python-requirements.txt")
+    if (!pythonRequirementsFile.exists()) {
+        throw new GradleException("Arquivo obrigatorio ausente: ${pythonRequirementsFile}")
+    }
+    def pythonRequirements = pythonRequirementsFile.readLines("UTF-8")
+        .collect { it.trim() }
+        .findAll { !it.isEmpty() && !it.startsWith("#") }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -60,8 +111,8 @@ android {
         // Android 10+: o MobSF aponta 8 e 9 como versoes sem correcoes de seguranca.
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = versionCodeApp
+        versionName = versionNameApp
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField "String", "DISCOGS_CONSUMER_KEY", "\"${discogsKey}\""
@@ -76,12 +127,8 @@ android {
             version = "3.14"
             buildPython "python3.14"
             pip {
-                install("yt-dlp")
-                // Scripts que resolvem o desafio de JS do YouTube, rodados no QuickJS embutido
-                // (libqjs_exe.so): sem eles o yt-dlp logado nao decifra o endereco do audio.
-                install("yt-dlp-ejs")
-                install("mutagen")
-                install("requests")
+                // Lista unica em android/python-requirements.txt (igual ao CI).
+                pythonRequirements.each { requisito -> install(requisito) }
             }
         }
     }

@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import fetch
-from apoio import YdlDeTeste
+from tests.apoio import YdlDeTeste
 
 URL = "https://www.youtube.com/watch?v=abc123"
 

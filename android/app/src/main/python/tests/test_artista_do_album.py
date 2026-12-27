@@ -17,7 +17,7 @@ from mutagen.mp4 import MP4
 
 from metadata import completar_artista_do_album, rewrite_file_metadata
 from tests.test_artwork_roundtrip import M4A_SILENCIOSO
-from apoio import pasta_temporaria
+from tests.apoio import pasta_temporaria
 
 
 class TestArtistaDoAlbumM4A(unittest.TestCase):

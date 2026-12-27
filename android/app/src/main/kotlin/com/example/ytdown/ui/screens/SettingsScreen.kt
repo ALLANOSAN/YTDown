@@ -22,6 +22,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ytdown.R
+import com.example.ytdown.core.backup.BackupJson
 import com.example.ytdown.services.StorageService
 import com.example.ytdown.ui.SystemViewModel
 import com.example.ytdown.ui.theme.*
@@ -43,6 +44,16 @@ fun SettingsScreen(
     var cookieStatus by remember { mutableStateOf<String?>(null) }
     val cookiesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         cookieStatus = if (uri == null) "Importação cancelada." else importarCookies(context, uri)
+    }
+
+    // Backup JSON via SAF: o usuário escolhe onde salvar/abrir; a leitura/escrita fica no ViewModel.
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri?.let { viewModel.exportBackup(it) }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.importBackup(it) }
     }
 
     // Quando o StorageService nao consegue exportar via MediaStore, emite um SafPickerRequest
@@ -149,6 +160,28 @@ fun SettingsScreen(
                     cor = Verde,
                     enabled = !state.isExporting && !state.isRepairing,
                 ) { viewModel.exportAllToPublicFolders() }
+            }
+
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = "Backup dos dados",
+                subtitle = "Favoritos, playlists, histórico e downloads",
+                icon = Icons.Default.Backup,
+                color = Color(0xFF1976D2).copy(alpha = 0.1f)
+            ) {
+                Text(
+                    "Salva tudo num arquivo JSON para reinstalar ou trocar de celular sem perder seus dados.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                BotaoCheio("Exportar backup", Color(0xFF1976D2)) {
+                    exportBackupLauncher.launch(BackupJson.nomeDeArquivo())
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                BotaoCheio("Importar backup", YTDownPurple) {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                }
             }
 
             BentoCard(

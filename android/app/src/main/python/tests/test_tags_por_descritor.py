@@ -21,7 +21,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import metadata  # noqa: E402
-from apoio import pasta_temporaria  # noqa: E402
+from tests.apoio import pasta_temporaria  # noqa: E402
 
 TEM_FFMPEG = shutil.which("ffmpeg") is not None
 

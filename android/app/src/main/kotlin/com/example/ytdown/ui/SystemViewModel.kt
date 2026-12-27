@@ -1,15 +1,18 @@
 package com.example.ytdown.ui
 
 import android.content.Context
+import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
 import com.example.ytdown.DownloadMetadataManager
+import com.example.ytdown.core.backup.*
 import com.example.ytdown.core.business.*
 import com.example.ytdown.core.domain.*
 import com.example.ytdown.core.infrastructure.work.*
 import com.example.ytdown.services.*
+import com.example.ytdown.utils.LocalLogger
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
@@ -43,6 +46,7 @@ class SystemViewModel @Inject constructor(
     private val libraryRenamer: LibraryRenamer,
     private val ytDlp: YtDlpWrapper,
     private val exclusao: ExclusaoDeMusica,
+    private val backupManager: GerenciadorDeBackup,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SystemScreenState())
@@ -197,6 +201,53 @@ class SystemViewModel @Inject constructor(
         _state.update { it.copy(isExporting = false, lastMessage = "Exportação concluída") }
     }
 
+    /** Grava o backup JSON (banco inteiro) no arquivo escolhido pelo usuário via SAF. */
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(lastMessage = "Preparando backup…") }
+            try {
+                val exportado = backupManager.exportarJson()
+                val saida = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("Não foi possível abrir o arquivo escolhido para escrita")
+                saida.use { stream -> stream.write(exportado.json.toByteArray(Charsets.UTF_8)) }
+                _state.update { it.copy(lastMessage = MensagensDeBackup.exportacao(exportado.contagens)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalLogger.error("Falha ao exportar backup", e, TAG_BACKUP)
+                _state.update {
+                    it.copy(lastMessage = "Falha ao exportar backup: ${e.message ?: "erro desconhecido"}")
+                }
+            }
+        }
+    }
+
+    /** Lê o backup JSON escolhido via SAF e mescla no banco sem apagar o que já existe. */
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(lastMessage = "Importando backup…") }
+            try {
+                val texto = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?: throw IllegalStateException("Não foi possível abrir o arquivo escolhido para leitura")
+                when (val resultado = backupManager.importarJson(texto)) {
+                    is ResultadoDaImportacao.Importado ->
+                        _state.update { it.copy(lastMessage = MensagensDeBackup.importacao(resultado.contagens)) }
+                    is ResultadoDaImportacao.Invalido ->
+                        _state.update { it.copy(lastMessage = resultado.mensagem) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalLogger.error("Falha ao importar backup", e, TAG_BACKUP)
+                _state.update {
+                    it.copy(lastMessage = "Falha ao importar backup: ${e.message ?: "erro desconhecido"}")
+                }
+            }
+        }
+    }
+
     fun createPlaylist(name: String) = lancar { libraryRepository.createPlaylist(name) }
     fun deletePlaylist(id: String) = lancar { libraryRepository.deletePlaylist(id) }
     fun addTrackToPlaylist(playlistId: String, trackId: String) = lancar { libraryRepository.addTrackToPlaylist(playlistId, trackId) }
@@ -208,5 +259,9 @@ class SystemViewModel @Inject constructor(
     /** Dispara no viewModelScope sem expor o Job: as funções públicas continuam devolvendo Unit. */
     private fun lancar(bloco: suspend CoroutineScope.() -> Unit) {
         viewModelScope.launch(block = bloco)
+    }
+
+    private companion object {
+        const val TAG_BACKUP = "Backup"
     }
 }

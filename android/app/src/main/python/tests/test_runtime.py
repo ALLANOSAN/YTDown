@@ -12,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import runtime
-from apoio import pasta_temporaria
+from tests.apoio import pasta_temporaria
 
 
 def _ultima(versao):

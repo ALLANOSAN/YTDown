@@ -138,17 +138,25 @@ class MusicBrainzService internal constructor(
         )
     }
 
-    /** Numero da faixa e do disco (null se for o 1) da gravacao dentro do lancamento. */
+    /**
+     * Numero da faixa e do disco (null se for o 1) da gravacao dentro do lancamento.
+     *
+     * (null, null) so quando o lookup de /release falhou (503 esgotado, 404, corpo sem
+     * media): a gravacao existe, mas os numeros nao foram lidos. Lancamento valido sem
+     * a faixa devolve ("", "") — numero desconhecido de proposito, que o chamador
+     * grava como "apaga". Os dois nao podem se confundir.
+     */
     private suspend fun faixaEDisco(releaseId: String, recordingId: String): Pair<String?, String?> {
         delay(REQUEST_DELAY_MS)
         val media = httpBusca.fetchJsonComRetentativa(httpBusca.urlDoRelease(releaseId))
             ?.optJSONArray("media")
+            ?: return null to null
         for (medium in MusicBrainzService.objetos(media)) {
             val track = MusicBrainzService.objetos(medium.optJSONArray("tracks"))
                 .firstOrNull { it.optJSONObject("recording")?.optString("id") == recordingId } ?: continue
             return track.optString("number") to medium.optInt("position", 1).toString().takeIf { it != "1" }
         }
-        return null to null
+        return "" to ""
     }
 }
 

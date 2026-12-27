@@ -154,6 +154,16 @@ class MediaImportProcessor @Inject constructor(
             }
 
             if (finalTitle.isNotBlank() || finalArtist.isNotBlank()) {
+                // (null, null) so do faixaEDisco quando o lookup de /release falhou: a
+                // gravacao existe e o que o arquivo ja tem e o unico numero confiavel.
+                // O Discogs nao tem releaseId e numero, e deve apagar como antes.
+                val manterNumeros = mbResult?.let {
+                    it.releaseId != null && it.trackNumber == null && it.discNumber == null
+                } == true
+                val numeros = if (manterNumeros) {
+                    val meta = pythonMetadataBridge.readExistingMetadata(audioPath)
+                    meta["track_number"].orEmpty() to meta["disc_number"].orEmpty()
+                } else "" to ""
                 try {
                     log("Gravando metadados via Mutagen: $finalArtist - $finalTitle")
                     pythonMetadataBridge.writeFullMetadata(
@@ -163,10 +173,10 @@ class MediaImportProcessor @Inject constructor(
                         album = finalAlbum,
                         year = mbResult?.year,
                         albumArt = albumArtPath,
-                        // Com gravacao decidida, numero desconhecido e "" (apaga), nao null (mantem):
-                        // a Blackout de 1982 ficou com a faixa 5 do Comeblack, de uma gravacao anterior.
-                        trackNumber = mbResult?.let { it.trackNumber ?: "" },
-                        discNumber = mbResult?.let { it.discNumber ?: "" },
+                        // "" apaga (Blackout de 1982: nao pode herdar a faixa de outro
+                        // lancamento); numeros segura o do arquivo quando o lookup falhou.
+                        trackNumber = numeros.first,
+                        discNumber = numeros.second,
                     )
                 } catch (e: Exception) {
                     LocalLogger.error("Erro ao gravar metadados: ${e.message}", e, TAG_IMPORTACAO)

@@ -1,6 +1,9 @@
 package com.example.ytdown.core.business
 
 import com.example.ytdown.core.artwork.ArtworkCacheManager
+import com.example.ytdown.core.domain.ExitCode
+import com.example.ytdown.core.domain.FilePath
+import com.example.ytdown.core.domain.MediaMetadata
 import com.example.ytdown.core.metadata.model.MusicBrainzRecording
 import com.example.ytdown.services.BuscaDeGravacao
 import kotlinx.coroutines.test.runTest
@@ -62,6 +65,20 @@ class ArtworkEnricherTest {
         }
     }
 
+    /** A escrita SAF (copia → Mutagen → devolve na URI) não entra pelo TagWriter. */
+    private class ReescritorFake(private val sucesso: Boolean = true) : TagRewriter {
+        val chamadas = mutableListOf<Pair<String, String>>()
+        override suspend fun reescrever(
+            path: FilePath,
+            metadata: MediaMetadata,
+            exportedPath: String?,
+            artworkUrl: String?,
+        ): ExitCode {
+            chamadas.add(path.value to (exportedPath ?: path.value))
+            return if (sucesso) ExitCode(0) else ExitCode(1)
+        }
+    }
+
     private lateinit var cache: ArtworkCacheManager
     private lateinit var arquivoDeAudio: File
 
@@ -88,7 +105,8 @@ class ArtworkEnricherTest {
         lookup: RecordingLookup,
         capas: CoverSource,
         escritor: TagWriter,
-    ) = ArtworkEnricher(biblioteca, lookup, capas, escritor, cache).enrichAll { _, _ -> }
+        reescritor: TagRewriter = ReescritorFake(),
+    ) = ArtworkEnricher(biblioteca, lookup, capas, escritor, reescritor, cache).enrichAll { _, _ -> }
 
     /**
      * A quebra que este teste pega: seguir em frente sem resposta do MusicBrainz
@@ -387,7 +405,39 @@ class ArtworkEnricherTest {
         assertTrue(biblioteca.atualizados.isEmpty())
     }
 
-    /** Servidor fora: a varredura de capas tambem para depois de 3 seguidas. */
+    /**
+     * A quebra que este teste pega: item que só existe como content:// (export do seletor de
+     * pastas, sem cópia local). O mapeamento antigo mandava isso para null e contava como
+     * falha antes de nem consultar o MusicBrainz, então "Capas" não regrava esses arquivos.
+     */
+    @Test
+    fun `item que so existe como content é regravado pelo caminho SAF`() = runTest {
+        val uri = "content://com.android.providers.downloads.documents/document/123"
+        val biblioteca = BibliotecaFake(listOf(item().copy(outputPath = uri, exportedPath = null)))
+        val escritor = EscritorFake()
+        val reescritor = ReescritorFake()
+        val mb = gravacao(
+            "Love on the Line", "Whitecross", "Love on the Line",
+            releaseId = "1e35af1d-3a76-4d9f-ac08-51589031276f",
+            releaseGroupId = "6ee6832e-69d5-4e57-8f8c-96fbb67283bf",
+        )
+
+        val resultado = varrer(
+            biblioteca,
+            LookupFake(mapOf("Love on the Line" to mb)),
+            FonteDeCapaFake(porRelease = capaCerta),
+            escritor,
+            reescritor,
+        )
+
+        assertEquals("o arquivo SAF não pode ir pelo escritor de caminho", 0, escritor.gravacoes.size)
+        assertEquals(listOf(uri to uri), reescritor.chamadas)
+        assertEquals(1, resultado.atualizados)
+        assertEquals(0, resultado.falhas)
+        assertEquals("a biblioteca recebe o resultado", 1, biblioteca.atualizados.size)
+    }
+
+    /** Servidor fora: a varredura de capas também para depois de 3 seguidas. */
     @Test
     fun `MusicBrainz fora do ar pausa a varredura de capas`() = runTest {
         val itens = (1..6).map { item().copy(id = "$it", title = "Faixa $it") }

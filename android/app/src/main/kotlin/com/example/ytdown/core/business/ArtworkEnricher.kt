@@ -1,10 +1,14 @@
 package com.example.ytdown.core.business
 
 import com.example.ytdown.core.artwork.*
+import com.example.ytdown.core.domain.ArtistName
+import com.example.ytdown.core.domain.AlbumName
+import com.example.ytdown.core.domain.FilePath
+import com.example.ytdown.core.domain.MediaMetadata
+import com.example.ytdown.core.domain.MediaTitle
 import com.example.ytdown.services.BuscaDeGravacao
 import com.example.ytdown.utils.LocalLogger
 import com.example.ytdown.utils.MetadataUtils
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,6 +22,7 @@ class ArtworkEnricher @Inject constructor(
     private val lookup: RecordingLookup,
     private val capas: CoverSource,
     private val escritor: TagWriter,
+    private val reescritor: TagRewriter,
     private val cache: ArtworkCacheManager,
 ) {
 
@@ -35,14 +40,9 @@ class ArtworkEnricher @Inject constructor(
             onProgress((indice + 1) / items.size.toFloat(), "Capas: ${item.title}")
 
             // Antes de qualquer rede: arquivo sumido não gasta requisição de uma API de 1 por segundo.
-            val targetPath = when (val alvo = RepairTarget.noDisco(item)) {
-                is RepairTarget.Arquivo -> alvo.path
-                // A escrita (Mutagen) não suporta content://: prefere a cópia local se existir.
-                RepairTarget.Saf -> item.outputPath.takeIf { !it.startsWith("content://") && File(it).isFile }
-                    ?: item.exportedPath
-                RepairTarget.SemArquivo -> null
-            }
-            if (targetPath == null || (!targetPath.startsWith("content://") && !File(targetPath).isFile)) {
+            // Apenas content:// não é falha: quem só tem export SAF é alvo válido (ver abaixo).
+            val targetPath = RepairTarget.caminhoParaEnriquecer(item)
+            if (targetPath == null) {
                 falhas++
                 continue
             }
@@ -115,16 +115,31 @@ class ArtworkEnricher @Inject constructor(
                         ?: capas.fotoDoArtista(artistId)?.let { cache.saveToArtistCache(chaveArtista, it).absolutePath }
                 }
                 val finalTitle = mbResult?.title?.trim()?.ifBlank { null } ?: titulo
-                val gravou = escritor.gravar(
-                    path = targetPath,
-                    title = finalTitle,
-                    artist = artist,
-                    album = album,
-                    year = mbResult?.year,
-                    albumArt = albumArtPath,
-                    trackNumber = mbResult?.trackNumber,
-                    discNumber = mbResult?.discNumber,
-                )
+                val gravou = if (targetPath.startsWith("content://")) {
+                    // Mutagen não abre content://: copia para o cache, regrava e devolve na URI
+                    // (mesmo caminho do editarFaixa). year/faixa/disco ficam como estão.
+                    reescritor.reescrever(
+                        path = FilePath(targetPath),
+                        metadata = MediaMetadata(
+                            MediaTitle(finalTitle),
+                            ArtistName(artist),
+                            AlbumName(album),
+                        ),
+                        exportedPath = targetPath,
+                        artworkUrl = albumArtPath,
+                    ).isSuccess()
+                } else {
+                    escritor.gravar(
+                        path = targetPath,
+                        title = finalTitle,
+                        artist = artist,
+                        album = album,
+                        year = mbResult?.year,
+                        albumArt = albumArtPath,
+                        trackNumber = mbResult?.trackNumber,
+                        discNumber = mbResult?.discNumber,
+                    )
+                }
                 // Mutagen recusou: atualizar o banco mostraria tags que o arquivo não tem.
                 if (!gravou) {
                     LocalLogger.warning("Mutagen recusou ${item.title} — biblioteca preservada", tag = TAG)

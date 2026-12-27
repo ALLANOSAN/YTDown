@@ -130,9 +130,12 @@ def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQU
 
     def baixar_faixa(ini, fim):
         pedido = urllib.request.Request(url, headers={**cabecalhos, "Range": f"bytes={ini}-{fim}"})
-        with urllib.request.urlopen(pedido, timeout=60, context=contexto_ssl) as resposta, open(destino, "r+b") as f:
+        with urllib.request.urlopen(pedido, timeout=60, context=contexto_ssl) as resposta, open(parte, "r+b") as f:
             if resposta.status != 206:
                 raise IOError(f"servidor ignorou o Range (HTTP {resposta.status})")
+            alcance = resposta.headers.get("Content-Range")
+            if alcance and not alcance.startswith(f"bytes {ini}-{fim}/"):
+                raise IOError(f"servidor respondeu outro intervalo: {alcance}")
             f.seek(ini)
             restante = fim - ini + 1
             while restante > 0:
@@ -156,9 +159,10 @@ def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQU
             parar.set()
             raise
 
+    parte = destino + ".part"
     try:
         download._esperar_o_anuncio(disponivel_em, relogio or time.time, dormir or time.sleep)
-        with open(destino, "wb") as f:
+        with open(parte, "wb") as f:
             f.truncate(tamanho)
         conexoes = max(1, min(partes, len(faixas)))
         with ThreadPoolExecutor(max_workers=conexoes) as executor:
@@ -166,11 +170,19 @@ def _baixar_em_partes(url, cabecalhos, tamanho, destino, partes=_PARTES_POR_ARQU
         erros = [f.exception() for f in futuros if f.exception()]
         if erros:
             raise erros[0]
-        return os.path.getsize(destino) == tamanho
+        if os.path.getsize(parte) != tamanho:
+            raise IOError("tamanho final diferente do esperado")
+        os.replace(parte, destino)
+        return True
     except Exception as e:
         ChaquopyLogger.debug(f"Download em partes desistiu ({e}); usando o normal do yt-dlp", category="FLOW")
         try:
-            os.remove(destino)
+            os.remove(parte)
+        except OSError:
+            pass
+        try:
+            if os.path.getsize(destino) != tamanho:
+                os.remove(destino)
         except OSError:
             pass
         return False

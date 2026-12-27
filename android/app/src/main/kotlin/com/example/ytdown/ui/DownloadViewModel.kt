@@ -207,8 +207,8 @@ class DownloadViewModel @Inject constructor(
                     path = FilePath(atualizado.exportedPath?.takeIf { it.isNotBlank() } ?: atualizado.outputPath),
                     metadata = MediaMetadata(
                         MediaTitle(atualizado.title),
-                        ArtistName(atualizado.artist.orEmpty()),
-                        AlbumName(atualizado.album.orEmpty()),
+                        atualizado.artist?.let { ArtistName(it) },
+                        atualizado.album?.let { AlbumName(it) },
                     ),
                     artworkUrl = atualizado.albumArtPath?.takeIf { it.isNotBlank() } ?: atualizado.artistArtPath,
                 )

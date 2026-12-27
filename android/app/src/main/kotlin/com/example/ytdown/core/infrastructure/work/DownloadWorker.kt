@@ -99,7 +99,7 @@ constructor(
     private suspend fun processItem(item: DownloadItemEntity) {
         val id = item.id
         val title = item.title.ifBlank { "Download" }
-        val metadata = MediaMetadata(MediaTitle(title), ArtistName(item.artist ?: ""), AlbumName(item.album ?: ""))
+        val metadata = MediaMetadata(MediaTitle(title), item.artist?.let { ArtistName(it) }, item.album?.let { AlbumName(it) })
         progressos[id] = 0
         notificacoes.comecar(id, title)
 
@@ -193,7 +193,7 @@ constructor(
             updateFinalStatus(id, success = true, outputPath = item.outputPath, exportedPath = exportedUri.toString())
             EnriquecimentoWorker.enfileirar(
                 WorkManager.getInstance(applicationContext),
-                PedidoDeEnriquecimento.de(id, exportedUri.toString(), title, metadata.artist.value, metadata.album.value),
+                PedidoDeEnriquecimento.de(id, exportedUri.toString(), title, metadata.artist?.value, metadata.album?.value),
             )
         } catch (e: Exception) {
             LocalLogger.error("Falha ao exportar para MediaStore: ${e.message}", tag = "STORAGE_DEBUG")

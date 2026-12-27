@@ -23,7 +23,7 @@ class LibraryRenamer @Inject constructor(
                 downloadDao.update(track.copy(artist = newName, artistArtPath = localPhotoPath ?: track.artistArtPath))
                 // A foto e arte de ARTISTA: como artworkUrl ela entraria no APIC (a capa) de todas as
                 // faixas do artista de uma vez. `null` = "nao mexe na capa" para o Mutagen.
-                regravar(track, newName, track.album.orEmpty(), artworkUrl = null)
+                regravar(track, newName, track.album, artworkUrl = null)
             }
     }
 
@@ -41,15 +41,15 @@ class LibraryRenamer @Inject constructor(
             }
             .forEach { track ->
                 downloadDao.update(track.copy(album = newAlbum, albumArtPath = localPhotoPath ?: track.albumArtPath))
-                regravar(track, track.artist.orEmpty(), newAlbum, artworkUrl = localPhotoPath)
+                regravar(track, track.artist, newAlbum, artworkUrl = localPhotoPath)
             }
     }
 
     /** Regrava a tag física no arquivo (com a imagem da galeria, se houver). */
-    private suspend fun regravar(track: DownloadItemEntity, artista: String, album: String, artworkUrl: String?) {
+    private suspend fun regravar(track: DownloadItemEntity, artista: String?, album: String?, artworkUrl: String?) {
         tagRewriter.reescrever(
             path = FilePath(track.exportedPath?.takeIf { it.isNotBlank() } ?: track.outputPath),
-            metadata = MediaMetadata(MediaTitle(track.title), ArtistName(artista), AlbumName(album)),
+            metadata = MediaMetadata(MediaTitle(track.title), artista?.let { ArtistName(it) }, album?.let { AlbumName(it) }),
             exportedPath = track.exportedPath,
             artworkUrl = artworkUrl,
         )

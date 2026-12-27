@@ -35,7 +35,7 @@ class DownloadScheduler @Inject constructor(
         artworkUrl: String? = null,
     ): String {
         LocalLogger.debug(
-            "Scheduling: Artist=${meta.artist.value}, Album=${meta.album.value}, Title=${meta.title.value}",
+            "Scheduling: Artist=${meta.artist?.value}, Album=${meta.album?.value}, Title=${meta.title.value}",
             tag = "DownloadScheduler",
         )
         val entidade = buildEntity(url.value, path, meta, options, artworkUrl)
@@ -98,8 +98,8 @@ class DownloadScheduler @Inject constructor(
         outputPath = path.value,
         status = "pending",
         progress = 0.0,
-        artist = meta.artist.value,
-        album = meta.album.value,
+        artist = meta.artist?.value,
+        album = meta.album?.value,
         type = if (options.type == DownloadType.AUDIO) 0 else 1,
         format = options.format,
         quality = options.quality,

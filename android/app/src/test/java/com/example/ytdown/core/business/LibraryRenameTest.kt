@@ -44,7 +44,7 @@ class LibraryRenameTest {
     }
 
     private class ReescritorFake : TagRewriter {
-        data class Chamada(val caminho: String, val artista: String, val artworkUrl: String?)
+        data class Chamada(val caminho: String, val artista: String?, val album: String?, val artworkUrl: String?)
 
         val chamadas = mutableListOf<Chamada>()
         override suspend fun reescrever(
@@ -53,7 +53,7 @@ class LibraryRenameTest {
             exportedPath: String?,
             artworkUrl: String?,
         ): ExitCode {
-            chamadas.add(Chamada(path.value, metadata.artist.value, artworkUrl))
+            chamadas.add(Chamada(path.value, metadata.artist?.value, metadata.album?.value, artworkUrl))
             return ExitCode(0)
         }
     }
@@ -96,5 +96,39 @@ class LibraryRenameTest {
         val atualizado = dao.atualizados.single()
         assertEquals("/galeria/foto-da-banda.jpg", atualizado.artistArtPath)
         assertEquals("a capa do disco tem de ficar como estava", "/cache/capa-do-disco.jpg", atualizado.albumArtPath)
+    }
+
+    /**
+     * A quebra que este teste pega: `orEmpty()` transformava o album/artista nulo em ""
+     * e o Python tratava "" como "apagar a tag" — apagava dado que a renomeacao do
+     * outro campo nao tinha nada a ver com ele.
+     */
+    @Test
+    fun `renomear artista nao apaga o album nulo`() = runTest {
+        val dao = DaoFake(listOf(faixa("1", "Attention Please").copy(album = null)))
+        val reescritor = ReescritorFake()
+
+        LibraryRenamer(dao, reescritor).updateArtistInBatch("Whitecross", "White Cross", null)
+
+        assertNull(
+            "album nulo tem de seguir nulo ('nao mexe'), nao '' ('apagar')",
+            reescritor.chamadas.single().album,
+        )
+    }
+
+    @Test
+    fun `renomear album nao apaga o artista nulo`() = runTest {
+        val dao = DaoFake(listOf(faixa("1", "Attention Please").copy(artist = null)))
+        val reescritor = ReescritorFake()
+
+        LibraryRenamer(dao, reescritor)
+            .updateAlbumInBatch(oldAlbum = "Triumphant Return", newAlbum = "Outro", localPhotoPath = null)
+
+        val chamada = reescritor.chamadas.single()
+        assertNull(
+            "artista nulo tem de seguir nulo ('nao mexe'), nao '' ('apagar')",
+            chamada.artista,
+        )
+        assertEquals("Outro", chamada.album)
     }
 }

@@ -86,8 +86,8 @@ constructor(
         ytDlp.rewriteMetadata(
             filePath = filePath,
             title = metadata.title.value,
-            artist = metadata.artist.value,
-            album = metadata.album.value,
+            artist = metadata.artist?.value,
+            album = metadata.album?.value,
             artworkUrl = artworkUrl
         )
 

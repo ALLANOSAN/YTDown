@@ -23,8 +23,10 @@ value class AlbumName(val value: String)
 
 data class MediaMetadata(
     val title: MediaTitle,
-    val artist: ArtistName,
-    val album: AlbumName
+    /** null = "não mexe a tag"; "" apaga (contrato do Mutagen). */
+    val artist: ArtistName?,
+    /** null = "não mexe a tag"; "" apaga (contrato do Mutagen). */
+    val album: AlbumName?,
 )
 
 data class VideoPreviewItem(

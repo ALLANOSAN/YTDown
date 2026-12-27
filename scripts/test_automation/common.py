@@ -243,17 +243,36 @@ def resolve_package(base_package: str) -> Optional[str]:
 
 
 def check_app_running(package_name: str) -> bool:
-    """
-    Check if an app is currently running.
+    """O app roda se houver processo com esse nome exato.
 
-    Args:
-        package_name: Package name to check
-
-    Returns:
-        True if running, False otherwise
+    `ps -A | grep` casava com com.example.ytdown.native.test (o runner de
+    instrumentacao) e com qualquer pacote que contem a string; pidof casa o
+    nome do processo exato.
     """
-    success, output = run_adb(f"adb shell ps -A | grep {package_name}")
-    return success and package_name in output
+    success, output = run_adb(f"adb shell pidof {package_name}")
+    return success and bool(output.strip())
+
+
+def conceder_permissoes_runtime(package: str, sdk) -> None:
+    """Concede POST_NOTIFICATIONS — a unica permissao de runtime que o app pede.
+
+    Reinstalar apaga as permissoes concedidas e o app so pede a notificacao em
+    runtime no Android 13+. Sem conceder no setup, o smoke reprovava um app
+    saudavel depois de reinstalar. Falha aqui nao reprova a suite: o check de
+    permissoes ainda valida o estado real do aparelho.
+    """
+    try:
+        if int(sdk) < 33:  # sdk vem como string de getprop; 0 = nao sei
+            return
+    except (TypeError, ValueError):
+        return
+    success, output = run_adb(
+        f"adb shell pm grant {package} android.permission.POST_NOTIFICATIONS"
+    )
+    if success and "Success" in output:
+        print_success(f"Permissão POST_NOTIFICATIONS concedida a {package}")
+    else:
+        print_warning(f"Não foi possível conceder POST_NOTIFICATIONS a {package}: {output.strip()}")
 
 
 def start_app_activity(package_name: str, activity: str = "MainActivity") -> bool:

@@ -13,6 +13,8 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import common
+import check_app_state
+import run_tests
 
 
 class TestResolvePackage(unittest.TestCase):
@@ -239,6 +241,147 @@ class TestResumirChecks(unittest.TestCase):
         saida = buffer.getvalue()
         self.assertIn("INFO", saida)
         self.assertNotIn("WARN", saida)
+
+
+class TestCheckAppStatePacote(unittest.TestCase):
+    """check_app_state usava `pm list | grep` / `ps | grep` substring.
+
+    Casava com com.example.ytdown.native.test (o runner de instrumentacao), que
+    esta instalado e em execução junto com o app — e com pacotes que só contêm
+    a string como prefixo. Agora o teste compara nome exato.
+    """
+
+    def test_installed_nao_casa_com_o_runner_de_instrumentacao(self):
+        with mock.patch.object(common, "run_adb",
+                               return_value=(True, "package:com.example.ytdown.native.test\n")):
+            self.assertFalse(check_app_state.check_app_installed())
+
+    def test_installed_casa_o_pacote_do_app(self):
+        with mock.patch.object(common, "run_adb",
+                               return_value=(True, "package:com.example.ytdown.native.test\n"
+                                                  f"package:{check_app_state.PACKAGE_NAME}\n")):
+            self.assertTrue(check_app_state.check_app_installed())
+
+    def test_running_usa_pidof_e_nao_ps(self):
+        comandos = []
+
+        def fake(cmd, timeout=30):
+            comandos.append(cmd)
+            return True, "8534\n"
+
+        with mock.patch.object(common, "run_adb", side_effect=fake):
+            self.assertTrue(check_app_state.check_app_running())
+
+        self.assertEqual([f"adb shell pidof {check_app_state.PACKAGE_NAME}"], comandos)
+
+    def test_running_nao_confia_no_processo_do_runner(self):
+        """Só o processo com.example.ytdown.native.test existe: não é o app."""
+        def fake(cmd, timeout=30):
+            if "ps -A" in cmd:
+                # O formato antigo: ps mostra o runner de instrumentação.
+                return True, "u0_a123 8534 0 0 0 0 R ps\ncom.example.ytdown.native.test\n"
+            return True, ""  # pidof não acha o pacote do app
+
+        with mock.patch.object(common, "run_adb", side_effect=fake):
+            self.assertFalse(check_app_state.check_app_running())
+
+    def test_sdk_desconhecido_nao_vira_zero(self):
+        """getprop falhando antes virava 0 e o check exigia a permissao."""
+        with mock.patch.object(common, "run_adb", return_value=(False, "no devices")):
+            self.assertIsNone(check_app_state._sdk_atual())
+
+        with mock.patch.object(common, "run_adb", return_value=(True, "não é um número\n")):
+            self.assertIsNone(check_app_state._sdk_atual())
+
+    def test_sdk_desconhecido_nao_aplica_em_vez_de_reprovar(self):
+        with mock.patch.object(check_app_state, "_sdk_atual", return_value=None):
+            with mock.patch.object(common, "run_adb",
+                                   return_value=(True, "android.permission.POST_NOTIFICATIONS: granted=false\n")):
+                self.assertTrue(check_app_state.check_app_permissions())
+
+    def test_permissao_concedida_passa(self):
+        with mock.patch.object(check_app_state, "_sdk_atual", return_value=35):
+            with mock.patch.object(common, "run_adb",
+                                   return_value=(True, "android.permission.POST_NOTIFICATIONS: granted=true\n")):
+                self.assertTrue(check_app_state.check_app_permissions())
+
+    def test_permissao_negada_reprova(self):
+        with mock.patch.object(check_app_state, "_sdk_atual", return_value=35):
+            with mock.patch.object(common, "run_adb",
+                                   return_value=(True, "android.permission.POST_NOTIFICATIONS: granted=false\n")):
+                self.assertFalse(check_app_state.check_app_permissions())
+
+    def test_android_12_nao_exige_notificacao(self):
+        """Antes do 33 a permissao nao existe; nao pode reprovar por ela."""
+        with mock.patch.object(check_app_state, "_sdk_atual", return_value=32):
+            self.assertTrue(check_app_state.check_app_permissions())
+
+
+class TestConcederPermissoesRuntime(unittest.TestCase):
+    def test_concede_post_notifications_no_package_exato(self):
+        comandos = []
+
+        def fake(cmd, timeout=30):
+            comandos.append(cmd)
+            return True, "Success\n"
+
+        with mock.patch.object(common, "run_adb", side_effect=fake):
+            common.conceder_permissoes_runtime("com.example.ytdown.native", 35)
+
+        self.assertEqual(
+            ["adb shell pm grant com.example.ytdown.native android.permission.POST_NOTIFICATIONS"],
+            comandos,
+        )
+
+    def test_nao_concede_antes_do_android_13(self):
+        comandos = []
+
+        def fake(cmd, timeout=30):
+            comandos.append(cmd)
+            return True, "Success\n"
+
+        with mock.patch.object(common, "run_adb", side_effect=fake):
+            common.conceder_permissoes_runtime("com.example.ytdown.native", "32")
+        self.assertEqual([], comandos)
+
+    def test_falha_no_grante_nao_estoura(self):
+        with mock.patch.object(common, "run_adb",
+                               return_value=(False, "Permission denial")):
+            common.conceder_permissoes_runtime("com.example.ytdown.native", 35)
+
+
+class TestPrepararSmoke(unittest.TestCase):
+    """O setup do smoke tem de conceder a permissao ANTES de abrir o app.
+
+    Reinstalar apaga a concessao; se a ordem ou a chamada sumirem, o check de
+    permissoes volta a reprovar app saudavel.
+    """
+
+    def test_concede_antes_de_abrir_e_com_o_package_resolvido(self):
+        chamadas = []
+
+        def fake_conceder(package, sdk):
+            chamadas.append(("conceder", package, sdk))
+
+        def fake_abrir():
+            chamadas.append(("abrir",))
+
+        with mock.patch.object(run_tests.common, "conceder_permissoes_runtime",
+                               side_effect=fake_conceder), \
+                mock.patch.object(run_tests, "garantir_app_aberto",
+                                  side_effect=fake_abrir):
+            run_tests.preparar_smoke({"sdk_version": "35"})
+
+        self.assertEqual(
+            [("conceder", run_tests.PACKAGE_NAME, "35"), ("abrir",)],
+            chamadas,
+        )
+
+    def test_passa_o_sdk_do_aparelho_para_o_helper(self):
+        with mock.patch.object(run_tests.common, "conceder_permissoes_runtime") as conceder, \
+                mock.patch.object(run_tests, "garantir_app_aberto"):
+            run_tests.preparar_smoke({"sdk_version": "33"})
+        conceder.assert_called_once_with(run_tests.PACKAGE_NAME, "33")
 
 
 if __name__ == "__main__":

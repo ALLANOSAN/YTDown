@@ -47,6 +47,17 @@ def garantir_app_aberto() -> None:
     time.sleep(6)
 
 
+def preparar_smoke(device_props: dict) -> None:
+    """Concede as permissoes de runtime e abre o app.
+
+    Reinstalar apaga as permissoes concedidas e o app so pede POST_NOTIFICATIONS
+    (Android 13+). Sem conceder no setup, o check de permissoes reprovava um app
+    saudavel.
+    """
+    common.conceder_permissoes_runtime(PACKAGE_NAME, device_props.get("sdk_version", 0))
+    garantir_app_aberto()
+
+
 def run_test_script(script_name: str) -> bool:
     """Run a single test script and return success status."""
     script_path = SCRIPT_DIR / script_name
@@ -67,7 +78,6 @@ def run_test_script(script_name: str) -> bool:
 def main():
     """Run all test suites."""
     print_banner()
-    garantir_app_aberto()
 
     if not common.check_adb_connected():
         common.print_error("No Android device connected. Exiting.")
@@ -77,6 +87,11 @@ def main():
     print(f"\n{common.Colors.BLUE}Device: {device_props.get('model', 'Unknown')}")
     print(f"Android: {device_props.get('android_version', 'Unknown')} (SDK {device_props.get('sdk_version', 'Unknown')})")
     print(f"Testing: {APP_DISPLAY_NAME} ({PACKAGE_NAME}){common.Colors.RESET}\n")
+
+    # Reinstalar apaga as permissoes de runtime; o app so pede POST_NOTIFICATIONS
+    # (Android 13+). Sem conceder no setup, o check de permissoes reprovava app
+    # saudavel.
+    preparar_smoke(device_props)
 
     tests = [
         ("check_app_state.py", "App State Check"),

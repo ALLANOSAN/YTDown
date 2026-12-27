@@ -5,6 +5,7 @@ Check app state - Verifies installation, running status, and version of YTDown a
 
 import sys
 from pathlib import Path
+from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -16,30 +17,35 @@ APP_DISPLAY_NAME = "YTDown"
 
 # Permissões de runtime que o código realmente pede: MainActivity.kt só pede
 # POST_NOTIFICATIONS, e só no Android 13+ (API 33). As outras do manifest
-# (READ_MEDIA_*) não são solicitadas em runtime — exigir elas daria falso negativo
-# em aparelhos onde o app nunca pediu.
+# (WAKE_LOCK, FOREGROUND_SERVICE...) não são de runtime — exigir elas daria
+# falso negativo em aparelhos onde o app nunca pediu.
 PERMISSOES_OBRIGATORIAS = {
     "android.permission.POST_NOTIFICATIONS": 33,
 }
 
 
-def _sdk_atual() -> int:
+def _sdk_atual() -> "Optional[int]":
+    """SDK do aparelho, ou None se nao der para ler (nunca 0: 0 significaria
+    "Android antigo" e faria um check exigir permissao que nao existe)."""
     success, output = common.run_adb("adb shell getprop ro.build.version.sdk")
+    if not success:
+        return None
     try:
         return int(output.strip())
     except (AttributeError, ValueError):
-        return 0
+        return None
 
 
 def check_app_installed() -> bool:
-    """Check if YTDown app is installed."""
+    """Check if YTDown app is installed.
+
+    Compara pacote exato: `pm list packages | grep` casava com
+    com.example.ytdown.native.test (o runner de instrumentacao) e com pacotes
+    que só contem a string como prefixo.
+    """
     common.print_info(f"Checking if {APP_DISPLAY_NAME} is installed...")
 
-    success, output = common.run_adb(
-        f"adb shell pm list packages | grep {PACKAGE_NAME}"
-    )
-
-    if success and PACKAGE_NAME in output:
+    if common.check_package_installed(PACKAGE_NAME):
         common.print_success(f"{APP_DISPLAY_NAME} is installed")
         return True
     else:
@@ -48,14 +54,10 @@ def check_app_installed() -> bool:
 
 
 def check_app_running() -> bool:
-    """Check if YTDown app is currently running."""
+    """Check if YTDown app is currently running (processo com o nome exato)."""
     common.print_info(f"Checking if {APP_DISPLAY_NAME} is running...")
 
-    success, output = common.run_adb(
-        f"adb shell ps -A | grep {PACKAGE_NAME}"
-    )
-
-    if success and PACKAGE_NAME in output:
+    if common.check_app_running(PACKAGE_NAME):
         common.print_success(f"{APP_DISPLAY_NAME} is running")
         return True
     else:
@@ -90,10 +92,17 @@ def check_app_permissions() -> bool:
     common.print_info(f"Checking {APP_DISPLAY_NAME} permissions...")
 
     sdk = _sdk_atual()
+    if sdk is None:
+        # Sem o SDK nao sabemos quais permissoes existem na versao do aparelho:
+        # exigir uma seria chute. "Nao aplica" e um aviso visivel, nao um verde
+        # silencioso — mas tambem nao reprova um app que pode estar correto.
+        common.print_warning("SDK desconhecido: verificação de permissões não aplicável")
+        return True
+
     obrigatorias = {
         permissao: minimo
         for permissao, minimo in PERMISSOES_OBRIGATORIAS.items()
-        if not sdk or sdk >= minimo
+        if sdk >= minimo
     }
     if not obrigatorias:
         common.print_warning("Sem permissões de runtime obrigatórias nesta versão do Android")
@@ -118,6 +127,11 @@ def check_app_permissions() -> bool:
 
     if faltando:
         common.print_error(f"Permissões não concedidas: {', '.join(faltando)}")
+        common.print_info(
+            "Reinstalar apaga a concessão. Rode "
+            "scripts/test_automation/run_tests.py, que concede POST_NOTIFICATIONS "
+            "no setup antes de rodar este check."
+        )
         return False
 
     common.print_success(f"Permissions check completed ({len(obrigatorias)} exigida(s))")

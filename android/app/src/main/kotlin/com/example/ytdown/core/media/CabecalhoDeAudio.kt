@@ -9,22 +9,44 @@ import java.io.InputStream
  */
 object CabecalhoDeAudio {
 
-    /** Bytes a ler do inicio do arquivo para decidir — cobre tag ID3 com capa. */
+    /**
+     * Inicio da leitura. Um ID3 maior que isso (capa enorme) e lido ate o fim, porque o
+     * tamanho esta no header: cortar antes esconde o m4a que vem atras da tag.
+     */
     const val BYTES_PARA_LER = 512 * 1024
+
+    /** Teto para um header ID3 que mente (28 bits = ~256 MB) sem alocar a memoria dele. */
+    private const val TAG_ID3_MAX = 16 * 1024 * 1024
 
     /** Onde comeca o MP4 escondido atras de uma tag ID3, ou nulo sem esse estrago. Quem chama corta. */
     fun inicioDoMp4(cabecalho: ByteArray): Int? = fimDaTagId3(cabecalho)?.takeIf { ehMp4(cabecalho, it) }
 
-    /** Ate [bytes] do inicio do [stream] (readNBytes so existe a partir do Android 13; minSdk e 26). */
+    /** Le o inicio do [stream]: [bytes], ou mais se o ID3 dele passa disso (ver [BYTES_PARA_LER]). */
     fun lerInicio(stream: InputStream, bytes: Int = BYTES_PARA_LER): ByteArray {
-        val buffer = ByteArray(bytes)
+        val cabecalho = ByteArray(bytes)
+        var lidos = lerBloco(stream, cabecalho, 0, bytes)
+        val fim = if (lidos >= 10) fimDaTagId3(cabecalho) else null
+        // O `ftyp` do m4a estragado comeca no fim da tag: sem 8 bytes depois dele o teste
+        // nao fecha e o arquivo vira "mp3" de novo.
+        val alvo = if (fim != null && fim + 8 > lidos) fim + 8 else lidos
+        if (alvo > lidos) {
+            // ponytail: teto para um header ID3 que mente (28 bits = ~256 MB); acima disso so o que ja tem.
+            val maior = ByteArray(minOf(alvo, TAG_ID3_MAX))
+            System.arraycopy(cabecalho, 0, maior, 0, lidos)
+            lidos += lerBloco(stream, maior, lidos, maior.size - lidos)
+            return maior.copyOf(lidos)
+        }
+        return cabecalho.copyOf(lidos)
+    }
+
+    private fun lerBloco(stream: InputStream, buffer: ByteArray, inicio: Int, quantidade: Int): Int {
         var lidos = 0
-        while (lidos < bytes) {
-            val n = stream.read(buffer, lidos, bytes - lidos)
+        while (lidos < quantidade) {
+            val n = stream.read(buffer, inicio + lidos, quantidade - lidos)
             if (n < 0) break
             lidos += n
         }
-        return buffer.copyOf(lidos)
+        return lidos
     }
 
     /** "m4a", "mp3" ou nulo — so os formatos que o metadata.py grava. */

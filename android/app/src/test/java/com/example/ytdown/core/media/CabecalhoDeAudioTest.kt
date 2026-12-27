@@ -48,4 +48,22 @@ class CabecalhoDeAudioTest {
     fun `m4a estragado e reconhecido como m4a`() {
         assertEquals("m4a", CabecalhoDeAudio.extensao(id3(6045) + ftyp))
     }
+
+    @Test
+    fun `ID3 maior que o trecho lido nao esconde o m4a atras dela`() {
+        val estragado = id3(700_000) + ftyp
+
+        val lido = estragado.inputStream().use { CabecalhoDeAudio.lerInicio(it) }
+
+        assertEquals("m4a", CabecalhoDeAudio.extensao(lido))
+        assertEquals(700_010, CabecalhoDeAudio.inicioDoMp4(lido))
+    }
+
+    @Test
+    fun `ID3 grande junto de mp3 continua mp3`() {
+        val lido = (id3(700_000) + byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0))
+            .inputStream().use { CabecalhoDeAudio.lerInicio(it) }
+
+        assertEquals("mp3", CabecalhoDeAudio.extensao(lido))
+    }
 }

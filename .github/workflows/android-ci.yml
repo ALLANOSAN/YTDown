@@ -24,18 +24,16 @@ jobs:
         with:
           python-version: "3.14"
 
-      # Mesmo arquivo de versões pinadas lido pelo bloco pip do Chaquopy em
-      # android/app/build.gradle. Vários testes importam yt_dlp (embarcado no
-      # app via Chaquopy) e yt-dlp-ejs.
+      # Mesmo arquivo de versões pinadas (mais pytest) lido pelo bloco pip do
+      # Chaquopy em android/app/build.gradle. Vários testes importam yt_dlp
+      # (embarcado no app via Chaquopy) e yt-dlp-ejs.
       - name: Instalar dependências
-        run: pip install -r android/python-requirements.txt
+        run: pip install -r android/python-requirements-dev.txt
 
-      # Descoberta via unittest (tests/__init__.py): roda a suíte inteira numa
-      # invocação só. test_playlist_network.py continua se pulando sozinho
-      # sem YTDOWN_NETWORK_TESTS=1.
+      # pytest coleta os unittest.TestCase existentes. test_playlist_network.py
+      # continua pulando sozinho sem YTDOWN_NETWORK_TESTS=1.
       - name: Rodar suíte
-        working-directory: android/app/src/main/python
-        run: PYTHONPATH=. python -m unittest discover -s tests -t .
+        run: python -m pytest -q
 
   android:
     name: Lint, testes e APK

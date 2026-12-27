@@ -54,13 +54,12 @@ down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 255 tests across 23 files. `tests/__init__.py` enables discovery from the python source
-dir:
+**Python** — 256 tests across 23 files, run with pytest (it collects the existing `unittest.TestCase` subclasses):
 
 ```bash
-cd android/app/src/main/python
-PYTHONPATH=. python3 -m unittest discover -s tests -t .
-PYTHONPATH=. python3 -m unittest discover -s tests -t . -k test_id3_injection
+cd <repo>
+python3 -m pytest -q
+python3 -m pytest -q -k test_id3_injection
 ```
 
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`

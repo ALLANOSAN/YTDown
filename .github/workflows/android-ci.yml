@@ -153,8 +153,8 @@ jobs:
 
       # Release só com a chave de release. Sem RELEASE_KEYSTORE_BASE64 +
       # RELEASE_STORE_PASSWORD o step é pulado com aviso e nenhum release é
-      # publicado: o build.gradle assina release com a chave de debug nesse caso,
-      # então o CI não roda assembleRelease em vez de publicar um APK debug como release.
+      # publicado: build.gradle falha o assembleRelease com GradleException em
+      # vez de assinar com a chave de debug.
       - name: Keystore de release
         id: keystore
         env:

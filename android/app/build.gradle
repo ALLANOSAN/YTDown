@@ -155,12 +155,14 @@ android {
     }
 
     // Chave propria do release (gerada em 22/12/2026; senha no .secrets.json,
-    // arquivo fora do git). Sem ela, o release segue com a chave de debug — o
-    // MobSF aponta isso como alto: qualquer um com o keystore publico de debug
-    // assinaria uma "atualizacao" do app.
+    // arquivo fora do git). Sem ela o build de release FALHA em vez de assinar
+    // com a chave de debug: o MobSF aponta isso como alto e qualquer um com o
+    // keystore publico de debug assinaria uma "atualizacao" do app.
     def releaseKeystore = file("ytdown-release.keystore")
     def releasePassword = readSecret("RELEASE_STORE_PASSWORD")
     def temChaveDeRelease = releaseKeystore.exists() && releasePassword
+    project.ext.temChaveDeRelease = temChaveDeRelease  // lido pelo guard de release, fora do bloco android
+
     signingConfigs {
         release {
             if (temChaveDeRelease) {
@@ -180,13 +182,33 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         release {
-            signingConfig = temChaveDeRelease ? signingConfigs.release : signingConfigs.debug
+            // null (e nao a chave de debug): o guard abaixo falha o build antes
+            // de empacotar, com mensagem acionavel.
+            signingConfig = temChaveDeRelease ? signingConfigs.release : null
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
+
+// assembleRelease sem a chave de release nao pode cair na chave de debug: o
+// APK/AAB sairia assinado com a chave publica do debug. Falha com
+// GradleException antes de empacotar, nao depois (AGP nem diria o que houve).
+def verificarChaveRelease = tasks.register("verificarChaveRelease") {
+    doLast {
+        if (!project.ext.temChaveDeRelease) {
+            throw new GradleException(
+                "assembleRelease/bundleRelease exige a chave de release: " +
+                "android/app/ytdown-release.keystore e RELEASE_STORE_PASSWORD em .secrets.json. " +
+                "Sem elas nao ha como assinar release sem a chave de debug. " +
+                "Para build de desenvolvimento use ./gradlew assembleDebug."
+            )
+        }
+    }
+}
+tasks.matching { it.name in ["assembleRelease", "bundleRelease", "installRelease"] }
+    .configureEach { dependsOn(verificarChaveRelease) }
 
 tasks.withType(JavaCompile).configureEach {
     options.compilerArgs << "-Xlint:-options"

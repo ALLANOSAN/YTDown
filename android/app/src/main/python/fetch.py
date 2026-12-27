@@ -9,6 +9,7 @@ from helpers import (
     _map_fetch_video_info_error_message,
     _should_expand_playlist,
     _USER_AGENT_DO_NAVEGADOR,
+    limpar_copias_de_cookies,
 )
 
 # Chave no JSON -> chave do formato no yt-dlp.
@@ -51,7 +52,7 @@ def fetch_video_info(url, app_files_dir=None):
         # falhar com "Requested format is not available" (sem PO token).
     }
     # cookies.txt da conta logada (se importado) desbloqueia vídeos escondidos do anônimo.
-    _apply_cookies_file(ydl_opts, app_files_dir)
+    copia_cookies = _apply_cookies_file(ydl_opts, app_files_dir)
 
     try:
         with _get_yt_dlp_module(app_files_dir).YoutubeDL(ydl_opts) as ydl:
@@ -85,3 +86,5 @@ def fetch_video_info(url, app_files_dir=None):
             stage="fetch_video_info",
             retryable=_is_retryable_network_error(e),
         ))
+    finally:
+        limpar_copias_de_cookies(copia_cookies)

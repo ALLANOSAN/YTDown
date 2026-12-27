@@ -18,6 +18,7 @@ from helpers import (
     _is_pure_playlist_url,
     _is_retryable_network_error,
     _resolve_metadata,
+    limpar_copias_de_cookies,
 )
 from metadata import _force_metadata_with_mutagen
 
@@ -195,9 +196,6 @@ def download_video(
         "ignoreerrors": True,
     }
 
-    # cookies.txt da conta logada (se importado) desbloqueia vídeos escondidos do anônimo.
-    _apply_cookies_file(ydl_opts, app_files_dir)
-
     if app_files_dir:
         candidatos = (os.path.join(app_files_dir, "cacert.pem"), os.path.join(app_files_dir, "python", "cacert.pem"))
         cacert_path = next((p for p in candidatos if os.path.isfile(p)), None)
@@ -214,7 +212,12 @@ def download_video(
         ydl_opts, format_type, (selected_format or "").strip().lower(), quality, has_ffmpeg, output_path
     )
 
+    copia_cookies = None
     try:
+        # cookies.txt da conta logada (se importado) desbloqueia vídeos escondidos do anônimo.
+        # A cópia é apagada no finally: o yt-dlp regrava o cookiefile ao fechar e a cópia
+        # em /tmp não pode vazar (nem sobrescrever o arquivo importado).
+        copia_cookies = _apply_cookies_file(ydl_opts, app_files_dir)
         ChaquopyLogger.info("Preparando módulo yt-dlp...", category="FLOW")
         modulo = _get_yt_dlp_module(app_files_dir)
         motor_js.registrar(modulo)
@@ -320,6 +323,8 @@ def download_video(
 
     except Exception as e:
         return json.dumps(log_failure(e, stage="yt_dlp_execution", retryable=_is_retryable_network_error(e)))
+    finally:
+        limpar_copias_de_cookies(copia_cookies)
 
 
 def _resultado_da_playlist(ydl, downloaded_info, format_type, artist, album, artwork_url):

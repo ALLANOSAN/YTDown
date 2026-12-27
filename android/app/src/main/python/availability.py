@@ -18,6 +18,7 @@ from helpers import (
     _failure_payload,
     _is_retryable_network_error,
     _USER_AGENT_DO_NAVEGADOR,
+    limpar_copias_de_cookies,
 )
 from logger import ChaquopyLogger
 from runtime import _get_yt_dlp_module
@@ -75,8 +76,15 @@ def _fabrica_padrao(app_files_dir):
     mesmo tempo podia carregar o yt-dlp duas vezes.
     """
     modulo = _get_yt_dlp_module(app_files_dir)
-    ydl_opts = _opcoes_do_probe(app_files_dir)
-    return lambda _dir: modulo.YoutubeDL(copy.deepcopy(ydl_opts))
+    ydl_opts, copia = _opcoes_do_probe(app_files_dir)
+    # A cópia de cookies é a mesma para todas as sondagens da chamada (os workers
+    # usam o mesmo cookiefile); check_availability a apaga depois que o executor
+    # termina, quando nenhuma mais a abre.
+    def fabrica(_dir):
+        return modulo.YoutubeDL(copy.deepcopy(ydl_opts))
+
+    fabrica.copia_cookies = copia
+    return fabrica
 
 
 def _opcoes_do_probe(app_files_dir):
@@ -91,12 +99,13 @@ def _opcoes_do_probe(app_files_dir):
         # Sem player_client forçado: forçar ["android", "web"] fazia toda busca
         # falhar com "Requested format is not available" (sem PO token).
     }
-    _apply_cookies_file(ydl_opts, app_files_dir)
-    return ydl_opts
+    copia = _apply_cookies_file(ydl_opts, app_files_dir)
+    return ydl_opts, copia
 
 
 def check_availability(urls_json, app_files_dir=None, _ydl_factory=None):
     """Sonda disponibilidade de cada URL. Retorna JSON (padrao da fachada)."""
+    fabrica = None
     try:
         urls = json.loads(urls_json) if isinstance(urls_json, str) else list(urls_json)
     except Exception:
@@ -113,3 +122,7 @@ def check_availability(urls_json, app_files_dir=None, _ydl_factory=None):
         return json.dumps({"success": True, "data": {"results": resultados}})
     except Exception as e:
         return json.dumps(_failure_payload(str(e), stage="check_availability", retryable=True))
+    finally:
+        # Depois que o executor terminou (ele espera as threads), nenhuma instância
+        # mais abre a cópia; apagar aqui evita deixar cookies em /tmp entre sondagens.
+        limpar_copias_de_cookies(getattr(fabrica, "copia_cookies", None))

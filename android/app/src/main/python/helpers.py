@@ -328,5 +328,23 @@ def _apply_cookies_file(ydl_opts, app_files_dir):
     try:
         shutil.copyfile(cookies_path, copia)
     except OSError:
-        return
+        return None
     ydl_opts["cookiefile"] = copia
+    return copia
+
+
+def limpar_copias_de_cookies(*caminhos):
+    """Apaga as cópias temporárias de cookies.txt feitas por _apply_cookies_file.
+
+    A cópia existe só enquanto o yt-dlp a usa: ele regrava o cookiefile ao fechar e
+    sobrescreveria o arquivo importado (e com ele os cookies de login). Quem chama
+    apaga depois do download/probes, nunca antes — cada thread tem sua própria cópia,
+    então downloads em paralelo não apagam a cópia um do outro.
+    """
+    for caminho in caminhos:
+        if not caminho:
+            continue
+        try:
+            os.unlink(caminho)
+        except OSError:
+            pass

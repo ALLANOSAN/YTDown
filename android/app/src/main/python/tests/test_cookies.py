@@ -93,6 +93,10 @@ class TestApplyCookiesFile(unittest.TestCase):
         class FakeYDL(YdlDeTeste):
             def __init__(self, opts):
                 captured["opts"] = opts
+                # Lê a cópia enquanto o yt-dlp ainda a usa: o finally de download_video
+                # apaga ela depois, então não dá para reler no fim do teste.
+                with open(opts["cookiefile"], "rb") as f:
+                    captured["conteudo"] = f.read()
 
             def extract_info(self, *a, **kw):
                 return {"_type": "video", "title": "t", "id": "1", "formats": [], "thumbnail": None}
@@ -113,8 +117,10 @@ class TestApplyCookiesFile(unittest.TestCase):
             )
 
         self.assertIn("cookiefile", captured["opts"])
-        with open(captured["opts"]["cookiefile"], "rb") as a, open(path, "rb") as b:
-            self.assertEqual(a.read(), b.read())
+        self.assertNotEqual(captured["opts"]["cookiefile"], path)
+        self.assertEqual(captured["conteudo"], open(path, "rb").read())
+        # a cópia temporária é apagada após o download (não vaza cookies em /tmp)
+        self.assertFalse(os.path.exists(captured["opts"]["cookiefile"]))
         import json
         payload = json.loads(result)
         # arquivo não existe -> falha esperada, mas o cookiefile foi aplicado

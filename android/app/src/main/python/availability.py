@@ -65,25 +65,39 @@ _MAX_SONDAGENS_SIMULTANEAS = 8
 
 
 def _sondar_com_instancia_propria(fabrica, app_files_dir, url):
-    with fabrica(app_files_dir) as ydl:
-        return _sondar(ydl, url)
+    ydl = fabrica(app_files_dir)
+    try:
+        with ydl:
+            return _sondar(ydl, url)
+    finally:
+        # O yt-dlp regrava o cookiefile ao fechar: apagar a cópia aqui, antes da
+        # próxima sondagem, evita que ela reabra um jar já sobrescrito.
+        limpar_copias_de_cookies(getattr(ydl, "copia_cookies", None))
 
 
 def _fabrica_padrao(app_files_dir):
     """Resolve módulo e opções UMA vez (na thread chamadora) e devolve a fábrica por tarefa.
 
     `_get_yt_dlp_module` mexe em sys.path e num global; chamá-lo de várias threads ao
-    mesmo tempo podia carregar o yt-dlp duas vezes.
+    mesmo tempo podia carregar o yt-dlp duas vezes. A cópia de cookies é por sondagem,
+    não por fábrica: o yt-dlp regrava o cookiefile ao fechar e instâncias simultâneas
+    não podem escrever no mesmo arquivo.
     """
     modulo = _get_yt_dlp_module(app_files_dir)
-    ydl_opts, copia = _opcoes_do_probe(app_files_dir)
-    # A cópia de cookies é a mesma para todas as sondagens da chamada (os workers
-    # usam o mesmo cookiefile); check_availability a apaga depois que o executor
-    # termina, quando nenhuma mais a abre.
-    def fabrica(_dir):
-        return modulo.YoutubeDL(copy.deepcopy(ydl_opts))
+    ydl_opts_base = _opcoes_do_probe(app_files_dir)
 
-    fabrica.copia_cookies = copia
+    def fabrica(_dir):
+        ydl_opts = copy.deepcopy(ydl_opts_base)
+        copia = _apply_cookies_file(ydl_opts, app_files_dir)
+        try:
+            ydl = modulo.YoutubeDL(ydl_opts)
+        except Exception:
+            # A copia nao deve vazar no /tmp nem sobrescrever o cookies.txt importado.
+            limpar_copias_de_cookies(copia)
+            raise
+        ydl.copia_cookies = copia
+        return ydl
+
     return fabrica
 
 
@@ -99,8 +113,7 @@ def _opcoes_do_probe(app_files_dir):
         # Sem player_client forçado: forçar ["android", "web"] fazia toda busca
         # falhar com "Requested format is not available" (sem PO token).
     }
-    copia = _apply_cookies_file(ydl_opts, app_files_dir)
-    return ydl_opts, copia
+    return ydl_opts
 
 
 def check_availability(urls_json, app_files_dir=None, _ydl_factory=None):
@@ -122,7 +135,3 @@ def check_availability(urls_json, app_files_dir=None, _ydl_factory=None):
         return json.dumps({"success": True, "data": {"results": resultados}})
     except Exception as e:
         return json.dumps(_failure_payload(str(e), stage="check_availability", retryable=True))
-    finally:
-        # Depois que o executor terminou (ele espera as threads), nenhuma instância
-        # mais abre a cópia; apagar aqui evita deixar cookies em /tmp entre sondagens.
-        limpar_copias_de_cookies(getattr(fabrica, "copia_cookies", None))

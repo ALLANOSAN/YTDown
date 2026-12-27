@@ -1,5 +1,4 @@
 import os
-import threading
 import tempfile
 import shutil
 import re
@@ -304,8 +303,11 @@ def _normalize_tag_value(value):
 
 def _apply_cookies_file(ydl_opts, app_files_dir):
     """
-    Aponta o yt-dlp para o cookies.txt da conta logada, se existir: com ele o
+    Aponta o yt-dlp para uma copia temporaria do cookies.txt da conta logada, se existir: com ele o
     YouTube deixa de esconder vídeos que nega ao acesso anônimo.
+
+    A copia e de uso privado (o yt-dlp regrava o cookiefile ao fechar): quem chama deve apagar
+    depois com limpar_copias_de_cookies, nunca reusar o arquivo entre tarefas simultaneas.
 
     Só aplica se for Netscape válido: arquivo truncado (import quebrado) faz o
     yt-dlp FALHAR TODA a playlist com "does not look like a Netscape format".
@@ -322,10 +324,13 @@ def _apply_cookies_file(ydl_opts, app_files_dir):
     if not head.startswith(b"# Netscape HTTP Cookie File"):
         return
     # O yt-dlp regrava o cookiefile ao fechar. Em 24/12/2026 ele gravou por cima do importado a
-    # versao sem os cookies de login (5 -> 2) e a conta deixou de valer: ele recebe uma copia,
-    # uma por thread (downloads em paralelo), sobrescrita a cada uso.
-    copia = os.path.join(tempfile.gettempdir(), f"ytdown_cookies_{os.getpid()}_{threading.get_ident()}.txt")
+    # versao sem os cookies de login (5 -> 2) e a conta deixou de valer: ele recebe uma copia
+    # propria por chamada. Uma copia por thread nao bastava: as 8 sondagens de check_availability
+    # rodavam na mesma thread e compartilhavam o arquivo, e a ultima gravacao truncava o jar
+    # que as outras ainda liam (lote inteiro falhando).
     try:
+        fd, copia = tempfile.mkstemp(prefix="ytdown_cookies_", suffix=".txt")
+        os.close(fd)
         shutil.copyfile(cookies_path, copia)
     except OSError:
         return None

@@ -15,13 +15,17 @@ Fontes independentes de verdade usadas aqui (nao recomputadas do codigo):
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ytdown
+import availability
 from tests.apoio import YdlDeTeste
 
 # Observado ao vivo via yt-dlp 2026.08.19 (logcat + roda local, 29/09/2026).
@@ -204,6 +208,70 @@ class TestProbeEmParalelo(unittest.TestCase):
         saida = _checar(urls, _ydl_factory=fabrica)
         self.assertEqual([r["available"] for r in saida["data"]["results"]], [True, False, True])
         self.assertEqual(saida["data"]["results"][1]["reason"], "Vídeo indisponível")
+
+
+class TestCookiesPorSondagem(unittest.TestCase):
+    """24/12/2026: as sondagens compartilhavam UMA copia de cookies. O yt-dlp regrava
+    o cookiefile ao fechar e a ultima gravacao truncava o jar que as outras ainda
+    liam — o lote inteiro falhava, nao so a sondagem que escreveu."""
+
+    def test_cada_sondagem_tem_propria_copia_e_o_lote_nao_quebra(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            cookies = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc123\n"
+            caminho_importado = os.path.join(pasta, "cookies.txt")
+            with open(caminho_importado, "w") as f:
+                f.write(cookies)
+
+            _YdlFakeRegravaCookies.instancias = []
+            modulo = types.SimpleNamespace(YoutubeDL=_YdlFakeRegravaCookies)
+            urls = [f"https://www.youtube.com/watch?v=v{i}" for i in range(10)]
+            with mock.patch.object(availability, "_get_yt_dlp_module", lambda _p: modulo):
+                saida = _checar(urls, app_files_dir=pasta)
+
+            self.assertTrue(saida["success"], saida)
+            self.assertTrue(
+                all(r["available"] for r in saida["data"]["results"]),
+                [r for r in saida["data"]["results"] if not r["available"]],
+            )
+            # Uma copia por sondagem, nao uma por chamada/threads.
+            self.assertEqual(
+                len({y.cookiefile for y in _YdlFakeRegravaCookies.instancias}), len(urls)
+            )
+            with open(caminho_importado) as f:
+                self.assertEqual(f.read(), cookies, "o cookies.txt importado foi sobrescrito")
+
+
+class _YdlFakeRegravaCookies:
+    """YoutubeDL de teste: como o real, regrava o cookiefile ao fechar (truncado).
+
+    Se duas sondagens compartilham o arquivo, a segunda lê um jar truncado e o
+    probe falha — o lote inteiro perde o vídeo boa ou mau.
+    """
+
+    instancias = []
+
+    def __init__(self, opts):
+        self.cookiefile = opts.get("cookiefile")
+        with open(self.cookiefile, encoding="utf-8") as f:
+            self._conteudo = f.read()
+        _YdlFakeRegravaCookies.instancias.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        linhas = self._conteudo.splitlines()
+        with open(self.cookiefile, "w", encoding="utf-8") as f:
+            f.write((linhas[0] if linhas else "") + "\n")
+        return False
+
+    def extract_info(self, url, download=False, process=False):
+        with open(self.cookiefile, encoding="utf-8") as f:
+            if f.read() != self._conteudo:
+                raise Exception("This video is not available")
+        if "SID" not in self._conteudo or "abc123" not in self._conteudo:
+            raise Exception("This video is not available")
+        return {"id": "abc123"}
 
 
 @unittest.skipUnless(

@@ -275,13 +275,22 @@ def conceder_permissoes_runtime(package: str, sdk) -> None:
         print_warning(f"Não foi possível conceder POST_NOTIFICATIONS a {package}: {output.strip()}")
 
 
-def start_app_activity(package_name: str, activity: str = "MainActivity") -> bool:
+# Classe absoluta da Activity do app. O build debug usa applicationIdSuffix
+# ".native": o pacote vira com.example.ytdown.native, mas a Activity continua
+# em com.example.ytdown. Um nome relativo ("MainActivity") viraria
+# com.example.ytdown.native.MainActivity, que nao existe, e o am start falharia
+# silenciosamente (o adb sai 0 e o texto de erro nao casa).
+CLASSE_ACTIVITY_APP = "com.example.ytdown.MainActivity"
+
+
+def start_app_activity(package_name: str, activity: str = CLASSE_ACTIVITY_APP) -> bool:
     """
     Start an app via ADB activity manager.
 
     Args:
         package_name: Package name
-        activity: Activity name (default: MainActivity)
+        activity: Activity name (absolute, with dots, or relative to the package;
+            default: the app's MainActivity in com.example.ytdown)
 
     Returns:
         True if successful, False otherwise

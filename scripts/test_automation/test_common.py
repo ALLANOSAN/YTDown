@@ -87,6 +87,27 @@ class TestStartAppActivity(unittest.TestCase):
 
         self.assertIn("com.exemplo.app/.MainActivity", capturado["cmd"])
 
+    def test_default_e_a_classe_absoluta_do_app(self):
+        """Sem activity explicita, nao pode virar /.MainActivity do pacote .native.
+
+        Esse era o bug: o default "MainActivity" gerava
+        com.example.ytdown.native/.MainActivity, classe que nao existe.
+        """
+        capturado = {}
+
+        def fake(cmd, timeout=30):
+            capturado["cmd"] = cmd
+            return True, "Starting: Intent"
+
+        with mock.patch.object(common, "run_adb", side_effect=fake):
+            self.assertTrue(common.start_app_activity("com.example.ytdown.native"))
+
+        self.assertEqual(
+            "adb shell am start -n "
+            "com.example.ytdown.native/com.example.ytdown.MainActivity",
+            capturado["cmd"],
+        )
+
     def test_am_start_que_imprime_Error_nao_conta_como_sucesso(self):
         saida = "Starting: Intent { ... }\nError type 3\nError: Activity class does not exist."
         with mock.patch.object(common, "run_adb", return_value=(True, saida)):

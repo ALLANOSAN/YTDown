@@ -768,5 +768,28 @@ class TestFaixaTopicNaRede(unittest.TestCase):
             self.assertEqual(info.get(campo), ref.get(campo), campo)
 
 
+class TestDiagnosticoFacade(unittest.TestCase):
+    """A fachada expõe o último diagnóstico do buscar_info como JSON string."""
+
+    def test_publica_cliente_recusas_e_bot_check(self):
+        import ytdown
+
+        coleta = {
+            "cliente": "ios_producer",
+            "tentados": ["ios_producer", "android_vr"],
+            "recusas": [{"cliente": "android_vr", "motivo": "bot check", "bot_check": True}],
+            "bot_check": True,
+            "bot_check_motivo": "bot check",
+        }
+        innertube._publicar_diagnostico(coleta)
+
+        dados = json.loads(ytdown.diagnostico_busca())
+        self.assertEqual(dados["cliente"], "ios_producer")
+        self.assertEqual(len(dados["tentados"]), 2)
+        self.assertEqual(len(dados["recusas"]), 1)
+        self.assertTrue(dados["bot_check"])
+        self.assertEqual(dados["bot_check_motivo"], "bot check")
+
+
 if __name__ == "__main__":
     unittest.main()

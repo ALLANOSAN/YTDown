@@ -120,6 +120,33 @@ fun SettingsScreen(
                 }
             }
 
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = "Diagnóstico de rede",
+                subtitle = "Última busca, bot-check e IPv6",
+                icon = Icons.Default.Wifi,
+                color = Color(0xFF1976D2).copy(alpha = 0.1f)
+            ) {
+                Text("Cliente: ${state.diagnostico.cliente ?: "nenhum"}", color = Color.White, fontSize = 14.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Tentativas: ${state.diagnostico.tentados} · Recusas: ${state.diagnostico.recusas}", color = TextSecondary, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                val bot = if (state.diagnostico.botCheck) {
+                    "sim${state.diagnostico.botCheckMotivo?.let { " — $it" } ?: ""}"
+                } else {
+                    "não"
+                }
+                Text("Bot-check: $bot", color = Color.White, fontSize = 14.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("IPv6 na rede ativa: ${state.ipv6}", color = TextSecondary, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                BotaoCheio(
+                    texto = if (state.isCheckingDiagnostico) "Atualizando..." else "Atualizar",
+                    cor = YTDownPurple,
+                    enabled = !state.isCheckingDiagnostico,
+                ) { viewModel.refreshDiagnostico() }
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 BentoCard(
                     modifier = Modifier.weight(1f).height(200.dp),

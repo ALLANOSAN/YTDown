@@ -1,6 +1,7 @@
 package com.example.ytdown.ui
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
@@ -31,7 +32,28 @@ data class SystemScreenState(
     val isCheckingUpdate: Boolean = false,
     val ytDlpVersion: String = "...",
     val latestVersion: String = "...",
+    val diagnostico: DiagnosticoBusca = DiagnosticoBusca(),
+    val ipv6: String = "...",
+    val isCheckingDiagnostico: Boolean = false,
 )
+
+data class DiagnosticoBusca(
+    val cliente: String? = null,
+    val tentados: Int = 0,
+    val recusas: Int = 0,
+    val botCheck: Boolean = false,
+    val botCheckMotivo: String? = null,
+) {
+    companion object {
+        fun de(json: JSONObject): DiagnosticoBusca = DiagnosticoBusca(
+            cliente = json.optString("cliente").ifEmpty { null },
+            tentados = json.optJSONArray("tentados")?.length() ?: 0,
+            recusas = json.optJSONArray("recusas")?.length() ?: 0,
+            botCheck = json.optBoolean("bot_check"),
+            botCheckMotivo = json.optString("bot_check_motivo").ifEmpty { null },
+        )
+    }
+}
 
 @HiltViewModel
 class SystemViewModel @Inject constructor(
@@ -65,6 +87,7 @@ class SystemViewModel @Inject constructor(
         viewModelScope.launch { folderService.folders.collect { folders -> _state.update { it.copy(folders = folders.toList()) } } }
         viewModelScope.launch { StorageService.safPickerRequests.collect { _safPickerRequest.value = it } }
         refreshYtDlpVersion(forceNetwork = false)
+        refreshDiagnostico()
         observarManutencao()
     }
 
@@ -137,8 +160,29 @@ class SystemViewModel @Inject constructor(
                 _state.update { it.copy(isCheckingUpdate = false, lastMessage = "Erro: ${json.optString("error", "Erro desconhecido")}") }
             }
         } catch (e: Exception) {
-            _state.update { it.copy(isCheckingUpdate = false, lastMessage = "Erro ao verificar: ${e.message}") }
+            _state.update { it.copy(isCheckingUpdate = false, lastMessage = "Erro: ${e.message}") }
         }
+    }
+
+    /** Cliente/tentativas do último buscar_info e o IPv6 da rede ativa. */
+    fun refreshDiagnostico() = lancar {
+        _state.update { it.copy(isCheckingDiagnostico = true) }
+        val busca = runCatching { ytDlp.diagnosticoBusca() }.getOrNull()
+        _state.update {
+            it.copy(
+                isCheckingDiagnostico = false,
+                diagnostico = busca?.let { json -> DiagnosticoBusca.de(json) } ?: it.diagnostico,
+                ipv6 = ipv6DaRedeAtual(),
+            )
+        }
+    }
+
+    /** "sim (n)" com n endereços IPv6, "não" ou o motivo da falha. */
+    private fun ipv6DaRedeAtual(): String {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return "indisponível"
+        val props = manager.getLinkProperties(manager.activeNetwork) ?: return "sem rede"
+        val v6 = props.linkAddresses.mapNotNull { it.address.hostAddress }.filter { it.contains(':') }
+        return if (v6.isEmpty()) "não" else "sim (${v6.size})"
     }
 
     /** O Python responde {success, updated, current_version, message}. */

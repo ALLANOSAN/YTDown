@@ -198,6 +198,14 @@ class YtDlpWrapper @Inject constructor(
     fun checkUpdate(appFilesDir: String, forceRemote: Boolean = false): String =
         chamarAtualizacao("Error checking yt-dlp update") { ytdown().callAttr("check_yt_dlp_update", appFilesDir, forceRemote) }
 
+    /** Diagnóstico do último buscar_info: cliente, tentativas, recusas e bot-check. */
+    fun diagnosticoBusca(): JSONObject = try {
+        JSONObject(ytdown().callAttr("diagnostico_busca").toString())
+    } catch (e: Exception) {
+        erro("Error fetching diagnostics", e)
+        falha(e.message)
+    }
+
     fun performUpdate(appFilesDir: String): String =
         chamarAtualizacao("Error performing yt-dlp update") { ytdown().callAttr("update_yt_dlp_if_needed", appFilesDir, true) }
 

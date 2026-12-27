@@ -33,6 +33,8 @@ EXPORTS_ESPERADOS = {
     "check_availability",
     "definir_motor_js",
     "medir_motor_js",
+    # Tela de diagnóstico: cliente/tentativas do último buscar_info (YtDlpWrapper.diagnosticoBusca).
+    "diagnostico_busca",
 }
 
 # Chamados direto no modulo `metadata`, sem passar pela fachada ytdown.

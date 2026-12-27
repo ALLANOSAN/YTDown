@@ -21,8 +21,10 @@ class RespostaDeIntegridade(val desc: ByteArray, val backup: ByteArray, val segu
  * O token de integridade Android (DroidGuard) que o SnapTube pede e manda em
  * `serviceIntegrityDimensions.poToken` dos clientes de app (ANDROID, ANDROID_VR, IOS).
  *
- * O corpo do POST (`assets/youtube/getpo_precoded`) e as chaves são os do o.C1836Ic do SnapTube:
- * o Google devolve desc/backup; o desc vai num PotDescriptor com o visitorData e é cifrado em
+ * O corpo do POST (`assets/youtube/getpo_precoded`) e as chaves são os do o.C1836Ic do SnapTube.
+ * O serviço hoje responde 200 com um PotResponse vazio (sem desc/backup); o Wire do SnapTube lê
+ * campo ausente como ByteString vazio (não nulo), então ele aceita a resposta e monta o container
+ * mesmo assim. Quando há `desc`, ele vai num PotDescriptor com o visitorData e é cifrado em
  * AES-GCM; o resultado vira `Container { content { encryptData, tokenData } }` em base64 url-safe.
  *
  * Puro e sem rede (o POST fica em [HttpIntegridade]); os bytes de teste estão em
@@ -84,16 +86,18 @@ object ProtocoloDeIntegridade {
         } catch (e: IllegalArgumentException) {
             return null
         }
-        // desc ou backup vazio e a "invalid response" do SnapTube: nunca seguir com um deles nulo.
-        val descValido = desc?.takeIf { it.isNotEmpty() } ?: return null
-        val backupValido = backup?.takeIf { it.isNotEmpty() } ?: return null
-        return RespostaDeIntegridade(descValido, backupValido, segundos)
+        // Como o Wire do SnapTube (PotResponse.ADAPTER.decode): corpo valido sem desc/backup ainda
+        // vira mensagem com ByteString vazio, nunca nulo. So formato quebrado recusa.
+        return RespostaDeIntegridade(
+            desc ?: ByteArray(0),
+            backup ?: ByteArray(0),
+            segundos,
+        )
     }
 
     /** PotDescriptor cifrado e embrulhado em Container, em base64 url-safe sem padding (Base64 11). */
     fun montarToken(visitorData: String, desc: ByteArray, backup: ByteArray): String {
         require(visitorData.isNotBlank()) { "visitorData vazio" }
-        require(desc.isNotEmpty() && backup.isNotEmpty()) { "resposta de integridade vazia" }
         val descritor = escrever { w ->
             w.inteiro(1, TEMPO_DO_DESCRITOR)
             w.bytes(2, visitorData.toByteArray(Charsets.UTF_8))

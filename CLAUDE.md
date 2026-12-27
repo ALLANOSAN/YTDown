@@ -215,7 +215,10 @@ passed to Python as `credencial_json`. It is a *web* token: only clients in yt-d
 
 **Android integrity token** (`core/youtube/IntegridadeAndroid.kt`): port of SnapTube's `o.C1836Ic`
 (`assets/youtube/getpo_precoded` POSTed to `getPoIntegrityToken`, `PotDescriptor` encrypted with AES-GCM and
-wrapped in a base64url `Container`), cached per visitorData by `GeradorDeIntegridadeAndroid` (TTL `time - 30 min`,
+wrapped in a base64url `Container`). Today that endpoint answers HTTP 200 with an empty body even for the
+SnapTube asset (checked from the device with the same `HttpURLConnection`); SnapTube accepts it because Wire
+decodes missing `desc`/`backup` as empty `ByteString`s, not null, and still builds the container — `lerResposta`
+does the same, rejecting only malformed protobuf. Cached per visitorData by `GeradorDeIntegridadeAndroid` (TTL `time - 30 min`,
 floor 5 min, 5 min pause after a failure). `MontadorPelaWebView` attaches it as `po_token_android` outside the
 WebPO 15 s budget (own 8 s cap) and a failure there never drops the WebPO session. It is *not* WebPO: only app
 clients (`android`, `android_vr`, `ios`) use it as player token, and `innertube.py` sends WebPO tokens only to

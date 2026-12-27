@@ -21,6 +21,10 @@ class IntegridadeAndroidTest {
     private val tokenEsperado =
         "CpYBCoUBAQ4Bbt0BAQEBAQEBAQEBAQHJkIwvzjjgz0cba1uG__eK9F7RsA5ai9iSsOWw85YgzU8LYOVryRAeRG3eDsLOwre7zHRYHUs2RR8d7r8pva8MDhxiDa-PuoTBfPuNDvYJUT7A54BZL5lj3MZcye_ZYc8l3HYVIOUWEx1ujKZjymFirFGaIhIMQkFDS1VQLVRFU1RF"
 
+    // Resposta vazia do getPoIntegrityToken (desc e backup ByteString vazios), gerada fora do Kotlin.
+    private val tokenVazioEsperado =
+        "CnUKcQEOAW7dAQEBAQEBAQEBAQEByZCML8444M9HG2tbhv_3ivRe0bAOWovYkrDlsPOWIM1PC2Dla8kQHkRt3g7CzsK3u8x0WB1LNkUfHe6_Kb2vDA4cYg2vj7qEwXz7jQ72CUVeY-9U2W_XGaNgPyBahbHhEgA"
+
     private fun varint(n: Int): ByteArray {
         val saida = ByteArrayOutputStream()
         var v = n
@@ -60,12 +64,25 @@ class IntegridadeAndroidTest {
     }
 
     @Test
-    fun `resposta sem time ou sem desc ou sem backup nao serve`() {
-        assertNull(ProtocoloDeIntegridade.lerResposta(ByteArray(0)))
-        assertNull(ProtocoloDeIntegridade.lerResposta(potResponse(desc, 7200, null)))
-        assertNull(ProtocoloDeIntegridade.lerResposta(potResponse(null, 7200, backup)))
-        assertNull(ProtocoloDeIntegridade.lerResposta(potResponse(ByteArray(0), 7200, backup)))
-        assertNull(ProtocoloDeIntegridade.lerResposta(potResponse(desc, 7200, ByteArray(0))))
+    fun `resposta vazia ou sem campos vira desc e backup vazios`() {
+        val vazia = ProtocoloDeIntegridade.lerResposta(ByteArray(0))!!
+        assertArrayEquals(ByteArray(0), vazia.desc)
+        assertArrayEquals(ByteArray(0), vazia.backup)
+        assertNull(vazia.segundos)
+
+        val semDesc = ProtocoloDeIntegridade.lerResposta(potResponse(null, 7200, backup))!!
+        assertArrayEquals(ByteArray(0), semDesc.desc)
+        assertArrayEquals(backup, semDesc.backup)
+        assertEquals(7200, semDesc.segundos)
+
+        val semBackup = ProtocoloDeIntegridade.lerResposta(potResponse(desc, 7200, null))!!
+        assertArrayEquals(desc, semBackup.desc)
+        assertArrayEquals(ByteArray(0), semBackup.backup)
+
+        val vaziosExplicitos =
+            ProtocoloDeIntegridade.lerResposta(potResponse(ByteArray(0), 7200, ByteArray(0)))!!
+        assertArrayEquals(ByteArray(0), vaziosExplicitos.desc)
+        assertArrayEquals(ByteArray(0), vaziosExplicitos.backup)
     }
 
     @Test
@@ -82,7 +99,7 @@ class IntegridadeAndroidTest {
     }
 
     @Test
-    fun `token muda com o visitorData e desc vazio nao serve`() {
+    fun `token muda com o visitorData e aceita desc e backup vazios`() {
         assertTrue(ProtocoloDeIntegridade.montarToken("OUTRO", desc, backup) != tokenEsperado)
         try {
             ProtocoloDeIntegridade.montarToken("", desc, backup)
@@ -90,14 +107,10 @@ class IntegridadeAndroidTest {
         } catch (e: IllegalArgumentException) {
             assertEquals("visitorData vazio", e.message)
         }
-        for ((d, b) in listOf(ByteArray(0) to backup, desc to ByteArray(0))) {
-            try {
-                ProtocoloDeIntegridade.montarToken(visitante, d, b)
-                throw AssertionError("deveria recusar resposta vazia")
-            } catch (e: IllegalArgumentException) {
-                assertEquals("resposta de integridade vazia", e.message)
-            }
-        }
+        assertEquals(
+            tokenVazioEsperado,
+            ProtocoloDeIntegridade.montarToken(visitante, ByteArray(0), ByteArray(0)),
+        )
     }
 
     @Test
@@ -199,6 +212,29 @@ class IntegridadeAndroidTest {
         assertEquals(token, gerador.obter("VD1"))
         assertEquals(2, http.pedidos.size)
         assertEquals(token, gerador.obter("VD1"))
+        assertEquals(2, http.pedidos.size)
+    }
+
+    @Test
+    fun `gerador aceita resposta vazia e guarda o token no cache`() = runTest {
+        val http = HttpFalso(ArrayDeque(listOf(ByteArray(0), ByteArray(0))))
+        var agora = 0L
+        val gerador = GeradorDeIntegridadeAndroid(
+            lerAsset = { byteArrayOf(1) },
+            http = http,
+            relogio = { agora },
+        )
+        val esperado = ProtocoloDeIntegridade.montarToken("VD1", ByteArray(0), ByteArray(0))
+
+        assertEquals(esperado, gerador.obter("VD1"))
+        assertEquals(1, http.pedidos.size)
+
+        // Sem time: prazo padrao de 7200 s menos 30 min, como o SnapTube.
+        agora = 5_400_000L - 1
+        assertEquals(esperado, gerador.obter("VD1"))
+        assertEquals(1, http.pedidos.size)
+        agora = 5_400_000L
+        assertEquals(esperado, gerador.obter("VD1"))
         assertEquals(2, http.pedidos.size)
     }
 

@@ -28,7 +28,7 @@ from apoio import YdlDeTeste, pasta_temporaria  # noqa: E402
 PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "respostas_do_player")
 FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 CREDENCIAL = json.dumps({"visitor_data": "VISITANTE123", "po_token_gvs": "R1ZTVE9LRU4tMTIzNDU2Nzg=",
-                         "po_token_player": None})
+                         "po_token_player": None, "po_token_android": None})
 URL = "https://www.youtube.com/watch?v=CF9fH1gttaw"
 
 
@@ -97,6 +97,7 @@ class TestCaminhoRapido(unittest.TestCase):
     def setUp(self):
         Servidor.pedidos = []
         Servidor.aceita_range = True
+        innertube.CACHE_DE_CLIENTES.limpar()
         self.tmp = pasta_temporaria(self)
         self.app = os.path.join(self.tmp, "files")
         os.makedirs(self.app)
@@ -219,6 +220,33 @@ class TestCaminhoRapido(unittest.TestCase):
         self.assertFalse([t for t in args["po_token"] if t.startswith(("ios", "android"))], args["po_token"])
         self.assertNotIn("player_client", args)
 
+    def test_fallback_leva_o_token_de_integridade_para_os_clientes_de_app(self):
+        integridade = "QU5EUk9JRC1UT0tFTg"
+        credencial = json.dumps({"visitor_data": "VISITANTE123", "po_token_gvs": None,
+                                 "po_token_player": None, "po_token_android": integridade})
+        vistos = {}
+
+        def fluxo_antigo(ydl, url, partes, ao_progredir, ca_cert=None):
+            vistos["args"] = ydl.params.get("extractor_args")
+            with open(os.path.join(self.tmp, "Midnight Son.m4a"), "wb") as f:
+                f.write(b"audio")
+            return {"id": "CF9fH1gttaw", "title": "Midnight Son", "ext": "m4a"}
+
+        r, _, chamado = self._baixar({}, credencial=credencial, extrair=fluxo_antigo)
+
+        self.assertTrue(r["success"], r)
+        self.assertEqual(chamado.call_count, 1)
+        # Os clientes de app foram tentados com a integridade Android no serviceIntegrityDimensions.
+        corpo_android = next(c for n, c, _ in self.posts if n == "ANDROID")
+        self.assertEqual(corpo_android["serviceIntegrityDimensions"], {"poToken": integridade})
+        # E a volta ao yt-dlp leva o token como player desses clientes, com o padding do yt-dlp.
+        args = vistos["args"]["youtube"]
+        self.assertIn("ios.player+" + integridade + "==", args["po_token"])
+        self.assertIn("android.player+" + integridade + "==", args["po_token"])
+        self.assertIn("android_vr.player+" + integridade + "==", args["po_token"])
+        self.assertFalse([t for t in args["po_token"] if ".gvs+" in t], args["po_token"])
+        self.assertNotIn("player_client", args)
+
     def test_servidor_sem_range_cai_no_yt_dlp(self):
         Servidor.aceita_range = False
 
@@ -306,12 +334,12 @@ class TestCaminhoRapidoNaRede(unittest.TestCase):
         # rapido devolve None nesse trecho e nao atrasa a volta para o yt-dlp.
         import yt_dlp
         clientes = innertube.clientes_do_yt_dlp(yt_dlp)
-        # Marcados como se aceitassem o token, so para forcar o pedido e medir a resposta.
-        sem_tokens = {n: {**c, innertube.ACEITA_TOKEN_WEB: True} for n, c in clientes.items()
-                      if n in ("android", "android_vr", "ios")}
-        credencial_falsa = {"visitor_data": None, "po_token_gvs": None, "po_token_player": "nao-vale"}
+        # So os clientes de app; token invalido so para forcar o pedido e medir a resposta.
+        de_app = {n: c for n, c in clientes.items() if n in ("android", "android_vr", "ios")}
+        credencial_falsa = {"visitor_data": None, "po_token_gvs": None, "po_token_player": None,
+                            "po_token_android": "nao-vale"}
         inicio = time.monotonic()
-        info = innertube.buscar_info("CF9fH1gttaw", credencial_falsa, sem_tokens, "m4a")
+        info = innertube.buscar_info("CF9fH1gttaw", credencial_falsa, de_app, "m4a")
         gasto = time.monotonic() - inicio
         print(f"\n[rede] 3 clientes que exigem token, sem token valido: {gasto:.2f} s -> {info and 'info'}")
         self.assertLess(gasto, 3)

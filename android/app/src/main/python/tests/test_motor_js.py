@@ -197,6 +197,13 @@ class TestClientesDeNavegador(unittest.TestCase):
         download._clientes_de_navegador(opcoes, None, True)
         self.assertEqual(opcoes, {})
 
+    def test_so_integridade_android_sem_gvs_nao_soma_o_mweb(self):
+        opcoes = {}
+        download._clientes_de_navegador(
+            opcoes, {"visitor_data": "v", "po_token_gvs": None, "po_token_player": None,
+                     "po_token_android": "QU5EUk9JRC1UT0tFTg"}, True)
+        self.assertEqual(opcoes, {})
+
     def test_com_credencial_e_ligado_soma_o_mweb_ao_padrao(self):
         opcoes = {"extractor_args": {"youtube": {"po_token": ["x"]}}}
         download._clientes_de_navegador(opcoes, self.CRED, True)

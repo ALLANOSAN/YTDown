@@ -48,7 +48,7 @@ class PoTokenPelaWebView internal constructor(
         var emPausa = false
         // Sessão que esta chamada usou ou montou: só ela pode ser derrubada pela falha desta chamada.
         var usada = GeracaoDaSessao.NENHUMA
-        val credencial = try {
+        val semIntegridade = try {
             withTimeoutOrNull(TEMPO_MAXIMO_MS) {
                 obterNaVez(videoId) { usada = it } ?: null.also { emPausa = true }
             }
@@ -59,12 +59,14 @@ class PoTokenPelaWebView internal constructor(
             return@withLock null
         }
         when {
-            credencial != null -> Unit
+            semIntegridade != null -> Unit
             // Pausa depois de uma falha recente: não conta como falha nova (senão a pausa nunca acaba).
             emPausa -> LocalLogger.debug("PO token em pausa após falha recente", tag = TAG)
             else -> falhou(usada, "PO token: estourou ${TEMPO_MAXIMO_MS / 1000} s", null)
         }
-        credencial
+        // Fora do teto do WebPO: o token de integridade tem prazo próprio e nunca derruba a sessão.
+        semIntegridade?.let { comIntegridade(it) }
+            ?.also { LocalLogger.debug("PO token pronto: $it", tag = TAG) }
     }
 
     /** null só quando está na pausa após falha; o resto ou devolve credencial ou lança. Chamado com o lock. */
@@ -85,8 +87,23 @@ class PoTokenPelaWebView internal constructor(
         } catch (e: Exception) {
             LocalLogger.debug("Token de player falhou para $videoId: ${e.message}", tag = TAG)
         }
-        return (validade.credencial(videoId, relogio()) ?: throw IllegalStateException("sessão venceu"))
-            .also { LocalLogger.debug("PO token pronto: $it", tag = TAG) }
+        return validade.credencial(videoId, relogio()) ?: throw IllegalStateException("sessão venceu")
+    }
+
+    /**
+     * Soma o token de integridade Android (para os clientes de app) à credencial WebPO. Falha ou
+     * demora dele não derruba a sessão nem o download: o Python segue com o token Web e o yt-dlp.
+     */
+    private suspend fun comIntegridade(credencial: CredencialDoYouTube): CredencialDoYouTube {
+        val integridade = try {
+            withTimeoutOrNull(TEMPO_DO_TOKEN_DE_INTEGRIDADE_MS) { montador.tokenDeIntegridade(credencial.visitorData) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LocalLogger.debug("Token de integridade Android indisponível: ${e.message}", tag = TAG)
+            null
+        }
+        return credencial.copy(poTokenIntegrity = integridade)
     }
 
     private suspend fun montarSessao(usou: (Long) -> Unit) {
@@ -122,6 +139,9 @@ class PoTokenPelaWebView internal constructor(
 
         /** Teto para gerar o token (sem contar a espera pelo lock); passou disso o download segue sem ele. */
         const val TEMPO_MAXIMO_MS = 15_000L
+
+        /** Teto só do token de integridade Android: o WebPO já pode sair mesmo se ele travar. */
+        const val TEMPO_DO_TOKEN_DE_INTEGRIDADE_MS = 8_000L
     }
 }
 
@@ -142,6 +162,9 @@ interface MontadorDeSessao {
     suspend fun criarMinter(): MinterDePoToken
 
     suspend fun visitorData(): String
+
+    /** Token de integridade Android do visitorData; null = o download segue só com o token Web. */
+    suspend fun tokenDeIntegridade(visitorData: String): String? = null
 }
 
 /** Número de cada sessão montada: a falha de uma chamada só derruba a sessão dela. */
@@ -161,12 +184,25 @@ class GeracaoDaSessao {
 private class MontadorPelaWebView(
     private val context: Context,
     private val http: HttpDoBotGuard = HttpOkDoBotGuard(),
+    private val integridade: GeradorDeIntegridadeAndroid = GeradorDeIntegridadeAndroid(
+        lerAsset = { context.assets.open(ProtocoloDeIntegridade.ASSET).use { it.readBytes() } },
+        http = HttpOkIntegridade(),
+    ),
 ) : MontadorDeSessao {
     override suspend fun criarMinter(): MinterDePoToken = MinterDoBotGuard.criar(context, http)
 
     override suspend fun visitorData(): String = ProtocoloDoBotGuard.lerVisitorData(
         http.postar(ProtocoloDoBotGuard.URL_VISITOR_ID, ProtocoloDoBotGuard.corpoDoVisitorId(), "application/json"),
     ) ?: throw IllegalStateException("visitor_id sem visitorData")
+
+    override suspend fun tokenDeIntegridade(visitorData: String): String? = try {
+        integridade.obter(visitorData)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        LocalLogger.error("Token de integridade Android falhou; download segue sem ele", e, "PoToken")
+        null
+    }
 }
 
 /** [HttpDoBotGuard] pelo OkHttp, com os cabeçalhos que a página do YouTube manda. */

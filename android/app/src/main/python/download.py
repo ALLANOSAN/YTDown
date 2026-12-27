@@ -127,7 +127,7 @@ def _baixar_pelo_caminho_rapido(ydl, modulo, url, credencial, codec, partes, ao_
         contexto = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
         info = innertube.buscar_info(
             innertube.id_do_video(url), credencial, innertube.clientes_do_yt_dlp(modulo), codec, contexto_ssl=contexto,
-            prazo_do_anuncio=_prazo_do_anuncio(ydl))
+            prazo_do_anuncio=_prazo_do_anuncio(ydl), cache=innertube.CACHE_DE_CLIENTES)
         if not info:
             return None
         formato = info["formats"][0]
@@ -436,14 +436,15 @@ def _motor_de_js(ydl_opts, native_lib_dir):
 
 
 def _clientes_de_navegador(ydl_opts, credencial, ligado):
-    """Soma o cliente mweb aos padrao do yt-dlp quando ha credencial da WebView e [ligado].
+    """Soma o cliente mweb aos padrao do yt-dlp quando ha credencial WebPO e [ligado].
 
     Com motor de JS, o padrao anonimo do yt-dlp 2026.12.12 e ('tv_samsung', 'visionos'): nenhum
     dos dois pede PO token, entao a credencial (token WEB do BotGuard) nao ia para ninguem. O mweb
     pede o token GVS e e o recomendado pelo guia de PO token do yt-dlp. "default" continua na
     lista: quem escolhe os clientes de sempre ainda e o yt-dlp (ver CLAUDE.md, player_client).
-    Desligado por padrao ate o aparelho provar que ajuda (MotorJsNoAparelhoTest)."""
-    if not (credencial and ligado):
+    Sem token GVS (so integridade Android) o mweb nao teria token: fica de fora. Desligado por
+    padrao ate o aparelho provar que ajuda (MotorJsNoAparelhoTest)."""
+    if not (credencial and ligado and credencial.get("po_token_gvs")):
         return
     youtube = ydl_opts.setdefault("extractor_args", {}).setdefault("youtube", {})
     youtube["player_client"] = ["default", "mweb"]
@@ -476,10 +477,11 @@ def download_video(
     credencial_json=None,
     clientes_de_navegador=False,
 ):
-    """[credencial_json]: {"visitor_data", "po_token_gvs", "po_token_player"} gerado pela WebView
-    BotGuard no Kotlin, ou None. Audio tenta primeiro o caminho rapido (innertube.py), com ou sem
-    ela; com ela, a volta ao yt-dlp leva os tokens pelo extractor_args. [clientes_de_navegador]
-    soma o mweb (que usa o token) aos clientes padrao; desligado por padrao."""
+    """[credencial_json]: {"visitor_data", "po_token_gvs", "po_token_player", "po_token_android"}
+    gerado pelo Kotlin (BotGuard na WebView + integridade Android), ou None. Audio tenta primeiro
+    o caminho rapido (innertube.py), com ou sem ela; com ela, a volta ao yt-dlp leva os tokens
+    pelo extractor_args. [clientes_de_navegador] soma o mweb (que usa o token WebPO) aos clientes
+    padrao; desligado por padrao."""
     ChaquopyLogger.info(f"Iniciando download_video: {url}", category="FLOW")
     credencial = innertube.ler_credencial(credencial_json)
 

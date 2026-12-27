@@ -13,10 +13,12 @@ As decisoes ficam em funcoes puras (ordem_dos_clientes, montar_pedido, motivo_da
 escolher_formato, montar_info), testadas com respostas reais gravadas em
 tests/respostas_do_player/. So buscar_info faz rede, e o POST e injetavel.
 """
+from collections import OrderedDict
 import copy
 import importlib
 import json
 import re
+import threading
 import urllib.parse
 import urllib.request
 
@@ -37,9 +39,9 @@ def resumo_do_token(token):
 
 
 def ler_credencial(texto):
-    """JSON do Kotlin ({visitor_data, po_token_gvs, po_token_player}) -> dict, ou None.
+    """JSON do Kotlin ({visitor_data, po_token_gvs, po_token_player, po_token_android}) -> dict, ou None.
 
-    Sem nenhum dos dois tokens nao ha credencial: o download fica igual ao de sempre.
+    Sem nenhum dos tokens nao ha credencial: o download fica igual ao de sempre.
     """
     if not texto:
         return None
@@ -50,8 +52,9 @@ def ler_credencial(texto):
         return None
     if not isinstance(dados, dict):
         return None
-    credencial = {chave: (dados.get(chave) or None) for chave in ("visitor_data", "po_token_gvs", "po_token_player")}
-    if not (credencial["po_token_gvs"] or credencial["po_token_player"]):
+    credencial = {chave: (dados.get(chave) or None) for chave in
+                  ("visitor_data", "po_token_gvs", "po_token_player", "po_token_android")}
+    if not (credencial["po_token_gvs"] or credencial["po_token_player"] or credencial["po_token_android"]):
         return None
     return credencial
 
@@ -61,16 +64,20 @@ def id_do_video(url):
     return achado.group(1) if achado else None
 
 
-# Marca posta em cada cliente por clientes_do_yt_dlp: o token da WebView vale para ele?
+# Marcas postas em cada cliente por clientes_do_yt_dlp: qual token de player vale para ele?
+# O token da WebView e um WebPO (BotGuard da web) e so vale para os clientes do WEBPO_CLIENTS
+# (WEB, MWEB, TVHTML5...); nos clientes de app (ANDROID, ANDROID_VR, IOS...) o player PO token e
+# o de integridade Android (DroidGuard), gerado pelo getPoIntegrityToken.
 ACEITA_TOKEN_WEB = "_YTDOWN_ACEITA_TOKEN_WEB"
+ACEITA_TOKEN_ANDROID = "_YTDOWN_ACEITA_TOKEN_ANDROID"
 
 
 def clientes_do_yt_dlp(modulo):
     """INNERTUBE_CLIENTS do pacote yt-dlp carregado (o atualizado em runtime, se houver), ou {}.
 
-    Cada cliente vem numa copia rasa com ACEITA_TOKEN_WEB: o token da WebView e um WebPO
-    (BotGuard da web) e so vale para os clientes do WEBPO_CLIENTS do yt-dlp (WEB, MWEB,
-    TVHTML5...); para android/ios ele nao prova nada. Sem a lista, nenhum cliente recebe token.
+    Cada cliente vem numa copia rasa com as marcas de aceitacao: o token WebPO para os clientes
+    do WEBPO_CLIENTS do yt-dlp e o de integridade Android para os demais (os clientes de app).
+    Sem a lista, nenhum cliente recebe token.
     """
     try:
         pacote = modulo.__name__
@@ -84,9 +91,13 @@ def clientes_do_yt_dlp(modulo):
         webpo = set(importlib.import_module(f"{pacote}.extractor.youtube.pot.utils").WEBPO_CLIENTS)
     except Exception as e:
         ChaquopyLogger.debug(f"WEBPO_CLIENTS indisponivel ({e}); token nao vai para nenhum cliente", category="NETWORK")
-        webpo = set()
+        webpo = None
     return {
-        nome: {**cfg, ACEITA_TOKEN_WEB: _nome_do_cliente(cfg) in webpo}
+        nome: {
+            **cfg,
+            ACEITA_TOKEN_WEB: webpo is not None and _nome_do_cliente(cfg) in webpo,
+            ACEITA_TOKEN_ANDROID: webpo is not None and _nome_do_cliente(cfg) not in webpo,
+        }
         for nome, cfg in clientes.items() if isinstance(cfg, dict)
     }
 
@@ -112,16 +123,29 @@ def _token_para(cfg, credencial, chave):
     return credencial.get(chave) if cfg.get(ACEITA_TOKEN_WEB) else None
 
 
+def _token_de_player(cfg, credencial):
+    """O token de player que vale para este cliente, ou None.
+
+    Cliente WebPO: o WebPO do video (BotGuard). Cliente de app: o de integridade Android
+    (DroidGuard), amarrado ao visitorData em vez do video.
+    """
+    if cfg.get(ACEITA_TOKEN_WEB):
+        return credencial.get("po_token_player")
+    if cfg.get(ACEITA_TOKEN_ANDROID):
+        return credencial.get("po_token_android")
+    return None
+
+
+def _usa_token_de_player(cfg, credencial):
+    return bool(_token_de_player(cfg, credencial)) and _pede(cfg.get("PLAYER_PO_TOKEN_POLICY"))
+
+
 def _exige_gvs(cfg, credencial):
     """Igual ao gvs_pot_required do yt-dlp (sem o caso premium: o pedido e anonimo)."""
     politica = _politica_gvs_https(cfg)
     if not (politica and politica.required):
         return False
-    return not (politica.not_required_with_player_token and _token_para(cfg, credencial, "po_token_player"))
-
-
-def _usa_token_de_player(cfg, credencial):
-    return bool(_token_para(cfg, credencial, "po_token_player")) and _pede(cfg.get("PLAYER_PO_TOKEN_POLICY"))
+    return not (politica.not_required_with_player_token and _usa_token_de_player(cfg, credencial))
 
 
 def _pot_para(cfg, credencial):
@@ -135,13 +159,14 @@ def ordem_dos_clientes(clientes, credencial):
     Entra so quem da URL pronta sem JS (REQUIRE_JS_PLAYER falso: web/mweb/tv mandam
     signatureCipher e o desafio `n`, que o aparelho nao resolve sem motor de JavaScript),
     sem login (REQUIRE_AUTH) e cuja politica de GVS a credencial satisfaz -- contando so
-    o token que vale para o cliente (ACEITA_TOKEN_WEB).
+    o token que vale para o cliente (WebPO nos clientes WebPO, integridade Android nos de app).
 
     Com o yt-dlp 2026.12.12 isso da ios_producer e visionos, que nao exigem token: medido em
     24/12/2026, ios_producer devolveu o 140 com URL direta sem token. android/ios/android_vr
-    exigem um token de app (nao WebPO) e saem; os clientes WebPO (web, mweb, tv) exigem JS e
-    saem tambem. Se uma versao futura tiver cliente WebPO sem JS, ele entra sozinho, depois
-    dos que nao exigem token. Dentro de cada grupo vale a prioridade do proprio yt-dlp.
+    exigem um token de app e so entram com o token de integridade Android (ou, sem exigir,
+    quando ele esta em cache); os clientes WebPO (web, mweb, tv) exigem JS e saem tambem. Se
+    uma versao futura tiver cliente WebPO sem JS, ele entra sozinho, depois dos que nao exigem
+    token. Dentro de cada grupo vale a prioridade do proprio yt-dlp.
     """
     credencial = credencial or {}
     candidatos = []
@@ -150,7 +175,7 @@ def ordem_dos_clientes(clientes, credencial):
             continue
         if cfg.get("REQUIRE_JS_PLAYER", True) or cfg.get("REQUIRE_AUTH"):
             continue
-        if _exige_gvs(cfg, credencial) and not _token_para(cfg, credencial, "po_token_gvs"):
+        if _exige_gvs(cfg, credencial) and not _pot_para(cfg, credencial):
             continue
         politica = _politica_gvs_https(cfg)
         precisa_de_token = bool(politica and politica.required)
@@ -178,7 +203,7 @@ def montar_pedido(cfg, video_id, credencial):
     if cfg.get("PLAYER_PARAMS"):
         corpo["params"] = cfg["PLAYER_PARAMS"]
     if _usa_token_de_player(cfg, credencial):
-        corpo["serviceIntegrityDimensions"] = {"poToken": credencial["po_token_player"]}
+        corpo["serviceIntegrityDimensions"] = {"poToken": _token_de_player(cfg, credencial)}
 
     host = cfg.get("INNERTUBE_HOST") or "www.youtube.com"
     cabecalhos = {
@@ -194,11 +219,67 @@ def montar_pedido(cfg, video_id, credencial):
     return f"https://{host}/youtubei/v1/player?prettyPrint=false", corpo, cabecalhos
 
 
-def motivo_da_recusa(resposta, video_id):
+# Mensagens localizadas de bot-check do YouTube: as mesmas do o.C2521Qu do SnapTube. O YouTube
+# nao devolve um codigo nesse caso, devolve a frase no reason do playabilityStatus.
+_MENSAGENS_DE_BOT_CHECK = (
+    "请登录，以便我们确认你不是聊天机器人",
+    "Sign in to confirm you’re not a bot",
+    "يُرجى تسجيل الدخول لتأكيد أنّك لست روبوت دردشة",
+    "Faça login para confirmar que você não é um bot",
+    "Inicia sesión para confirmar que no eres un bot",
+    "Connectez-vous pour confirmer que vous n'êtes pas un robot",
+    "Login untuk mengonfirmasi bahwa Anda bukan bot",
+    "Bot olmadığınızı doğrulamak için oturum açın",
+    "Bot olmadığınızı hesaba girməklə sübut edin",
+    "Войдите в аккаунт, чтобы подтвердить, что вы не бот",
+    "ลงชื่อเข้าใช้เพื่อยืนยันว่าคุณไม่ใช่บ็อต",
+)
+# O apostrofo tipografico e o reto variam no mesmo motivo; normaliza os dois.
+_MENSAGENS_DE_BOT_CHECK_NORMALIZADAS = frozenset(
+    m.replace("'", "’").strip().lower() for m in _MENSAGENS_DE_BOT_CHECK)
+# Tipo clientName dos clientes que o SnapTube vigia alem da frase (BOT_DETECT_TYPES).
+CLIENTES_QUE_DETECTAM_BOT = frozenset({"WEB", "WEB_SAFARI", "MWEB", "WEB_EMBEDDED_PLAYER", "IOS", "ANDROID"})
+
+
+def _mensagem_de_bot_check(texto):
+    return isinstance(texto, str) and texto.replace("'", "’").strip().lower() in _MENSAGENS_DE_BOT_CHECK_NORMALIZADAS
+
+
+def eh_bot_check(resposta, cliente=None):
+    """Bot-check como o isBotLoginRequired do SnapTube: motivo localizado, ou LOGIN_REQUIRED com
+    errorScreen.playerErrorMessageRenderer.subreason.runs (mais de um run, sem link de login) nos
+    clientes que ele vigia."""
+    if not isinstance(resposta, dict):
+        return False
+    status = resposta.get("playabilityStatus")
+    if not isinstance(status, dict):
+        return False
+    if _mensagem_de_bot_check(status.get("reason")):
+        return True
+    if cliente not in CLIENTES_QUE_DETECTAM_BOT or status.get("status") != "LOGIN_REQUIRED":
+        return False
+    erro = status.get("errorScreen")
+    renderer = erro.get("playerErrorMessageRenderer") if isinstance(erro, dict) else None
+    subreason = renderer.get("subreason") if isinstance(renderer, dict) else None
+    runs = subreason.get("runs") if isinstance(subreason, dict) else None
+    if not isinstance(runs, list) or len(runs) <= 1:
+        return False
+    return not any(
+        isinstance(run, dict)
+        and isinstance(run.get("navigationEndpoint"), dict)
+        and "signInEndpoint" in run["navigationEndpoint"]
+        for run in runs
+    )
+
+
+def motivo_da_recusa(resposta, video_id, cliente=None):
     """Por que a resposta nao serve (texto para o log), ou None se serve."""
     status = (resposta.get("playabilityStatus") or {})
     if status.get("status") != "OK":
-        return f"{status.get('status')}: {status.get('reason') or ''}".strip()
+        texto = f"{status.get('status')}: {status.get('reason') or ''}".strip()
+        if eh_bot_check(resposta, cliente):
+            return f"bot check ({texto})"
+        return texto
     detalhes = resposta.get("videoDetails") or {}
     if detalhes.get("videoId") != video_id:
         return f"resposta de outro video ({detalhes.get('videoId')})"
@@ -371,6 +452,44 @@ def montar_info(resposta, formato, user_agent, pot, disponivel_em=None):
     }
 
 
+class CacheDeClientes:
+    """Clientes que ja deram certo, por (video, codec): o LruCache(50) do SnapTube (o.C8108ve0).
+
+    Como no sites/a.java, o cliente vencedor vai para a frente da ordem na proxima tentativa; o
+    resto da ordem continua igual, entao se ele falhar o proximo assume.
+    """
+
+    def __init__(self, tamanho=50):
+        self._tamanho = tamanho
+        self._vencedores = OrderedDict()
+        self._trava = threading.Lock()
+
+    def lembrar(self, chave, nome):
+        with self._trava:
+            self._vencedores.pop(chave, None)
+            self._vencedores[chave] = nome
+            while len(self._vencedores) > self._tamanho:
+                self._vencedores.popitem(last=False)
+
+    def preferido(self, chave):
+        with self._trava:
+            return self._vencedores.get(chave)
+
+    def limpar(self):
+        with self._trava:
+            self._vencedores.clear()
+
+
+CACHE_DE_CLIENTES = CacheDeClientes()
+
+
+def ordenar_com_preferido(ordem, preferido):
+    """Poe o cliente que ja funcionou para este video na frente; o resto fica igual."""
+    if preferido and preferido in ordem:
+        return [preferido] + [nome for nome in ordem if nome != preferido]
+    return list(ordem)
+
+
 def _postar(url, corpo, cabecalhos, contexto_ssl=None):
     pedido = urllib.request.Request(url, data=json.dumps(corpo).encode("utf-8"), headers=cabecalhos, method="POST")
     with urllib.request.urlopen(pedido, timeout=_TEMPO_LIMITE, context=contexto_ssl) as resposta:
@@ -395,21 +514,27 @@ def _prazo(resposta, video_id, nome, prazo_do_anuncio):
         return None, f"calculo da espera do anuncio falhou ({type(e).__name__}: {e})"
 
 
-def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl=None, prazo_do_anuncio=None):
+def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl=None, prazo_do_anuncio=None,
+                cache=None):
     """Tenta os clientes de ordem_dos_clientes ate um devolver o audio com URL pronta.
 
     [prazo_do_anuncio](resposta, video_id, cliente) -> timestamp: o
     _get_available_at_timestamp do extrator do yt-dlp; vai como available_at no formato.
+    [cache] (CacheDeClientes) poe o cliente que ja funcionou neste video/codec na frente. Sem
+    ele (o padrao) a tentativa e sempre pela ordem pura, o que mantem as funcoes testaveis.
     Devolve a info para o process_ie_result, ou None (motivo de cada cliente no log de debug).
     """
     if not video_id or not clientes:
         return None
     credencial = credencial or {}
     postar = postar or (lambda url, corpo, cab: _postar(url, corpo, cab, contexto_ssl))
+    chave_do_cache = (video_id, codec)
     ordem = ordem_dos_clientes(clientes, credencial)
+    ordem = ordenar_com_preferido(ordem, cache.preferido(chave_do_cache) if cache else None)
     ChaquopyLogger.debug(
         f"Caminho rapido {video_id}: clientes {ordem}, gvs={resumo_do_token(credencial.get('po_token_gvs'))}, "
-        f"player={resumo_do_token(credencial.get('po_token_player'))}", category="NETWORK")
+        f"player={resumo_do_token(credencial.get('po_token_player'))}, "
+        f"android={resumo_do_token(credencial.get('po_token_android'))}", category="NETWORK")
     for nome in ordem:
         cfg = clientes[nome]
         try:
@@ -418,7 +543,8 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
         except Exception as e:
             ChaquopyLogger.debug(f"Caminho rapido {nome}: pedido falhou ({type(e).__name__}: {e})", category="NETWORK")
             continue
-        motivo = motivo_da_recusa(resposta if isinstance(resposta, dict) else {}, video_id)
+        motivo = motivo_da_recusa(
+            resposta if isinstance(resposta, dict) else {}, video_id, _nome_do_cliente(cfg))
         if motivo:
             ChaquopyLogger.debug(f"Caminho rapido {nome}: {motivo}", category="NETWORK")
             continue
@@ -438,6 +564,8 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
         except Exception as e:
             ChaquopyLogger.debug(f"Caminho rapido {nome}: resposta estranha ({e})", category="NETWORK")
             continue
+        if cache:
+            cache.lembrar(chave_do_cache, nome)
         ChaquopyLogger.info(
             f"Caminho rapido: {nome} deu o formato {formato['itag']} (pot={'sim' if _pot_para(cfg, credencial) else 'nao'}, "
             f"player={'sim' if _usa_token_de_player(cfg, credencial) else 'nao'}; {resumo_dos_formatos(resposta)})",
@@ -446,12 +574,21 @@ def buscar_info(video_id, credencial, clientes, codec, postar=None, contexto_ssl
     return None
 
 
+def _para_yt_dlp(token):
+    """O yt-dlp valida o po_token do extractor_args em base64 url-safe: sem padding da
+    binascii.Error e o token e ignorado. O token de integridade sai do Kotlin sem padding (Base64 11)."""
+    if not token:
+        return token
+    return token + "=" * (-len(token) % 4)
+
+
 def argumentos_do_extrator(credencial, clientes):
     """extractor_args para a volta ao yt-dlp: {"youtube": {"po_token": [...], "visitor_data": [...]}}.
 
-    Formato documentado do yt-dlp: "CLIENTE.CONTEXTO+TOKEN". Token so para cliente WebPO cuja
-    politica o pede (o yt-dlp usa o token do config sempre que o acha, mesmo onde nao pede).
-    Nunca player_client: quem escolhe o cliente continua sendo o yt-dlp (ver CLAUDE.md).
+    Formato documentado do yt-dlp: "CLIENTE.CONTEXTO+TOKEN". Token so para cliente cuja politica o
+    pede: GVS nos WebPO (o token de GVS e WebPO), player WebPO nos WebPO e integridade Android nos
+    clientes de app (o yt-dlp o usa como player token do cliente). Nunca player_client: quem
+    escolhe o cliente continua sendo o yt-dlp (ver CLAUDE.md).
     """
     if not credencial:
         return {}
@@ -460,9 +597,9 @@ def argumentos_do_extrator(credencial, clientes):
         if nome.startswith("_") or not isinstance(cfg, dict):
             continue
         if _pot_para(cfg, credencial):
-            tokens.append(f"{nome}.gvs+{credencial['po_token_gvs']}")
+            tokens.append(f"{nome}.gvs+{_para_yt_dlp(credencial['po_token_gvs'])}")
         if _usa_token_de_player(cfg, credencial):
-            tokens.append(f"{nome}.player+{credencial['po_token_player']}")
+            tokens.append(f"{nome}.player+{_para_yt_dlp(_token_de_player(cfg, credencial))}")
     argumentos = {}
     if tokens:
         argumentos["po_token"] = tokens

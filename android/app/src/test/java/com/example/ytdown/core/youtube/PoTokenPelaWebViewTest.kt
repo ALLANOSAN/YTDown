@@ -35,6 +35,8 @@ class PoTokenPelaWebViewTest {
     private class MontadorFalso(
         private val atrasoMs: Long,
         private val minters: ArrayDeque<MinterFalso>,
+        private val integridade: String? = null,
+        private val falhaDeIntegridade: Boolean = false,
     ) : MontadorDeSessao {
         val criados = mutableListOf<MinterFalso>()
 
@@ -44,6 +46,11 @@ class PoTokenPelaWebViewTest {
         }
 
         override suspend fun visitorData(): String = "VD"
+
+        override suspend fun tokenDeIntegridade(visitorData: String): String? {
+            if (falhaDeIntegridade) throw IllegalStateException("getPoIntegrityToken fora")
+            return integridade
+        }
     }
 
     private fun TestScope.fornecedor(montador: MontadorDeSessao) =
@@ -107,6 +114,52 @@ class PoTokenPelaWebViewTest {
         assertNotNull(po.obter("videoA"))
         assertNull(po.obter("videoB"))
         assertTrue(minter.fechado)
+    }
+
+    @Test
+    fun `credencial leva o token de integridade Android do visitorData`() = runTest {
+        val montador = MontadorFalso(atrasoMs = 0, minters = ArrayDeque(listOf(MinterFalso())), integridade = "INTEGRIDADE123")
+        val po = fornecedor(montador)
+
+        val credencial = po.obter("videoA")!!
+
+        assertEquals("INTEGRIDADE123", credencial.poTokenIntegrity)
+        assertEquals("tok-VD", credencial.poTokenGvs)
+        assertEquals("tok-videoA", credencial.poTokenPlayer)
+    }
+
+    @Test
+    fun `falha do token de integridade nao derruba a credencial WebPO`() = runTest {
+        val minter = MinterFalso()
+        val montador = MontadorFalso(atrasoMs = 0, minters = ArrayDeque(listOf(minter)), falhaDeIntegridade = true)
+        val po = fornecedor(montador)
+
+        val credencial = po.obter("videoA")!!
+
+        assertNull(credencial.poTokenIntegrity)
+        assertEquals("tok-videoA", credencial.poTokenPlayer)
+        assertFalse("a sessão WebPO continua viva", minter.fechado)
+        assertEquals("tok-videoB", po.obter("videoB")?.poTokenPlayer)
+        assertEquals(1, montador.criados.size)
+    }
+
+    @Test
+    fun `token de integridade lento nao segura a credencial para sempre`() = runTest {
+        val minter = MinterFalso()
+        val montador = object : MontadorDeSessao {
+            override suspend fun criarMinter(): MinterDePoToken = minter
+            override suspend fun visitorData(): String = "VD"
+            override suspend fun tokenDeIntegridade(visitorData: String): String? =
+                CompletableDeferred<String>().await()
+        }
+        val po = fornecedor(montador)
+
+        val inicio = testScheduler.currentTime
+        val credencial = po.obter("videoA")!!
+
+        assertNull(credencial.poTokenIntegrity)
+        assertEquals("tok-videoA", credencial.poTokenPlayer)
+        assertEquals(PoTokenPelaWebView.TEMPO_DO_TOKEN_DE_INTEGRIDADE_MS, testScheduler.currentTime - inicio)
     }
 
     @Test

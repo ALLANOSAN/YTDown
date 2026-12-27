@@ -213,6 +213,16 @@ passed to Python as `credencial_json`. It is a *web* token: only clients in yt-d
 15 s budget per call (mutex wait excluded), 5 min pause after a failure. Not yet proven on the device —
 `PoTokenNoAparelhoTest` (androidTest, manual `am instrument`) is what checks that YouTube accepts it.
 
+**Android integrity token** (`core/youtube/IntegridadeAndroid.kt`): port of SnapTube's `o.C1836Ic`
+(`assets/youtube/getpo_precoded` POSTed to `getPoIntegrityToken`, `PotDescriptor` encrypted with AES-GCM and
+wrapped in a base64url `Container`), cached per visitorData by `GeradorDeIntegridadeAndroid` (TTL `time - 30 min`,
+floor 5 min, 5 min pause after a failure). `MontadorPelaWebView` attaches it as `po_token_android` outside the
+WebPO 15 s budget (own 8 s cap) and a failure there never drops the WebPO session. It is *not* WebPO: only app
+clients (`android`, `android_vr`, `ios`) use it as player token, and `innertube.py` sends WebPO tokens only to
+yt-dlp's `WEBPO_CLIENTS`. The same file detects localized bot-check reasons (`_MENSAGENS_DE_BOT_CHECK`) plus the
+`LOGIN_REQUIRED`/`errorScreen` heuristic for `CLIENTES_QUE_DETECTAM_BOT`, and remembers the winning client per
+(video, codec) in `CACHE_DE_CLIENTES` (LRU 50, wired in `_baixar_pelo_caminho_rapido`).
+
 **JS challenges on the WebView** (`motor_js.py`, `core/youtube/MotorJsDaWebView.kt`): yt-dlp's n/sig challenges
 run in a hidden, network-blocked WebView (V8 with JIT) instead of the bundled QuickJS (`libqjs_exe.so`, an
 interpreter). `motor_js` registers a subclass of the loaded yt-dlp's `EJSBaseJCP` with preference 1100 (deno is

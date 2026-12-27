@@ -46,11 +46,11 @@ data class DiagnosticoBusca(
 ) {
     companion object {
         fun de(json: JSONObject): DiagnosticoBusca = DiagnosticoBusca(
-            cliente = json.optString("cliente").ifEmpty { null },
+            cliente = json.optString("cliente").let { if (it == "null") null else it },
             tentados = json.optJSONArray("tentados")?.length() ?: 0,
             recusas = json.optJSONArray("recusas")?.length() ?: 0,
             botCheck = json.optBoolean("bot_check"),
-            botCheckMotivo = json.optString("bot_check_motivo").ifEmpty { null },
+            botCheckMotivo = json.optString("bot_check_motivo").let { if (it == "null") null else it },
         )
     }
 }

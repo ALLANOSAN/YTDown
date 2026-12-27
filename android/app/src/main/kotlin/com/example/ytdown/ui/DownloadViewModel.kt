@@ -199,7 +199,22 @@ class DownloadViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val item = downloadRepository.find(id) ?: return@launch
-                downloadRepository.persist(item.copy(title = newTitle, artist = newArtist, album = newAlbum))
+                val atualizado = item.copy(title = newTitle, artist = newArtist, album = newAlbum)
+                downloadRepository.persist(atualizado)
+                // O banco não é o arquivo: regrava as tags no caminho que o usuário ouve,
+                // inclusive SAF (content://), como faz SystemViewModel.editarFaixa.
+                val gravou = metadataManager.rewriteMetadata(
+                    path = FilePath(atualizado.exportedPath?.takeIf { it.isNotBlank() } ?: atualizado.outputPath),
+                    metadata = MediaMetadata(
+                        MediaTitle(atualizado.title),
+                        ArtistName(atualizado.artist.orEmpty()),
+                        AlbumName(atualizado.album.orEmpty()),
+                    ),
+                    artworkUrl = atualizado.albumArtPath?.takeIf { it.isNotBlank() } ?: atualizado.artistArtPath,
+                )
+                if (!gravou.isSuccess()) {
+                    LocalLogger.warning("Tags não regravadas em ${atualizado.title}", tag = TAG)
+                }
             } catch (e: Exception) {
                 observabilityService.trackError(TAG, "Error updating download metadata", e, mapOf("id" to id))
             }

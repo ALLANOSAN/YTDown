@@ -200,9 +200,9 @@ class DownloadViewModel @Inject constructor(
             try {
                 val item = downloadRepository.find(id) ?: return@launch
                 val atualizado = item.copy(title = newTitle, artist = newArtist, album = newAlbum)
-                downloadRepository.persist(atualizado)
-                // O banco não é o arquivo: regrava as tags no caminho que o usuário ouve,
-                // inclusive SAF (content://), como faz SystemViewModel.editarFaixa.
+                // O banco não é o arquivo: regrava as tags primeiro. Se falhar
+                // (.webm, .mkv que o Python não suporta), o banco continua como
+                // estava — o que o usuário vê é o que está no disco.
                 val gravou = metadataManager.rewriteMetadata(
                     path = FilePath(atualizado.exportedPath?.takeIf { it.isNotBlank() } ?: atualizado.outputPath),
                     metadata = MediaMetadata(
@@ -214,7 +214,9 @@ class DownloadViewModel @Inject constructor(
                 )
                 if (!gravou.isSuccess()) {
                     LocalLogger.warning("Tags não regravadas em ${atualizado.title}", tag = TAG)
+                    return@launch
                 }
+                downloadRepository.persist(atualizado)
             } catch (e: Exception) {
                 observabilityService.trackError(TAG, "Error updating download metadata", e, mapOf("id" to id))
             }

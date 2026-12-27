@@ -5,8 +5,9 @@ arquivos tinham ©ART certo e aART gravado vazio por um gravador antigo, e
 nada no app reescreve um arquivo cujo album ja esta certo. Player que agrupa
 por artista do album mostra o disco partido ou em "Desconhecido".
 
-O escritor atual tambem apagava o que existia: `str(artist)` gravava o texto
-"None" quando o artista vinha nulo e, com artista vazio, zerava ©ART e aART.
+O escritor antigo gravava o texto "None" quando o artista vinha nulo. Hoje
+None não mexe no arquivo e "" apaga o artista — o mesmo contrato de album e
+faixa (vazio apaga, nulo não mexe).
 """
 import json
 import os
@@ -82,14 +83,14 @@ class TestArtistaDoAlbumM4A(unittest.TestCase):
         self.assertEqual(audio["\xa9day"], ["2000"])
         self.assertEqual(audio["trkn"][0][0], 5)
 
-    def test_rewrite_com_artista_vazio_preserva_o_artista_que_existia(self):
-        self._gravar(**{"\xa9ART": ["Petra"], "aART": ["Petra"]})
+    def test_rewrite_com_artista_vazio_apaga_o_artista(self):
+        self._gravar(**{"©ART": ["Petra"], "aART": ["Petra"]})
 
         rewrite_file_metadata(self.audio, "Creed", "", "Beyond Belief")
 
         audio = MP4(self.audio)
-        self.assertEqual(audio["\xa9ART"], ["Petra"])
-        self.assertEqual(audio["aART"], ["Petra"])
+        self.assertNotIn("©ART", audio)
+        self.assertNotIn("aART", audio)
 
     def test_rewrite_com_artista_nulo_nao_grava_o_texto_None(self):
         rewrite_file_metadata(self.audio, "Creed", None, "Beyond Belief")
@@ -107,6 +108,18 @@ class TestArtistaDoAlbumMP3(unittest.TestCase):
         tags.add(TPE1(encoding=3, text="Oficina G3"))
         tags.add(TPE2(encoding=3, text=""))
         tags.save(self.audio, v2_version=3)
+
+    def test_rewrite_com_artista_vazio_apaga_o_artista(self):
+        tags = ID3(self.audio)
+        tags.add(TPE1(encoding=3, text="Oficina G3"))
+        tags.add(TPE2(encoding=3, text="Oficina G3"))
+        tags.save(self.audio, v2_version=3)
+
+        rewrite_file_metadata(self.audio, "Mais alto", "", "Outro Album")
+
+        tags = ID3(self.audio)
+        self.assertNotIn("TPE1", tags)
+        self.assertNotIn("TPE2", tags)
 
     def test_completa_TPE2_vazio_com_o_artista_da_faixa(self):
         payload = json.loads(completar_artista_do_album(self.audio))

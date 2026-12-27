@@ -149,6 +149,12 @@ jobs:
         run: ./gradlew assembleDebug
         working-directory: android
 
+      # Release com R8/minify nunca era compilado no CI; hoje passa localmente
+      # (3m22s) e assina com a chave de debug quando não ha chave de release.
+      - name: Build Release APK
+        run: ./gradlew assembleRelease
+        working-directory: android
+
       - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v6

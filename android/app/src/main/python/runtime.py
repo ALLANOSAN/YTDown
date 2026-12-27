@@ -176,7 +176,10 @@ def _extract_runtime_package_archive(package_url, temp_package_path, extract_dir
     elif package_url.endswith((".tar.gz", ".tgz")):
         with tarfile.open(temp_package_path, "r:gz") as tf:
             recusar_zip_slip(member.name for member in tf.getmembers())
-            tf.extractall(extract_dir)
+            # filter="data" recusa symlink/hardlink que saia da pasta de extracao
+            # (tarfile com filter; o aparelho e 3.14). A checa de nome nao vê o alvo
+            # do link, então o filtro é o que barra o escape por symlink.
+            tf.extractall(extract_dir, filter="data")
     else:
         raise Exception("Formato de pacote não suportado para atualização runtime")
 

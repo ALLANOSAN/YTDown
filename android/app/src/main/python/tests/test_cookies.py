@@ -83,6 +83,15 @@ class TestApplyCookiesFile(unittest.TestCase):
         self._write_cookies("SID=abc123; HSID=xyz; (formato errado de outra extensao)\n")
         self.assertNotIn("cookiefile", self._aplicar())
 
+    def test_copia_de_cookies_quebrada_nao_vaza_temp(self):
+        path = self._write_cookies()
+        with mock.patch.object(helpers.shutil, "copyfile", side_effect=OSError("disco cheio")):
+            opts = self._aplicar()
+        self.assertNotIn("cookiefile", opts)
+        sobras = [f for f in os.listdir(self.tmpdir) if f.startswith("ytdown_cookies_")]
+        self.assertEqual(sobras, [], f"copia temporaria sem apagar: {sobras}")
+        self.assertTrue(os.path.exists(path), "o cookies importado não pode ser tocado")
+
     def test_download_opts_recebe_cookiefile(self):
         """download_video deve propagar o cookiefile nas ydl_opts."""
         path = self._write_cookies()

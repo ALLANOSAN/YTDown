@@ -98,6 +98,35 @@ class TestArtistaDoAlbumM4A(unittest.TestCase):
         audio = MP4(self.audio)
         self.assertNotIn(["None"], [audio.get("\xa9ART"), audio.get("aART")])
 
+    def test_rewrite_com_artista_nulo_preserva_aART(self):
+        self._gravar(**{"©ART": ["Petra"], "aART": ["Outro Album"]})
+
+        rewrite_file_metadata(self.audio, "Novo Titulo", None, "Novo Album")
+
+        audio = MP4(self.audio)
+        self.assertEqual(audio["©ART"], ["Petra"], "©ART nao pode ser reescrito com o artista da faixa")
+        self.assertEqual(audio["aART"], ["Outro Album"], "aART é do álbum, não do artista da faixa")
+
+    def test_rewrite_com_artista_nulo_nao_cria_aART(self):
+        self._gravar(**{"©ART": ["Petra"]})
+
+        rewrite_file_metadata(self.audio, "Novo Titulo", None, "Novo Album")
+
+        audio = MP4(self.audio)
+        self.assertEqual(audio["©ART"], ["Petra"])
+        self.assertNotIn("aART", audio, "None não preenche aART a partir de ©ART")
+
+    def test_rewrite_com_artista_nulo_preserva_aART_sem_copart(self):
+        # Bug: só aART, sem ©ART — o código antigo calculava o artista efetivo
+        # como vazio e apagava o aART do álbum.
+        self._gravar(**{"aART": ["Outro Album"]})
+
+        rewrite_file_metadata(self.audio, "Novo Titulo", None, "Novo Album")
+
+        audio = MP4(self.audio)
+        self.assertEqual(audio["aART"], ["Outro Album"])
+        self.assertNotIn("©ART", audio)
+
 
 class TestArtistaDoAlbumMP3(unittest.TestCase):
     def setUp(self):
@@ -128,6 +157,18 @@ class TestArtistaDoAlbumMP3(unittest.TestCase):
         tags = ID3(self.audio)
         self.assertEqual(str(tags["TPE2"]), "Oficina G3")
         self.assertEqual(str(tags["TIT2"]), "Mais alto")
+
+    def test_rewrite_com_artista_nulo_preserva_TPE2(self):
+        tags = ID3(self.audio)
+        tags.add(TPE1(encoding=3, text="Oficina G3"))
+        tags.add(TPE2(encoding=3, text="Album Original"))
+        tags.save(self.audio, v2_version=3)
+
+        rewrite_file_metadata(self.audio, "Novo Titulo", None, "Novo Album")
+
+        tags = ID3(self.audio)
+        self.assertEqual(str(tags["TPE1"]), "Oficina G3")
+        self.assertEqual(str(tags["TPE2"]), "Album Original", "TPE2 não pode cair para o TPE1")
 
 
 if __name__ == "__main__":

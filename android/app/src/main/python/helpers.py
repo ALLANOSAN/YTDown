@@ -328,11 +328,19 @@ def _apply_cookies_file(ydl_opts, app_files_dir):
     # propria por chamada. Uma copia por thread nao bastava: as 8 sondagens de check_availability
     # rodavam na mesma thread e compartilhavam o arquivo, e a ultima gravacao truncava o jar
     # que as outras ainda liam (lote inteiro falhando).
+    copia = None
     try:
         fd, copia = tempfile.mkstemp(prefix="ytdown_cookies_", suffix=".txt")
         os.close(fd)
         shutil.copyfile(cookies_path, copia)
     except OSError:
+        # copyfile falhou com a copia ja criada: apagar, senao o arquivo vaza
+        # em /tmp com o jar de cookies da conta.
+        if copia:
+            try:
+                os.unlink(copia)
+            except OSError:
+                pass
         return None
     ydl_opts["cookiefile"] = copia
     return copia

@@ -83,6 +83,30 @@ class TestMetadataInjection(unittest.TestCase):
         self.assertEqual(str(tags["TALB"]), "L")
         self.assertEqual(str(tags["TPE1"]), "A")
 
+    def test_formato_sem_gravador_nao_e_falha_fatal(self):
+        """mkv/opus/ogg/flac/wav: o download terminou e o arquivo foi tocado já.
+
+        Retornar success=false marcava um download concluído como failed no
+        DownloadEngine (24/12/2026). Aqui só se declara que a tag não foi
+        reescrita, não que a tarefa falhou.
+        """
+        import tempfile
+
+        from metadata import _NAO_SUPORTADO
+
+        with tempfile.TemporaryDirectory() as dir:
+            for nome in ("faixa.mkv", "faixa.opus", "faixa.ogg", "faixa.flac", "faixa.wav"):
+                caminho = os.path.join(dir, nome)
+                with open(caminho, "wb") as f:
+                    f.write(b"nao e um audio real")
+                resultado = json.loads(rewrite_file_metadata(caminho, "T", "A", "L"))
+                self.assertTrue(resultado["success"], f"{nome}: {resultado}")
+                self.assertTrue(resultado["skipped"], f"{nome}: {resultado}")
+                self.assertFalse(resultado["tags_injected"], f"{nome}: {resultado}")
+                with open(caminho, "rb") as f:
+                    self.assertEqual(f.read(), b"nao e um audio real", f"{nome}: arquivo foi tocado")
+        self.assertEqual(_NAO_SUPORTADO["skipped"], True)
+
     def test_embed_capa_extensao_maiuscula(self):
         from mutagen.id3 import ID3
 

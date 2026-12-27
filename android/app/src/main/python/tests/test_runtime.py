@@ -73,6 +73,32 @@ class TestZipSlipRuntime(unittest.TestCase):
             _extract_runtime_package_archive(pkg, pkg, extract, _is_safe_path)
             self.assertTrue(os.path.exists(os.path.join(extract, "yt_dlp", "__init__.py")))
 
+    def test_extrair_tar_com_symlink_para_fora_recusa(self):
+        # O checa de nome não vê o alvo do link: um symlink dentro do tar apontando
+        # para fora da pasta de extracao nunca passaria em "Zip Slip".
+        import io
+        import tarfile
+
+        from runtime import _extract_runtime_package_archive, _is_safe_path
+
+        with tempfile.TemporaryDirectory() as base:
+            extract = os.path.join(base, "extract")
+            os.makedirs(extract)
+            pkg = os.path.join(base, "pkg.tar.gz")
+            with tarfile.open(pkg, "w:gz") as tf:
+                info = tarfile.TarInfo("yt_dlp/__init__.py")
+                info.size = 1
+                tf.addfile(info, io.BytesIO(b"x"))
+                link = tarfile.TarInfo("yt_dlp/para_fora")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "../../evil.txt"
+                tf.addfile(link)
+
+            with self.assertRaises(Exception) as ctx:
+                _extract_runtime_package_archive(pkg, pkg, extract, _is_safe_path)
+            self.assertIn("outside", str(ctx.exception).lower())
+            self.assertFalse(os.path.exists(os.path.join(base, "evil.txt")))
+
 
 class TestVersionLogic(unittest.TestCase):
     def test_version_tuple_extrai_numeros(self):

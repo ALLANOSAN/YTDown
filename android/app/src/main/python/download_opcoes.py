@@ -85,6 +85,7 @@ def _build_audio_download_options(ydl_opts, selected_format, quality, has_ffmpeg
     if has_ffmpeg:
         ydl_opts.update({
             "format": _formato_de_audio(desired_codec),
+            "outtmpl": output_path,
             "postprocessors": [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": desired_codec,

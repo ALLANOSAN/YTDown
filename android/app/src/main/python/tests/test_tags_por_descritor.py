@@ -191,11 +191,18 @@ class TestTagsPorDescritor(unittest.TestCase):
         self.assertFalse(resultado["success"])
         self.assertEqual(antes, self._bytes(mp3))
 
-    def test_formato_sem_suporte_falha_sem_excecao(self):
+    def test_formato_sem_gravador_nao_e_falha_fatal(self):
+        # Mesmo contrato do caminho com copia: o arquivo já baixou, então o
+        # formato sem gravador é "pulei as tags", não "download falhou".
         txt = os.path.join(self.dir, "x.txt")
         with open(txt, "wb") as f:
             f.write(b"nada")
-        self.assertFalse(self._gravar_pelo_descritor(txt, "T", "A", "L")["success"])
+        resultado = self._gravar_pelo_descritor(txt, "T", "A", "L")
+        self.assertTrue(resultado["success"], resultado)
+        self.assertTrue(resultado["skipped"], resultado)
+        self.assertFalse(resultado["tags_injected"], resultado)
+        with open(txt, "rb") as f:
+            self.assertEqual(f.read(), b"nada")
 
 
 if __name__ == "__main__":

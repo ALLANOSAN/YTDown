@@ -29,6 +29,12 @@ class TestBuildDownloadOptions(unittest.TestCase):
         self.assertEqual(opts["outtmpl"], "/tmp/audio/track.m4a")
         self.assertIn("FFmpegExtractAudio", opts["postprocessors"][0]["key"])
 
+    def test_audio_ffmpeg_grava_outtmpl_quando_opts_nao_tem(self):
+        # Sem outtmpl o yt-dlp escrevia o nome padrao e o FFmpegExtractAudio
+        # converte esse arquivo: o resultado caía em outro caminho que o worker não conhece.
+        opts, path = _build_download_options({}, "audio", "m4a", "192", True, "/tmp/audio/track.m4a")
+        self.assertEqual(opts["outtmpl"], "/tmp/audio/track.m4a")
+
 
 if __name__ == "__main__":
     unittest.main()

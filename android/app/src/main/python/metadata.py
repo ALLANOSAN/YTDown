@@ -8,7 +8,15 @@ from helpers import (
     _guess_image_mime,
 )
 
-_NAO_SUPORTADO = {"success": False, "error": "Formato não suportado"}
+# mkv/opus/ogg/flac/wav já baixaram com as tags nativas intactas; este
+# gravador só escreve mp3/m4a. Marcar isso como falha derrubava um download
+# que de fato terminou (DownloadEngine trata success=false como item failed).
+_NAO_SUPORTADO = {
+    "success": True,
+    "tags_injected": False,
+    "skipped": True,
+    "motivo": "Formato sem gravação de tags no Python (só mp3/m4a); arquivo mantido como veio",
+}
 _CAMPOS = ("title", "artist", "album", "track_number", "disc_number", "year")
 
 
@@ -83,18 +91,20 @@ def _write_mp3_id3_tags(
     # APIC/USLT ficam de fora: None é "não mexi", não "apague". Apagar destruía a
     # capa em todo rewrite sem artwork (Reparar Tags, renomear em lote).
     # TIT2/TALB também: str(None) gravava o literal "None" e success=true.
-    artista = _artista_efetivo(artist, str(tags.get("TPE1", "")))
-    for frame_id in ("TPE1", "TPE2", "COMM"):
-        tags.delall(frame_id)
+    # TPE2 é o artista do álbum: None não pode cair para o TPE1, senão o player
+    # agrupa a faixa pelo artista do álbum (não o artista da faixa).
+    if artist is not None:
+        artista = str(artist).strip()
+        for frame_id in ("TPE1", "TPE2"):
+            tags.delall(frame_id)
+            if artista:
+                tags.add(frame(frame_id, artista))
     if title is not None:
         tags.delall("TIT2")
         tags.add(frame("TIT2", str(title)))
     if album is not None:
         tags.delall("TALB")
         tags.add(frame("TALB", str(album)))
-    if artista:
-        tags.add(frame("TPE1", artista))
-        tags.add(frame("TPE2", artista))
     tags.add(frame("COMM", "YTDown", lang="por", desc="source"))
     if year:
         tags.add(frame("TDRC", str(year)))
@@ -142,17 +152,6 @@ def _remover_cabecalho_id3(filepath, fileobj=None):
 
 def _texto_da_tag(valor):
     return "" if valor is None else str(valor).strip()
-
-
-def _artista_efetivo(novo, existente):
-    """
-    Artista a gravar: None não mexe no arquivo; "" apaga (o mesmo contrato de
-    album e faixa: vazio é "apagar", nulo é "não mexi"). `str(None)` gravava
-    o texto "None".
-    """
-    if novo is None:
-        return (existente or "").strip()
-    return str(novo).strip()
 
 
 def _completar_mp4(filepath, fileobj, year, track_number, disc_number):
@@ -250,20 +249,23 @@ def _write_mp4_m4a_tags(
     # Sem fallback para MP4() vazio: o save() estourava "Missing filename or
     # fileobj argument" e escondia o erro real (arquivo inexistente, container).
     audio = mp4.MP4(_alvo(filepath, fileobj))
-    artista = _artista_efetivo(artist, ((audio.tags or {}).get("\xa9ART") or [""])[0])
 
-    # None = "não mexi" (não pop nem escreve); vazio apaga. str(None) gravava
-    # o literal "None".
     if title is not None:
         audio["©nam"] = [str(title)]
     if album is not None:
         audio["©alb"] = [str(album)]
-    if artista:
-        audio["©ART"] = [artista]
-        audio["aART"] = [artista]
-    else:
-        audio.pop("©ART", None)
-        audio.pop("aART", None)
+
+    # None = "não mexi" (não pop nem escreve); vazio apaga. str(None) gravava
+    # o literal "None". Sem isso, um rewrite sem artista reescrevia ©ART com o
+    # aART de outro álbum e podia apagar o aART que não vinha em ©ART.
+    if artist is not None:
+        artista = str(artist).strip()
+        if artista:
+            audio["©ART"] = [artista]
+            audio["aART"] = [artista]
+        else:
+            audio.pop("©ART", None)
+            audio.pop("aART", None)
     if year:
         audio["©day"] = [str(year)]
 

@@ -35,6 +35,10 @@ jobs:
       - name: Rodar suíte
         run: python -m pytest -q
 
+      # Guardas do smoke test (mock de adb, sem device); fora do testpaths do pytest.ini.
+      - name: Testes comuns do smoke
+        run: python -m pytest -q scripts/test_automation/test_common.py
+
   android:
     name: Lint, testes e APK
     runs-on: ubuntu-latest

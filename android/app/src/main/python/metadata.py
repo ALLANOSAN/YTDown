@@ -349,6 +349,10 @@ def embed_album_art(audio_path, cover_path):
         with open(cover_path, "rb") as f:
             image_data = f.read()
 
+        # O formato vem dos bytes, não da extensão: .jpg com dados PNG ainda é PNG.
+        png = image_data.startswith(b"\x89PNG\r\n\x1a\n")
+        mime = "image/png" if png else "image/jpeg"
+
         if audio_path.endswith(".mp3"):
             try:
                 audio = ID3(audio_path)
@@ -356,19 +360,18 @@ def embed_album_art(audio_path, cover_path):
                 audio = ID3()
             # Tira todas as capas anteriores para o arquivo não crescer a cada embed.
             audio.delall("APIC")
-            audio.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=image_data))
+            audio.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=image_data))
             audio.save(audio_path)
         elif audio_path.endswith(".m4a"):
             audio = MP4(audio_path)
-            jpeg = cover_path.lower().endswith((".jpg", ".jpeg"))
-            fmt = MP4Cover.FORMAT_JPEG if jpeg else MP4Cover.FORMAT_PNG
+            fmt = MP4Cover.FORMAT_PNG if png else MP4Cover.FORMAT_JPEG
             audio["covr"] = [MP4Cover(image_data, imageformat=fmt)]
             audio.save()
         elif audio_path.endswith(".flac"):
             audio = FLAC(audio_path)
             audio.clear_pictures()
             pic = Picture()
-            pic.type, pic.mime, pic.data = 3, "image/jpeg", image_data
+            pic.type, pic.mime, pic.data = 3, mime, image_data
             audio.add_picture(pic)
             audio.save()
         else:

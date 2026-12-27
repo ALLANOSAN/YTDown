@@ -216,9 +216,23 @@ def _install_yt_dlp_package(app_files_dir, package_url, expected_sha256=None):
         if not source_pkg_dir:
             raise Exception("Pacote de atualização inválido: diretório yt_dlp não encontrado")
 
-        if os.path.isdir(runtime_pkg):
-            shutil.rmtree(runtime_pkg)
-        shutil.copytree(source_pkg_dir, runtime_pkg)
+        pkg_novo = runtime_pkg + ".novo"
+        pkg_antigo = runtime_pkg + ".antigo"
+        try:
+            if os.path.isdir(pkg_novo):
+                shutil.rmtree(pkg_novo)
+            shutil.copytree(source_pkg_dir, pkg_novo)
+            if os.path.isdir(runtime_pkg):
+                os.rename(runtime_pkg, pkg_antigo)
+            os.rename(pkg_novo, runtime_pkg)
+        except Exception:
+            if os.path.isdir(runtime_pkg):
+                shutil.rmtree(runtime_pkg)
+            if os.path.isdir(pkg_antigo):
+                os.rename(pkg_antigo, runtime_pkg)
+            raise
+        if os.path.isdir(pkg_antigo):
+            shutil.rmtree(pkg_antigo)
     finally:
         if os.path.exists(temp_package_path):
             os.remove(temp_package_path)

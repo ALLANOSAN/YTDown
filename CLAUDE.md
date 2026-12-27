@@ -49,24 +49,24 @@ resolves to `com.example.ytdown.native.MainActivity`, which does not exist.
 
 The ADB scripts in `scripts/test_automation/` already handle both sides:
 `common.resolve_package()` prefers the installed `.native` variant and `common.start_app_activity()`
-forces the absolute name. `test_common.py` (10 tests, pure `unittest`, no device needed) locks that
+forces the absolute name. `test_common.py` (23 tests, pure `unittest`, no device needed) locks that
 down — run it after touching `common.py`.
 
 ## Tests
 
-**Python** — 211 tests across 21 files. No pytest config and no `tests/__init__.py`, so discovery
-fails — run files individually from the python source dir:
+**Python** — 255 tests across 23 files. `tests/__init__.py` enables discovery from the python source
+dir:
 
 ```bash
 cd android/app/src/main/python
-PYTHONPATH=. python3 tests/test_runtime.py
-PYTHONPATH=. python3 tests/test_metadata.py -k test_id3_injection
+PYTHONPATH=. python3 -m unittest discover -s tests -t .
+PYTHONPATH=. python3 -m unittest discover -s tests -t . -k test_id3_injection
 ```
 
 `tests/test_playlist_network.py` hits YouTube for real and self-skips unless `YTDOWN_NETWORK_TESTS=1`
 is set. It exists to catch yt-dlp behaviour changes in `extract_flat`/`noplaylist` that mocks can't.
 
-**Kotlin** — 421 tests across 79 files; JUnit4 + Mockito + Robolectric, under
+**Kotlin** — 465 tests across 86 files; JUnit4 + Mockito + Robolectric, under
 `android/app/src/test/java/`:
 
 ```bash
@@ -137,8 +137,7 @@ and `runtime.py`.
 
 Metadata *lookup* is Kotlin-side, not Python: `MusicBrainzService` → `CoverArtArchiveService` /
 `LastfmService` → `FanArtTvService`, orchestrated by `MediaImportProcessor` (package
-`com.example.ytdown.core.media`, but the file sits at `ui/screens/MediaImportProcessor.kt` — see
-*Package vs. directory* below), which then calls Python (Mutagen) to write the tags. The old
+`com.example.ytdown.core.media`), which then calls Python (Mutagen) to write the tags. The old
 `enrich.py::search_metadata` path was removed — it only returned title/artist/album, with no track
 number, year, or cover-art IDs.
 
@@ -327,17 +326,13 @@ and stream-recreation order in `BassPlaybackEngine` when touching it (there is n
 
 ### Persistence
 
-One Room database: `AppDatabase` (`ytdown.db`) — downloads and library; explicit `ALL_MIGRATIONS`
-plus `fallbackToDestructiveMigration()`. Schemas are exported to `app/schemas` and bundled into debug
-assets.
+One Room database: `AppDatabase` (`ytdown.db`) — downloads and library; explicit `ALL_MIGRATIONS`,
+no destructive fallback (`AppDatabaseMigrationsTest` fails the build if the chain doesn't reach
+`DB_VERSION`). Schemas are exported to `app/schemas` and bundled into debug assets.
 
 The library reads the `downloads` table. There used to be a `songs` table (`SongDao`) that was only
 ever written to; it was dropped in schema v5 (`MIGRATION_4_5`). `SongEntity` survives as a plain
 data class: the enrichment result that `LibrarySync.merge` copies onto the download row.
-
-(There used to be a second, `MetalDatabase`, for a metal-discovery feature. That whole feature —
-screens, ViewModels, repositories, the Paging 3 `RemoteMediator` and `metal_archives.py` — was removed
-on 2026-09-01 after its tab and route were deleted. Don't reintroduce references to it.)
 
 ### UI layering
 
@@ -374,25 +369,11 @@ logcat), not bare `Log.e`.
   `/scripts/*` + `!/scripts/test_automation/` (the negation only works because the parent pattern
   ends in `/*`, not `/`).
 
-### Package vs. directory
-
-Four files declare a package that does not match the directory they live in. Kotlin allows it, but
-`find`/`Read` on the package path fails and greps for the "expected" location come back empty:
-
-| File on disk | Declared package |
-|---|---|
-| `ui/screens/MediaImportProcessor.kt` | `core.media` |
-| `ui/screens/MetadataExtractor.kt` | `core.metadata` |
-| `ui/screens/SongEntity.kt` | `core.domain` |
-| `core/business/MusicBrainzRecording.kt` | `core.metadata.model` |
-
-Locate these by class name, not by path.
-
 ## Stale docs
 
 `.planning/codebase/*.md` and `.agent/ARCHITECTURE.md` are git-ignored local snapshots from 2026-05-09
-that **contradict the current code** — TESTING.md claims no tests exist (there are 632: 421 Kotlin +
-211 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
+that **contradict the current code** — TESTING.md claims no tests exist (there are 720: 465 Kotlin +
+255 Python). Do not trust them; this file is the source of truth. `implementation_plan.md` (proposing
 a drop of Chaquopy for `youtubedl-android` + `jaudiotagger`, a migration that never started) was
 deleted for the same reason.
 

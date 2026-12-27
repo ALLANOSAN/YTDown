@@ -182,7 +182,10 @@ def _extract_runtime_package_archive(package_url, temp_package_path, extract_dir
 
 
 def _is_safe_path(base, target):
-    return os.path.abspath(os.path.join(base, target)).startswith(os.path.abspath(base))
+    base_abs = os.path.abspath(base)
+    alvo = os.path.abspath(os.path.join(base_abs, target))
+    # startswith(base) pega "../base2/x": o prefixo casa sem o separador.
+    return alvo == base_abs or alvo.startswith(base_abs + os.sep)
 
 
 def _install_yt_dlp_package(app_files_dir, package_url, expected_sha256=None):

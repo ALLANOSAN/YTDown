@@ -2,7 +2,7 @@ import json
 import unittest
 import os
 import shutil
-from metadata import _force_metadata_with_mutagen, read_file_metadata, rewrite_file_metadata
+from metadata import _force_metadata_with_mutagen, read_file_metadata, rewrite_file_metadata, embed_album_art
 from mutagen.id3 import ID3
 
 class TestMetadataInjection(unittest.TestCase):
@@ -73,6 +73,63 @@ class TestMetadataInjection(unittest.TestCase):
         _force_metadata_with_mutagen(self.test_file, "T", "A", "L")
         data = json.loads(read_file_metadata(self.test_file))
         self.assertFalse(data["has_artwork"])
+
+    def test_rewrite_sem_titulo_nao_grava_none(self):
+        """str(title)/str(album) gravava o literal "None" e success=true."""
+        self.assertTrue(json.loads(rewrite_file_metadata(self.test_file, "T", "A", "L")).get("success"))
+        self.assertTrue(json.loads(rewrite_file_metadata(self.test_file, None, None, None)).get("success"))
+        tags = ID3(self.test_file)
+        self.assertEqual(str(tags["TIT2"]), "T")
+        self.assertEqual(str(tags["TALB"]), "L")
+        self.assertEqual(str(tags["TPE1"]), "A")
+
+    def test_embed_capa_extensao_maiuscula(self):
+        from mutagen.id3 import ID3
+
+        caminho = os.path.abspath("TESTE_EMBED.MP3")
+        ID3().save(caminho)
+        cover = self._write_cover_file("cover_upper.jpg", b"UPPER")
+        try:
+            res = json.loads(embed_album_art(caminho, cover))
+            self.assertTrue(res.get("success"), f"falhou: {res}")
+            self.assertEqual(len(ID3(caminho).getall("APIC")), 1)
+        finally:
+            for p in (caminho, cover):
+                if os.path.exists(p):
+                    os.remove(p)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "precisa de ffmpeg para criar m4a")
+    def test_embed_capa_extensao_maiuscula_m4a(self):
+        from mutagen.mp4 import MP4
+
+        base = self._make_m4a("embed_upper.m4a")
+        caminho = base[:-5] + ".M4A"
+        os.replace(base, caminho)
+        cover = self._write_cover_file("cover_m4a_upper.jpg", b"UPPER")
+        try:
+            res = json.loads(embed_album_art(caminho, cover))
+            self.assertTrue(res.get("success"), f"falhou: {res}")
+            self.assertEqual(len(MP4(caminho).get("covr", [])), 1)
+        finally:
+            for p in (caminho, cover):
+                if os.path.exists(p):
+                    os.remove(p)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "precisa de ffmpeg para criar m4a")
+    def test_rewrite_sem_titulo_nao_grava_none_em_m4a(self):
+        from mutagen.mp4 import MP4
+
+        m4a = self._make_m4a("none_titulo.m4a")
+        try:
+            self.assertTrue(json.loads(rewrite_file_metadata(m4a, "T", "A", "L")).get("success"))
+            self.assertTrue(json.loads(rewrite_file_metadata(m4a, None, None, None)).get("success"))
+            audio = MP4(m4a)
+            self.assertEqual(audio["©nam"][0], "T", "title=None gravou o literal None")
+            self.assertEqual(audio["©alb"][0], "L")
+            self.assertEqual(audio["©ART"][0], "A")
+        finally:
+            if os.path.exists(m4a):
+                os.remove(m4a)
 
     def _write_cover_file(self, name, marker):
         path = os.path.abspath(name)

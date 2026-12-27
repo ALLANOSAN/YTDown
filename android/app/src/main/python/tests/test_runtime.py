@@ -6,6 +6,7 @@ update quando já atualizado, e integridade do meta json.
 import json
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -22,6 +23,55 @@ def _ultima(versao):
         "package_url": "https://example.com/yt_dlp.whl",
         "package_sha256": "abc123",
     }
+
+
+class TestZipSlipRuntime(unittest.TestCase):
+    def test_caminho_com_prefixo_completo_nao_e_seguro(self):
+        from runtime import _is_safe_path
+
+        base = "/tmp/ytdown_runtime_base"
+        self.assertTrue(_is_safe_path(base, "yt_dlp/__init__.py"))
+        self.assertFalse(_is_safe_path(base, "../base2/x"))
+        self.assertFalse(_is_safe_path(base, "/etc/passwd"))
+
+    def test_extrair_tar_com_traversal_recusa(self):
+        import io
+        import tarfile
+
+        from runtime import _extract_runtime_package_archive, _is_safe_path
+
+        with tempfile.TemporaryDirectory() as base:
+            extract = os.path.join(base, "extract")
+            os.makedirs(extract)
+            pkg = os.path.join(base, "pkg.tar.gz")
+            with tarfile.open(pkg, "w:gz") as tf:
+                for nome in ("yt_dlp/__init__.py", "../base2/evil.txt"):
+                    info = tarfile.TarInfo(nome)
+                    info.size = 1
+                    tf.addfile(info, io.BytesIO(b"x"))
+
+            with self.assertRaises(Exception) as ctx:
+                _extract_runtime_package_archive(pkg, pkg, extract, _is_safe_path)
+            self.assertIn("Zip Slip", str(ctx.exception))
+            self.assertFalse(os.path.exists(os.path.join(base, "base2", "evil.txt")))
+
+    def test_extrair_tar_normal_funciona(self):
+        import io
+        import tarfile
+
+        from runtime import _extract_runtime_package_archive, _is_safe_path
+
+        with tempfile.TemporaryDirectory() as base:
+            extract = os.path.join(base, "extract")
+            os.makedirs(extract)
+            pkg = os.path.join(base, "pkg.tar.gz")
+            with tarfile.open(pkg, "w:gz") as tf:
+                info = tarfile.TarInfo("yt_dlp/__init__.py")
+                info.size = 1
+                tf.addfile(info, io.BytesIO(b"x"))
+
+            _extract_runtime_package_archive(pkg, pkg, extract, _is_safe_path)
+            self.assertTrue(os.path.exists(os.path.join(extract, "yt_dlp", "__init__.py")))
 
 
 class TestVersionLogic(unittest.TestCase):

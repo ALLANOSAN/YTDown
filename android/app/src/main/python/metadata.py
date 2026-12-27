@@ -82,12 +82,16 @@ def _write_mp3_id3_tags(
 
     # APIC/USLT ficam de fora: None é "não mexi", não "apague". Apagar destruía a
     # capa em todo rewrite sem artwork (Reparar Tags, renomear em lote).
+    # TIT2/TALB também: str(None) gravava o literal "None" e success=true.
     artista = _artista_efetivo(artist, str(tags.get("TPE1", "")))
-    for frame_id in ("TIT2", "TPE1", "TALB", "TPE2", "COMM"):
+    for frame_id in ("TPE1", "TPE2", "COMM"):
         tags.delall(frame_id)
-
-    tags.add(frame("TIT2", str(title)))
-    tags.add(frame("TALB", str(album)))
+    if title is not None:
+        tags.delall("TIT2")
+        tags.add(frame("TIT2", str(title)))
+    if album is not None:
+        tags.delall("TALB")
+        tags.add(frame("TALB", str(album)))
     if artista:
         tags.add(frame("TPE1", artista))
         tags.add(frame("TPE2", artista))
@@ -142,10 +146,13 @@ def _texto_da_tag(valor):
 
 def _artista_efetivo(novo, existente):
     """
-    Artista a gravar: o novo, ou o que o arquivo ja tinha. `str(None)` gravava
-    "None" e artista vazio zerava ©ART e aART num rewrite parcial.
+    Artista a gravar: None não mexe no arquivo; "" apaga (o mesmo contrato de
+    album e faixa: vazio é "apagar", nulo é "não mexi"). `str(None)` gravava
+    o texto "None".
     """
-    return _texto_da_tag(novo) or (existente or "").strip()
+    if novo is None:
+        return (existente or "").strip()
+    return str(novo).strip()
 
 
 def _completar_mp4(filepath, fileobj, year, track_number, disc_number):
@@ -245,16 +252,18 @@ def _write_mp4_m4a_tags(
     audio = mp4.MP4(_alvo(filepath, fileobj))
     artista = _artista_efetivo(artist, ((audio.tags or {}).get("\xa9ART") or [""])[0])
 
-    # Limpa só o que é sempre reescrito. ©day, trkn, disk, ©lyr, covr e ©gen: None
-    # é "não mexi" — apagar destruía capa, ano, faixa e gênero em rewrite parcial.
-    for key in ("©nam", "©ART", "©alb", "aART"):
-        audio.pop(key, None)
-
-    audio["©nam"] = [str(title)]
-    audio["©alb"] = [str(album)]
+    # None = "não mexi" (não pop nem escreve); vazio apaga. str(None) gravava
+    # o literal "None".
+    if title is not None:
+        audio["©nam"] = [str(title)]
+    if album is not None:
+        audio["©alb"] = [str(album)]
     if artista:
         audio["©ART"] = [artista]
         audio["aART"] = [artista]
+    else:
+        audio.pop("©ART", None)
+        audio.pop("aART", None)
     if year:
         audio["©day"] = [str(year)]
 
@@ -352,8 +361,9 @@ def embed_album_art(audio_path, cover_path):
         # O formato vem dos bytes, não da extensão: .jpg com dados PNG ainda é PNG.
         png = image_data.startswith(b"\x89PNG\r\n\x1a\n")
         mime = "image/png" if png else "image/jpeg"
+        lower = audio_path.lower()
 
-        if audio_path.endswith(".mp3"):
+        if lower.endswith(".mp3"):
             try:
                 audio = ID3(audio_path)
             except Exception:
@@ -362,12 +372,12 @@ def embed_album_art(audio_path, cover_path):
             audio.delall("APIC")
             audio.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=image_data))
             audio.save(audio_path)
-        elif audio_path.endswith(".m4a"):
+        elif lower.endswith(".m4a"):
             audio = MP4(audio_path)
             fmt = MP4Cover.FORMAT_PNG if png else MP4Cover.FORMAT_JPEG
             audio["covr"] = [MP4Cover(image_data, imageformat=fmt)]
             audio.save()
-        elif audio_path.endswith(".flac"):
+        elif lower.endswith(".flac"):
             audio = FLAC(audio_path)
             audio.clear_pictures()
             pic = Picture()

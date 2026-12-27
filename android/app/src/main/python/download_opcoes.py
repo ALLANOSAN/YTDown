@@ -105,7 +105,7 @@ def _build_audio_download_options(ydl_opts, selected_format, quality, has_ffmpeg
     return ydl_opts, output_path
 
 
-def _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg):
+def _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg, output_path):
     desired_container = selected_format if selected_format in {"mp4", "mkv", "webm"} else "mp4"
     height = str(quality).replace("p", "")
     if not height.isdigit():
@@ -119,13 +119,15 @@ def _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg
         })
     else:
         ydl_opts["format"] = f"best[height<={height}][ext={desired_container}]/best[height<={height}]"
-    return ydl_opts, None
+    # O vídeo não tem conversão: o outtmpl já vem no ydl_opts e o output_path
+    # tem que voltar para o caller (antes devolvia None e ele gravava None).
+    return ydl_opts, output_path
 
 
 def _build_download_options(ydl_opts, format_type, selected_format, quality, has_ffmpeg, output_path):
     if format_type == "audio":
         return _build_audio_download_options(ydl_opts, selected_format, quality, has_ffmpeg, output_path)
-    return _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg)
+    return _build_video_download_options(ydl_opts, selected_format, quality, has_ffmpeg, output_path)
 
 
 def _pasta_de_cache(ydl_opts, app_files_dir):

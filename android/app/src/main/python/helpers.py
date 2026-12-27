@@ -9,6 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
+from logger import ChaquopyLogger
+
 _MAX_THUMBNAIL_BYTES = 6 * 1024 * 1024
 _USER_AGENT_DO_NAVEGADOR = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -53,7 +55,7 @@ def _com_novas_tentativas(acao, attempts, backoff_seconds, aviso):
             if attempt >= total_attempts or not _is_retryable_network_error(e):
                 raise
             delay = _retry_backoff_seconds(attempt, backoff_seconds)
-            print(f"⚠️ {aviso}, tentativa {attempt}/{total_attempts}: {str(e)}")
+            ChaquopyLogger.warning(f"⚠️ {aviso}, tentativa {attempt}/{total_attempts}: {str(e)}")
             if delay > 0:
                 time.sleep(delay)
 
@@ -234,7 +236,7 @@ def _looks_like_image(data):
 
 def _read_local_bytes(local_path):
     if not os.path.isfile(local_path):
-        print(f"⚠️ Arquivo de capa não encontrado: {local_path}")
+        ChaquopyLogger.warning(f"⚠️ Arquivo de capa não encontrado: {local_path}")
         return None
     try:
         file_size = os.path.getsize(local_path)

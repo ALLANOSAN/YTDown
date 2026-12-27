@@ -70,7 +70,10 @@ class FileSystemScannerService @Inject constructor(
         val orphans = findAudioFiles(dir).filter { it.absolutePath !in dbPaths }
         orphans.forEach { file ->
             onProgress("Adicionando: ${file.name}")
-            registerOrphan(file.absolutePath, file.nameWithoutExtension, file.extension, file.lastModified(), known)
+            registerOrphan(
+                file.absolutePath, file.nameWithoutExtension, file.extension,
+                file.lastModified(), known, file.length(),
+            )
         }
         return orphans.size
     }
@@ -90,7 +93,7 @@ class FileSystemScannerService @Inject constructor(
                 val name = doc.name ?: "Sem nome"
                 registerOrphan(
                     doc.uri.toString(), name.substringBeforeLast("."), name.substringAfterLast(".", "mp3"),
-                    doc.lastModified(), known,
+                    doc.lastModified(), known, doc.length(),
                 )
                 registered++
             }
@@ -118,15 +121,20 @@ class FileSystemScannerService @Inject constructor(
         nameWithoutExtension: String,
         extension: String,
         lastModified: Long,
-        known: MutableSet<Pair<String, Long>>
+        known: MutableSet<Pair<String, Long>>,
+        size: Long,
     ) {
         val title = MetadataUtils.cleanFilenameTitle(nameWithoutExtension)
+        // Uma chave só, caminho comum ou SAF: título + tamanho. Em SAF o tamanho vem do
+        // próprio DocumentFile (uma query no provedor; 0 quando ele não informa) e aí
+        // cai no mtime, que é o mesmo para o mesmo arquivo por dois caminhos e
+        // diferente entre álbuns. Sem nenhum dos dois não há o que comparar: registra e
+        // não dedupe — nunca deduplica só pelo título, que fundiria "Intro" de álbuns.
+        val chave = title.lowercase() to if (size > 0) size else lastModified
+        if ((size > 0 || lastModified > 0) && !known.add(chave)) return
+
         val meta = pythonMetadataBridge.readExistingMetadata(path)
             .takeIf { m -> listOf("title", "artist", "album").all { !m[it].isNullOrBlank() } }
-
-        // Só deduplica (mesmo título e tamanho) quando dá pra comparar o tamanho. Em SAF o
-        // critério caía para "mesmo título" e a segunda "Intro" de outro álbum sumia.
-        if (!path.startsWith("content://") && !known.add(title.lowercase() to File(path).length())) return
 
         // Registro rápido no banco (mostra na biblioteca imediatamente)
         val item = DownloadItemEntity(

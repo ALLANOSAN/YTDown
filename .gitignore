@@ -90,3 +90,6 @@ graphify-out
 sessão.txt
 docs/ANALISE_TECNICA_SNAPTUBE_7.71.0.md
 .claude/worktrees/
+
+# App desktop em Rust (local, fora do versionamento)
+/app pc/

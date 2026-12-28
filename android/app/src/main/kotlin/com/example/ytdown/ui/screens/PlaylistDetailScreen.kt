@@ -184,10 +184,14 @@ fun PlaylistDetailScreen(
             valorInicial = campo.valor(song),
             onDismiss = { edicao = null },
             onSave = { novo ->
-                when (campo) {
-                    CampoDaFaixa.NOME -> systemViewModel.updateTrackName(song, novo)
-                    CampoDaFaixa.ARTISTA -> systemViewModel.updateTrackArtist(song, novo)
-                    CampoDaFaixa.ALBUM -> systemViewModel.updateTrackAlbum(song, novo)
+                // Salvar sem mudar manda o mesmo valor; sem essa comparacao um campo
+                // vazio no banco virava "" e apagava a tag no arquivo (null = naoc mexo).
+                if (novo != campo.valor(song)) {
+                    when (campo) {
+                        CampoDaFaixa.NOME -> systemViewModel.updateTrackName(song, novo)
+                        CampoDaFaixa.ARTISTA -> systemViewModel.updateTrackArtist(song, novo)
+                        CampoDaFaixa.ALBUM -> systemViewModel.updateTrackAlbum(song, novo)
+                    }
                 }
                 edicao = null
             },

@@ -44,15 +44,15 @@ class MotorJsSerial(
         try {
             val ctx = contexto ?: fabrica().also { contexto = it }
             val fim = CountDownLatch(1)
-            val resposta = AtomicReference<Result<String?>>()
+            val resposta = AtomicReference<Resposta>()
             ctx.avaliar(ProtocoloDoMotorJs.embrulhar(script)) { r ->
-                if (resposta.compareAndSet(null, r)) fim.countDown()
+                if (resposta.compareAndSet(null, Resposta(r))) fim.countDown()
             }
             if (!fim.await(tempoLimiteMs, TimeUnit.MILLISECONDS)) {
                 descartar(ctx)
                 throw TimeoutException("JavaScript passou de ${tempoLimiteMs / 1000} s")
             }
-            val valor = resposta.get().getOrElse { e ->
+            val valor = resposta.get().resultado.getOrElse { e ->
                 descartar(ctx)
                 throw IllegalStateException("WebView falhou: ${e.message}", e)
             }
@@ -61,6 +61,9 @@ class MotorJsSerial(
             vez.release()
         }
     }
+
+    /** `Result` e value class: sem identidade estavel para o AtomicReference. */
+    private class Resposta(val resultado: Result<String?>)
 
     private fun descartar(ctx: ContextoJs) {
         contexto = null

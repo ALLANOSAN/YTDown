@@ -38,6 +38,9 @@ class DiscogsService internal constructor(
         BuildConfig.DISCOGS_CONSUMER_KEY.isNotBlank(),
     )
 
+    override fun podeConsultar(title: String, artist: String) =
+        chaveConfigurada && title.isNotBlank() && artist.isNotBlank()
+
     override suspend fun consultar(title: String, artist: String): BuscaDeGravacao {
         // Sem chave no build o plano B fica desligado, sem chamar a rede.
         if (!chaveConfigurada || title.isBlank() || artist.isBlank()) return BuscaDeGravacao.NaoEncontrada

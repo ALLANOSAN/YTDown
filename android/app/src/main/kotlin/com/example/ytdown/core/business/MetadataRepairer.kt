@@ -86,6 +86,7 @@ class MetadataRepairer @Inject constructor(
             var mbResult: MusicBrainzRecording? = null
             var veioPorRecusa = false
             var semFonte = false
+            var recusouSemAchado = false
             suspend fun consultar(tituloBusca: String, artistaBusca: String) =
                 lookup.consultar(tituloBusca, artistaBusca, duracao).also { busca ->
                     disjuntor.registrar(busca)
@@ -95,6 +96,7 @@ class MetadataRepairer @Inject constructor(
                             veioPorRecusa = busca.recusadoPeloMusicBrainz
                         }
                         BuscaDeGravacao.SemResposta -> semFonte = true
+                        BuscaDeGravacao.RecusadaSemAchado -> recusouSemAchado = true
                         BuscaDeGravacao.NaoEncontrada -> Unit
                     }
                 }
@@ -102,7 +104,8 @@ class MetadataRepairer @Inject constructor(
             // Artista errado não se corrige buscando com ele: o canal "David Carvalho" em faixas do
             // Fruto Sagrado voltava vazio para sempre, mas o título "Fruto Sagrado - ..." dizia quem era.
             var artistaCorrigido = false
-            if (consultar(tituloDaBusca, artista) is BuscaDeGravacao.NaoEncontrada) {
+            val primeira = consultar(tituloDaBusca, artista)
+            if (primeira is BuscaDeGravacao.NaoEncontrada || primeira is BuscaDeGravacao.RecusadaSemAchado) {
                 val doTitulo = MetadataUtils.guessArtistFromTitle(titulo)
                 if (doTitulo != null &&
                     MetadataUtils.normalizeForMatch(doTitulo) != MetadataUtils.normalizeForMatch(artista)
@@ -125,7 +128,8 @@ class MetadataRepairer @Inject constructor(
                 }
             }
 
-            if (semFonte) {
+            // Recusa sem achado tambem nao prova que a faixa nao existe: fica para a proxima rodada.
+            if (semFonte || (recusouSemAchado && mbResult == null)) {
                 // Silêncio não é "já estava completo": contar como pulado dizia "Nada a fazer".
                 LocalLogger.debug("Sem resposta do MusicBrainz: ${item.title}", tag = TAG)
                 semResposta++

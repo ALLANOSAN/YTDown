@@ -53,7 +53,8 @@ class ArtworkEnricher @Inject constructor(
                 val primeira = lookup.consultar(titulo, knownArtist)
                 disjuntor.registrar(primeira)
                 var mbResult = (primeira as? BuscaDeGravacao.Encontrada)?.gravacao
-                var semFonte = primeira is BuscaDeGravacao.SemResposta
+                var semFonte = primeira is BuscaDeGravacao.SemResposta ||
+                    primeira is BuscaDeGravacao.RecusadaSemAchado
 
                 // O artista do arquivo costuma divergir do MusicBrainz: a busca só por título recupera,
                 // mas só vale se o artista bater (normalizado) — homônimo traria a capa de outro disco.
@@ -67,13 +68,27 @@ class ArtworkEnricher @Inject constructor(
                         ) {
                             mbResult = porTitulo.gravacao
                         }
-                        BuscaDeGravacao.SemResposta -> semFonte = true
+                        BuscaDeGravacao.SemResposta, BuscaDeGravacao.RecusadaSemAchado -> semFonte = true
                         BuscaDeGravacao.NaoEncontrada -> Unit
                     }
                 }
 
                 // Servidor fora: seguir faixa por faixa gastaria ~15 s cada sem conferir nada.
                 if (semFonte) {
+                    // Faixa sem capa nenhuma: a busca alternativa (Last.fm) nao depende do MusicBrainz.
+                    // So a biblioteca muda; as tags ficam para quando houver fonte.
+                    if (item.albumArtPath == null) {
+                        val album = item.album?.trim().orEmpty()
+                        val chave = cache.chaveDaCapa(knownArtist, album, titulo)
+                        val caminho = cache.getCachedAlbumArt(chave)?.absolutePath
+                            ?: capas.capaAlternativa(knownArtist, album, titulo)
+                                ?.let { cache.saveToAlbumCache(chave, it).absolutePath }
+                        if (caminho != null) {
+                            biblioteca.atualizar(item.copy(albumArtPath = caminho))
+                            atualizados++
+                            continue
+                        }
+                    }
                     semResposta++
                     if (disjuntor.aberto) {
                         pendentes = items.size - indice - 1

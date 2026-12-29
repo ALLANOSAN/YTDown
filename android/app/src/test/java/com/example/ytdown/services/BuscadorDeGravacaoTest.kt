@@ -56,16 +56,44 @@ class BuscadorDeGravacaoTest {
     }
 
     /**
-     * Recusa + Discogs sem a faixa continua sem resposta: o MusicBrainz nao
-     * disse que a faixa nao existe, e o disjuntor do reparo precisa saber.
+     * Recusa + Discogs sem a faixa nao e "nao existe" nem "tudo fora do ar":
+     * o disjuntor do reparo nao deve contar.
      */
     @Test
-    fun `MusicBrainz recusou e Discogs nao achou continua sem resposta`() = runTest {
+    fun `MusicBrainz recusou e Discogs nao achou nao conta como fontes fora`() = runTest {
         val planoB = Fonte(BuscaDeGravacao.NaoEncontrada)
 
         val busca = BuscadorDeGravacao(Fonte(BuscaDeGravacao.SemResposta), planoB).consultar("X", "Y")
 
-        assertEquals(BuscaDeGravacao.SemResposta, busca)
+        assertEquals(BuscaDeGravacao.RecusadaSemAchado, busca)
         assertEquals(1, planoB.chamadas)
+    }
+
+    @Test
+    fun `sem plano B a recusa continua sem resposta`() = runTest {
+        val semChave = object : FonteDeGravacao {
+            override fun podeConsultar(title: String, artist: String) = false
+            override suspend fun consultar(title: String, artist: String) = BuscaDeGravacao.NaoEncontrada
+        }
+
+        val busca = BuscadorDeGravacao(Fonte(BuscaDeGravacao.SemResposta), semChave).consultar("X", "Y")
+
+        assertEquals(BuscaDeGravacao.SemResposta, busca)
+    }
+
+    @Test
+    fun `apos tres recusas o MusicBrainz descansa e volta depois`() = runTest {
+        var relogio = 0L
+        val principal = Fonte(BuscaDeGravacao.SemResposta)
+        val planoB = Fonte(BuscaDeGravacao.Encontrada(doDiscogs))
+        val buscador = BuscadorDeGravacao(principal, planoB) { relogio }
+
+        repeat(5) { buscador.consultar("X", "Y") }
+        assertEquals(3, principal.chamadas)
+        assertEquals(5, planoB.chamadas)
+
+        relogio = 5 * 60 * 1000L
+        buscador.consultar("X", "Y")
+        assertEquals(4, principal.chamadas)
     }
 }

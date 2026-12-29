@@ -172,4 +172,7 @@ sealed interface BuscaDeGravacao {
     ) : BuscaDeGravacao
     data object NaoEncontrada : BuscaDeGravacao
     data object SemResposta : BuscaDeGravacao
+
+    /** O MusicBrainz nao respondeu, mas o Discogs respondeu que nao tem: as fontes nao cairam. */
+    data object RecusadaSemAchado : BuscaDeGravacao
 }

@@ -11,6 +11,7 @@ import org.junit.Test
  * Downloads em paralelo, como o SnapTube: medido em 24/12, ele baixou as 10 faixas de um album em
  * ~12 s, varias ao mesmo tempo; o app baixava uma por vez (~4 s cada, ~40 s no total).
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ExecutorDeFilaTest {
 
     /** Fila falsa: reservar tira o proximo; conta quantos rodam juntos no pico. */

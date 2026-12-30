@@ -4,7 +4,12 @@ import com.example.ytdown.utils.MetadataUtils
 import org.json.JSONArray
 
 /** Album de origem de uma faixa segundo o Discogs. */
-data class AlbumDoDiscogs(val album: String, val artista: String, val ano: String?)
+data class AlbumDoDiscogs(
+    val album: String,
+    val artista: String,
+    val ano: String?,
+    val tipo: TipoDeLancamento = TipoDeLancamento.ALBUM,
+)
 
 /**
  * Escolhe, entre os masters do Discogs que contem a faixa, o album de origem.
@@ -15,9 +20,8 @@ data class AlbumDoDiscogs(val album: String, val artista: String, val ano: Strin
  */
 object SeletorDoDiscogs {
 
-    private val formatosRejeitados = setOf(
-        "compilation", "single", "ep", "vhs", "laserdisc", "dvd", "dvd-video", "blu-ray", "unofficial release",
-    )
+    /** Video e bootleg nunca entram, nem na escolha manual. */
+    private val formatosForaDeTudo = setOf("vhs", "laserdisc", "dvd", "dvd-video", "blu-ray", "unofficial release")
     private val aoVivoNoTitulo = Regex("""\b(live|ao vivo|en vivo|unplugged)\b""", RegexOption.IGNORE_CASE)
 
     /**
@@ -26,19 +30,41 @@ object SeletorDoDiscogs {
      */
     private val desambiguacao = Regex("""\s*(\(\d+\)|\*)$""")
 
+    /** Ordem da lista manual: estudio primeiro, coletanea por ultimo. */
+    private val ordem = listOf(
+        TipoDeLancamento.ALBUM, TipoDeLancamento.AO_VIVO, TipoDeLancamento.EP,
+        TipoDeLancamento.SINGLE, TipoDeLancamento.OUTRO, TipoDeLancamento.COLETANEA,
+    )
+
     fun escolher(masters: JSONArray, artista: String): AlbumDoDiscogs? = todos(masters, artista).firstOrNull()
 
-    /**
-     * Todos os albuns de origem possiveis, um por nome de album (a edicao mais
-     * antiga de cada), do mais antigo para o mais novo. Usado pela correcao
-     * manual de faixa, onde quem escolhe e o usuario.
-     */
+    /** So os albuns de estudio (origem da faixa), do mais antigo ao mais novo. */
     fun todos(masters: JSONArray, artista: String): List<AlbumDoDiscogs> =
-        candidatos(masters, artista)
+        opcoes(masters, artista).filter { it.tipo == TipoDeLancamento.ALBUM }
+
+    /**
+     * Tudo o que tem a faixa, um por nome de disco (a edicao mais antiga),
+     * para a escolha manual: ao vivo, EP, single e coletanea incluidos.
+     */
+    fun opcoes(resultados: JSONArray, artista: String): List<AlbumDoDiscogs> =
+        candidatos(resultados, artista)
             .groupBy { MetadataUtils.normalizeForMatch(it.album) }
             .values
-            .map { doAlbum -> doAlbum.minBy { it.ano?.toIntOrNull() ?: 9999 } }
-            .sortedBy { it.ano?.toIntOrNull() ?: 9999 }
+            .map { doDisco ->
+                // Uma edicao sem "Album" no formato nao rebaixa o disco inteiro.
+                val tipo = doDisco.map { it.tipo }.minBy { ordem.indexOf(it) }
+                doDisco.minBy { it.ano?.toIntOrNull() ?: 9999 }.copy(tipo = tipo)
+            }
+            .sortedWith(compareBy<AlbumDoDiscogs> { ordem.indexOf(it.tipo) }.thenBy { it.ano?.toIntOrNull() ?: 9999 })
+
+    private fun tipoDe(album: String, formatos: List<String>) = when {
+        "compilation" in formatos -> TipoDeLancamento.COLETANEA
+        "single" in formatos -> TipoDeLancamento.SINGLE
+        "ep" in formatos -> TipoDeLancamento.EP
+        aoVivoNoTitulo.containsMatchIn(album) -> TipoDeLancamento.AO_VIVO
+        "album" in formatos -> TipoDeLancamento.ALBUM
+        else -> TipoDeLancamento.OUTRO
+    }
 
     private fun candidatos(masters: JSONArray, artista: String): List<AlbumDoDiscogs> {
         val buscado = MetadataUtils.chaveDeArtista(artista)
@@ -53,12 +79,11 @@ object SeletorDoDiscogs {
                 val formatos = master.optJSONArray("format")
                     ?.let { f -> (0 until f.length()).map { f.optString(it).lowercase() } }
                     .orEmpty()
-                val ehAlbum = "album" in formatos && formatos.none { it in formatosRejeitados }
-                if (!ehAlbum || aoVivoNoTitulo.containsMatchIn(album)) return@mapNotNull null
+                if (formatos.any { it in formatosForaDeTudo }) return@mapNotNull null
                 if (MetadataUtils.chaveDeArtista(nome) != buscado) return@mapNotNull null
                 // org.json le `"year": null` como o texto "null".
                 val ano = master.optString("year").takeIf { it.isNotBlank() && it != "null" }
-                AlbumDoDiscogs(album = album, artista = nome, ano = ano)
+                AlbumDoDiscogs(album = album, artista = nome, ano = ano, tipo = tipoDe(album, formatos))
             }
         // chaveDeArtista ignora o "The" (o YouTube escreve "Beatles"), mas "The
         // Scorpions" de 1965 e outra banda: "Now!" foi parar no "Hello

@@ -36,8 +36,9 @@ class DiscogsServiceTest {
         assertEquals("1985", gravacao.year)
         assertEquals("On The Rocks", gravacao.title)
         assertEquals("Leviticus", gravacao.artist)
-        assertTrue(http.urls.single().contains("track=On+The+Rocks"))
-        assertTrue(http.urls.single().contains("type=master"))
+        assertEquals(2, http.urls.size)
+        assertTrue(http.urls[0].contains("track=On+The+Rocks"))
+        assertTrue(http.urls[0].contains("type=master"))
     }
 
     @Test
@@ -86,5 +87,42 @@ class DiscogsServiceTest {
 
         assertEquals(BuscaDeGravacao.NaoEncontrada, busca)
         assertEquals(0, http.urls.size)
+    }
+
+    /** Resposta real reduzida: "Indiferenca" so existe como release, sem master. */
+    private val oficina = object : MusicBrainzHttpClient {
+        override suspend fun get(url: String): HttpResponse {
+            val discos = if ("type=master" in url) {
+                listOf("Acústico" to "1999", "Acústico Ao Vivo - Olympia" to "2000")
+            } else {
+                listOf("Indiferença" to "1996")
+            }
+            val json = discos.joinToString { (nome, ano) ->
+                """{"title": "Oficina G3 - $nome", "year": "$ano", "format": ["CD", "Album"]}"""
+            }
+            return HttpResponse(200, """{"results": [$json]}""")
+        }
+    }
+
+    @Test
+    fun `release sem master entra mesmo havendo master`() = runTest {
+        val busca = DiscogsService(oficina, chaveConfigurada = true).consultar("Davi", "Oficina G3")
+
+        assertEquals("Indiferença", (busca as BuscaDeGravacao.Encontrada).gravacao.album)
+    }
+
+    @Test
+    fun `titulo ao vivo prefere o disco ao vivo`() = runTest {
+        val busca = DiscogsService(oficina, chaveConfigurada = true).consultar("Davi (Ao Vivo)", "Oficina G3")
+
+        assertEquals("Acústico Ao Vivo - Olympia", (busca as BuscaDeGravacao.Encontrada).gravacao.album)
+    }
+
+    @Test
+    fun `opcoes manuais incluem o ao vivo depois dos de estudio`() = runTest {
+        val opcoes = DiscogsService(oficina, chaveConfigurada = true).opcoes("Davi", "Oficina G3").orEmpty()
+
+        assertEquals(listOf("Indiferença", "Acústico", "Acústico Ao Vivo - Olympia"), opcoes.map { it.album })
+        assertEquals(TipoDeLancamento.AO_VIVO, opcoes.last().tipo)
     }
 }

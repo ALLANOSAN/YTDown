@@ -16,12 +16,15 @@ class FonteDeCandidatosMusicBrainz @Inject constructor(
     private val discogs: DiscogsService,
 ) : FonteDeCandidatos {
     override suspend fun candidatos(title: String, artist: String): List<CandidatoDeAlbum>? {
+        // As duas fontes sempre: um resultado so do MusicBrainz escondia o disco
+        // que existe apenas no Discogs.
         val doMusicBrainz = musicBrainz.buscarCandidatos(title, artist)
-        if (!doMusicBrainz.isNullOrEmpty()) return doMusicBrainz
         val titulo = MetadataUtils.tituloParaBusca(title)
-        val doDiscogs = discogs.albuns(titulo, artist)
-        return when {
-            !doDiscogs.isNullOrEmpty() -> doDiscogs.mapIndexed { i, album ->
+        val doDiscogs = discogs.opcoes(MetadataUtils.semMarcaDeAoVivo(titulo), artist)
+        val jaListados = doMusicBrainz.orEmpty().map { MetadataUtils.normalizeForMatch(it.album) }.toSet()
+        val extras = doDiscogs.orEmpty()
+            .filter { MetadataUtils.normalizeForMatch(it.album) !in jaListados }
+            .mapIndexed { i, album ->
                 CandidatoDeAlbum(
                     recordingId = "",
                     // Chave da lista na tela: precisa ser unica.
@@ -32,15 +35,14 @@ class FonteDeCandidatosMusicBrainz @Inject constructor(
                     artistaId = null,
                     album = album.album,
                     ano = album.ano,
-                    tipo = TipoDeLancamento.ALBUM,
-                    sugerido = i == 0,
+                    tipo = album.tipo,
+                    sugerido = i == 0 && doMusicBrainz.isNullOrEmpty(),
                     daDiscogs = true,
                 )
             }
-            // Nenhum dos dois respondeu: a tela pede para tentar de novo.
-            doMusicBrainz == null && doDiscogs == null -> null
-            else -> emptyList()
-        }
+        val todos = doMusicBrainz.orEmpty() + extras
+        // Nada achado e alguem nao respondeu: a tela pede para tentar de novo.
+        return if (todos.isEmpty() && doMusicBrainz == null && doDiscogs == null) null else todos
     }
 
     override suspend fun gravacao(candidato: CandidatoDeAlbum): MusicBrainzRecording =

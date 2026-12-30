@@ -16,6 +16,7 @@ import org.junit.Test
  * O tempo-limite conta só o trabalho de quem tem o lock: esperar a vez no mutex não é falha, e a
  * falha de um download não derruba a sessão que outro acabou de montar.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PoTokenPelaWebViewTest {
 
     private class MinterFalso(private val atrasoDeCunharMs: Long = 0) : MinterDePoToken {

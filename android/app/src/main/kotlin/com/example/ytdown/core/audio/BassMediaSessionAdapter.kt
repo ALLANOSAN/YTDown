@@ -1,5 +1,6 @@
 package com.example.ytdown.core.audio
 
+import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import android.util.Log
@@ -8,9 +9,12 @@ import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import com.example.ytdown.core.artwork.ArtworkMode
 import com.example.ytdown.core.artwork.ArtworkRotationController
+import com.example.ytdown.core.artwork.capa
+import com.example.ytdown.core.artwork.lerCapaEmbutida
 import com.example.ytdown.core.domain.DownloadItemEntity
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 import java.io.File
@@ -28,7 +32,8 @@ import javax.inject.Singleton
 class BassMediaSessionAdapter @Inject constructor(
     private val playbackController: PlaybackController,
     private val actionDispatcher: PlaybackActionDispatcherImpl,
-    private val rotationController: ArtworkRotationController
+    private val rotationController: ArtworkRotationController,
+    @param:ApplicationContext private val context: Context
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
 
     private var mediaItems = mutableListOf<MediaItem>()
@@ -60,13 +65,18 @@ class BassMediaSessionAdapter @Inject constructor(
                 lastTrackId = state.currentTrack?.id
                 lastIsPlaying = state.isPlaying
                 playWhenReady = state.isPlaying
-                if (artworkChanged) {
-                    lastArtworkPath = artworkPath
-                    updateCurrentArtwork(artworkPath)
-                }
                 state.currentTrack?.let { track ->
                     val idx = mediaItems.indexOfFirst { it.mediaId == track.id }
                     if (idx >= 0) currentIndex = idx
+                }
+                if (trackChanged || artworkChanged) {
+                    lastArtworkPath = artworkPath
+                    // Capa do album: a do proprio arquivo; o cache (artworkPath) e o plano B.
+                    val audio = state.currentTrack
+                        ?.takeIf { artworkPath == it.albumArtPath }
+                        ?.capa()?.audio
+                    val embutida = audio?.let { withContext(Dispatchers.IO) { lerCapaEmbutida(context, it) } }
+                    updateCurrentArtwork(artworkPath, embutida)
                 }
                 invalidateState()
             }
@@ -202,11 +212,15 @@ class BassMediaSessionAdapter @Inject constructor(
     }
 
     /** Troca o artwork do MediaItem atual para a tela de bloqueio e a Now Bar seguirem a rotação álbum↔banda. */
-    private fun updateCurrentArtwork(artworkPath: String?) {
+    private fun updateCurrentArtwork(artworkPath: String?, embutida: ByteArray?) {
         if (currentIndex !in mediaItems.indices) return
         val currentItem = mediaItems[currentIndex]
         val newMetadata = currentItem.mediaMetadata.buildUpon()
-        if (!artworkPath.isNullOrBlank()) {
+        newMetadata.setArtworkData(null, null)
+        if (embutida != null) {
+            newMetadata.setArtworkData(embutida, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            newMetadata.setArtworkUri(null)
+        } else if (!artworkPath.isNullOrBlank()) {
             try {
                 val isUri = artworkPath.startsWith("http") || artworkPath.startsWith("content://")
                 newMetadata.setArtworkUri(if (isUri) Uri.parse(artworkPath) else Uri.fromFile(File(artworkPath)))

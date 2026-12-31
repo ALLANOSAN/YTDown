@@ -1,5 +1,6 @@
 package com.example.ytdown.ui.screens
 
+import com.example.ytdown.core.artwork.capa
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,7 +59,7 @@ fun PlaylistDetailScreen(
                 it.status == "completed"
         }
     }
-    val artwork = groupItems.firstOrNull { !it.albumArtPath.isNullOrEmpty() }?.albumArtPath
+    val artwork = (groupItems.firstOrNull { !it.albumArtPath.isNullOrEmpty() } ?: groupItems.firstOrNull())?.capa()
 
     var showTrackMenu by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var trackForPlaylist by remember { mutableStateOf<DownloadItemEntity?>(null) }
@@ -120,7 +121,7 @@ fun PlaylistDetailScreen(
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Capa(song.albumArtPath, 56.dp)
+                        Capa(song.capa(), 56.dp)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2)

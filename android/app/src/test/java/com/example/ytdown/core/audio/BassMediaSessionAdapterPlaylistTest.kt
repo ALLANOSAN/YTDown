@@ -33,7 +33,7 @@ class BassMediaSessionAdapterPlaylistTest {
     private fun faixa(i: Int) = faixaConcluida(id = "faixa-$i", title = "Faixa $i", outputPath = "/tmp/faixa-$i.mp3")
 
     private val adaptador by lazy {
-        BassMediaSessionAdapter(controlador, despachante, ArtworkRotationController())
+        BassMediaSessionAdapter(controlador, despachante, ArtworkRotationController(), RuntimeEnvironment.getApplication())
     }
 
     @Test

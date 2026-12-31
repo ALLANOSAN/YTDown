@@ -210,7 +210,7 @@ class DownloadViewModel @Inject constructor(
                         atualizado.artist?.let { ArtistName(it) },
                         atualizado.album?.let { AlbumName(it) },
                     ),
-                    artworkUrl = atualizado.albumArtPath?.takeIf { it.isNotBlank() } ?: atualizado.artistArtPath,
+                    artworkUrl = atualizado.albumArtPath?.takeIf { it.isNotBlank() },
                 )
                 if (!gravou.isSuccess()) {
                     LocalLogger.warning("Tags não regravadas em ${atualizado.title}", tag = TAG)

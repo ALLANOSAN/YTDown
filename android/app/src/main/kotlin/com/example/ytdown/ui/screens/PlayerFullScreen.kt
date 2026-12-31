@@ -1,5 +1,6 @@
 package com.example.ytdown.ui.screens
 
+import com.example.ytdown.core.artwork.capa
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -52,8 +53,9 @@ fun PlayerFullScreen(
     }
 
     // O controller so alterna para ARTIST se a foto do artista (Fanart.tv) existe.
-    val currentArtwork = track.artistArtPath.takeIf { uiState.artworkMode == ArtworkMode.ARTIST && !it.isNullOrBlank() }
-        ?: track.albumArtPath
+    val currentArtwork: Any? = track.artistArtPath
+        .takeIf { uiState.artworkMode == ArtworkMode.ARTIST && !it.isNullOrBlank() && java.io.File(it).isFile }
+        ?: track.capa()
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
@@ -93,7 +95,7 @@ fun PlayerFullScreen(
                         .background(Color.DarkGray)
                 ) {
                     Crossfade(targetState = currentArtwork, label = "ArtworkTransition") { image ->
-                        if (!image.isNullOrEmpty()) {
+                        if (image != null) {
                             AsyncImage(
                                 model = image,
                                 contentDescription = null,

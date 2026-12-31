@@ -1,5 +1,6 @@
 package com.example.ytdown.ui.components
 
+import com.example.ytdown.core.artwork.capa
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -44,7 +45,8 @@ fun MiniPlayer(viewModel: PlaybackViewModel, onClick: () -> Unit) {
         }
     }
     val currentArtwork = remember(showArtistArt, track) {
-        if (showArtistArt && !track?.artistArtPath.isNullOrEmpty()) track.artistArtPath else track?.albumArtPath
+        val artista = track?.artistArtPath?.takeIf { showArtistArt && java.io.File(it).isFile }
+        artista ?: track?.capa()
     }
 
     if (track == null) return
@@ -67,7 +69,7 @@ fun MiniPlayer(viewModel: PlaybackViewModel, onClick: () -> Unit) {
         ) {
             Row(modifier = Modifier.padding(8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Crossfade(targetState = currentArtwork, animationSpec = tween(500), label = "MiniPlayerArtwork") { artwork ->
-                    if (!artwork.isNullOrEmpty()) {
+                    if (artwork != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current)
                                 .data(artwork)

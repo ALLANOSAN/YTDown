@@ -1,5 +1,6 @@
 package com.example.ytdown.ui.components
 
+import com.example.ytdown.core.artwork.capa
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -59,7 +60,7 @@ fun DownloadItemRow(
             }
 
             AsyncImage(
-                model = item.albumArtPath,
+                model = item.capa(),
                 contentDescription = null,
                 modifier = Modifier.size(60.dp).clip(RoundedCornerShape(12.dp)),
                 contentScale = ContentScale.Crop,

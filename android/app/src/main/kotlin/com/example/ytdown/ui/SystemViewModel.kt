@@ -134,7 +134,7 @@ class SystemViewModel @Inject constructor(
             val gravou = downloadMetadataManager.rewriteMetadata(
                 path = FilePath(song.exportedPath?.takeIf { it.isNotBlank() } ?: song.outputPath),
                 metadata = MediaMetadata(MediaTitle(song.title), song.artist?.let { ArtistName(it) }, song.album?.let { AlbumName(it) }),
-                artworkUrl = song.albumArtPath?.takeIf { it.isNotBlank() } ?: song.artistArtPath,
+                artworkUrl = song.albumArtPath?.takeIf { it.isNotBlank() },
             )
             if (!gravou.isSuccess()) {
                 LocalLogger.warning("Tags não regravadas em ${song.title}", tag = TAG)

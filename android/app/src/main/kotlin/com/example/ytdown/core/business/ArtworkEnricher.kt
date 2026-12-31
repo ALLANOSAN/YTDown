@@ -76,7 +76,7 @@ class ArtworkEnricher @Inject constructor(
                 // Servidor fora: seguir faixa por faixa gastaria ~15 s cada sem conferir nada.
                 if (semFonte) {
                     // Faixa sem capa nenhuma: a busca alternativa (Last.fm) nao depende do MusicBrainz.
-                    // So a biblioteca muda; as tags ficam para quando houver fonte.
+                    // Grava so a capa no arquivo: artista e album nulos nao mexem nas outras tags.
                     if (item.albumArtPath == null) {
                         val album = item.album?.trim().orEmpty()
                         val chave = cache.chaveDaCapa(knownArtist, album, titulo)
@@ -84,8 +84,18 @@ class ArtworkEnricher @Inject constructor(
                             ?: capas.capaAlternativa(knownArtist, album, titulo)
                                 ?.let { cache.saveToAlbumCache(chave, it).absolutePath }
                         if (caminho != null) {
-                            biblioteca.atualizar(item.copy(albumArtPath = caminho))
-                            atualizados++
+                            val gravouCapa = reescritor.reescrever(
+                                path = FilePath(targetPath),
+                                metadata = MediaMetadata(MediaTitle(titulo), null, null),
+                                exportedPath = targetPath.takeIf { it.startsWith("content://") },
+                                artworkUrl = caminho,
+                            ).isSuccess()
+                            if (gravouCapa) {
+                                biblioteca.atualizar(item.copy(albumArtPath = caminho))
+                                atualizados++
+                            } else {
+                                falhas++
+                            }
                             continue
                         }
                     }

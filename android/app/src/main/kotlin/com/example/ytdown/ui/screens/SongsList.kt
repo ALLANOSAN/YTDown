@@ -1,5 +1,6 @@
 package com.example.ytdown.ui.screens
 
+import com.example.ytdown.core.artwork.capa
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -236,7 +237,7 @@ private fun TituloDaSecao(texto: String, modifier: Modifier = Modifier.padding(b
 @Composable
 private fun RecentSongCard(song: DownloadItemEntity, onClick: () -> Unit) {
     Column(modifier = Modifier.width(100.dp).clickable { onClick() }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Capa(song.albumArtPath, 100.dp, canto = 12.dp)
+        Capa(song.capa(), 100.dp, canto = 12.dp)
         Spacer(modifier = Modifier.height(4.dp))
         Text(text = song.title, color = Color.White, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
     }

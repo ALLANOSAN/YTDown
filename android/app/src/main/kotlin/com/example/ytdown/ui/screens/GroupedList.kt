@@ -1,5 +1,6 @@
 package com.example.ytdown.ui.screens
 
+import com.example.ytdown.core.artwork.capa
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -44,22 +45,26 @@ fun GroupedList(
         itemsIndexed(items = keys, key = { _, it -> it }) { index, key ->
             StaggeredVerticalEntrance(index = index) {
                 val groupItems = groups[key] ?: emptyList()
-                val artwork = groupItems.firstNotNullOfOrNull { it.artistArtPath?.ifEmpty { null } }.takeIf { isArtistGroup }
-                    ?: groupItems.firstNotNullOfOrNull { it.albumArtPath?.ifEmpty { null } }
+                val fotoDoArtista = groupItems.firstNotNullOfOrNull { it.artistArtPath?.ifEmpty { null } }
+                    .takeIf { isArtistGroup }
+                val comCapa = groupItems.firstOrNull { !it.albumArtPath.isNullOrEmpty() } ?: groupItems.firstOrNull()
+                val artwork: Any? = fotoDoArtista?.takeIf { java.io.File(it).isFile } ?: comCapa?.capa()
+                // O dialogo de edicao recebe o caminho, como antes.
+                val foto = fotoDoArtista ?: comCapa?.albumArtPath
 
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(
                             onClick = { libraryViewModel.triggerHapticClick(); onNavigate(key) },
-                            onLongClick = { libraryViewModel.triggerHapticHeavy(); onLongClick?.invoke(key, artwork) }
+                            onLongClick = { libraryViewModel.triggerHapticHeavy(); onLongClick?.invoke(key, foto) }
                         ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (artwork != null) {
-                        Capa(artwork, 60.dp)
-                    } else {
+                    // Icone por baixo: aparece quando nem o arquivo nem o cache tem capa.
+                    androidx.compose.foundation.layout.Box {
                         Surface(modifier = Modifier.size(60.dp), shape = RoundedCornerShape(8.dp), color = Color(0xFF1A1A1A)) {
                             Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = TextSecondary) }
                         }
+                        if (artwork != null) Capa(artwork, 60.dp)
                     }
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {

@@ -43,6 +43,10 @@ class YTDownApplication : Application(), Configuration.Provider {
                 .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }
                 .diskCache { DiskCache.Builder().directory(cacheDir.resolve("coil_image_cache")).maxSizeBytes(100L * 1024 * 1024).build() }
                 .crossfade(true)
+                .components {
+                    add(com.example.ytdown.core.artwork.CapaDaFaixaKeyer())
+                    add(com.example.ytdown.core.artwork.CapaDaFaixaFetcher.Factory())
+                }
                 .build()
         )
 

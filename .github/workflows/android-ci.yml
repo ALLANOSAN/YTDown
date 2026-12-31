@@ -173,9 +173,42 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # No push, o Debug é assinado com a mesma chave permanente usada no POCO.
+      # Em PRs de forks, secrets não são disponibilizados: nesses casos o APK de
+      # teste usa a chave efêmera do runner e não deve ser distribuído/instalado.
+      - name: Preparar assinatura Debug compatível com o aparelho
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Falta o secret DEBUG_KEYSTORE_BASE64 (mesma chave Debug do aparelho)."
+            exit 1
+          fi
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ytdown-debug.keystore"
+          chmod 600 "$RUNNER_TEMP/ytdown-debug.keystore"
+          echo "YTDOWN_DEBUG_KEYSTORE_PATH=$RUNNER_TEMP/ytdown-debug.keystore" >> "$GITHUB_ENV"
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug
         working-directory: android
+
+      - name: Verificar identidade e assinatura do APK Debug
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          CERT="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest/ { print $2; exit }' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          VERSION_CODE="$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")"
+          EXPECTED_CERT="54F668CD6CAFE272260A44A6BB5B2874B18259ACE628D19A947065D9E5DCAAF4"
+          echo "Pacote: $PACKAGE"
+          echo "versionCode: $VERSION_CODE"
+          echo "Certificado SHA-256: $CERT"
+          test "$PACKAGE" = "com.example.ytdown.native"
+          test "$CERT" = "$EXPECTED_CERT"
+          test "$VERSION_CODE" -gt 349
 
       - name: Upload APK debug
         if: success()

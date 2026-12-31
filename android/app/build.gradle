@@ -162,7 +162,24 @@ android {
     def temChaveDeRelease = releaseKeystore.exists() && releasePassword
     project.ext.temChaveDeRelease = temChaveDeRelease  // lido pelo guard de release, fora do bloco android
 
+    // A variante Debug precisa manter a mesma identidade de assinatura entre
+    // o aparelho e o CI. No CI, o workflow injeta a chave do ~/.android/debug.keystore
+    // do desenvolvedor via YTDOWN_DEBUG_KEYSTORE_PATH. Localmente, usamos a
+    // chave Android Debug padrão do usuário; sem ela, o AGP gera a padrão.
+    def debugKeystorePath = System.getenv("YTDOWN_DEBUG_KEYSTORE_PATH")
+    def debugKeystore = debugKeystorePath
+        ? file(debugKeystorePath)
+        : file("${System.getProperty('user.home')}/.android/debug.keystore")
+
     signingConfigs {
+        debugCompatible {
+            if (debugKeystore.exists()) {
+                storeFile = debugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         release {
             if (temChaveDeRelease) {
                 storeFile = releaseKeystore
@@ -175,6 +192,11 @@ android {
 
     buildTypes {
         debug {
+            // Só substitui a chave Debug automática quando a chave persistente
+            // (a mesma já instalada no aparelho) está presente.
+            if (debugKeystore.exists()) {
+                signingConfig = signingConfigs.debugCompatible
+            }
             applicationIdSuffix ".native"
             versionNameSuffix "-native"
             enableUnitTestCoverage = true

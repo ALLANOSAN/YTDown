@@ -52,10 +52,13 @@ android/app/google-services.json
 # Erros
 build_error.txt
 
-# Ignorar APKs e binários grandes
+# Ignorar APKs e binários grandes. As bibliotecas nativas do app Android são
+# exceção: precisam entrar no Git para que o APK do CI tenha os mesmos runtimes
+# do APK compilado localmente (BASS, QuickJS e libc++_shared).
 *.apk
 *.tar.gz
 *.so
+!android/app/src/main/jniLibs/**/*.so
 *.bin
 
 # Imagens locais

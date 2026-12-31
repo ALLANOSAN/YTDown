@@ -193,6 +193,26 @@ jobs:
         run: ./gradlew assembleDebug
         working-directory: android
 
+      # Evita publicar um APK que inicia com UnsatisfiedLinkError por falta de
+      # bibliotecas nativas ignoradas pelo Git. Os quatro runtimes arm64 são
+      # necessários no POCO; BASS também precisa existir para x86_64 (ABI filtrada).
+      - name: Verificar bibliotecas nativas no APK Debug
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          APK_CONTENTS="$(unzip -Z1 "$APK")"
+          for LIB in \
+            lib/arm64-v8a/libbass.so \
+            lib/arm64-v8a/libffmpeg_exe.so \
+            lib/arm64-v8a/libc++_shared.so \
+            lib/arm64-v8a/libqjs_exe.so \
+            lib/x86_64/libbass.so; do
+            if ! grep -Fxq "$LIB" <<< "$APK_CONTENTS"; then
+              echo "::error::Biblioteca nativa ausente no APK: $LIB"
+              exit 1
+            fi
+            echo "OK: $LIB"
+          done
+
       - name: Verificar identidade e assinatura do APK Debug
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
